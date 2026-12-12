@@ -19,6 +19,10 @@ import java.util.Optional;
  * a decimal read as an integer unless {@link Builder#allowIntegralDecimals} admits it and its value is integral.
  * Ordinary rounding to the nearest {@code double}, to zero included, is accepted.
  *
+ * <p>A text longer than the grammar's {@link NumberGrammar.Builder#maxTextLength maxTextLength} is refused for its length
+ * by every read, before anything else of it is judged, with {@link NumberConstraintException.Constraint#MAX_TEXT_LENGTH}.
+ * {@link #parseBigInteger} refuses so too a decimal it would read as an integer of more digits than that.
+ *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
  * {@link NumberConstraintException.Constraint} it breaks. Each judges the exact value the text writes, whatever the
@@ -97,7 +101,7 @@ public final class NumberParser {
      * The {@code long} {@code text} names.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or names no {@code long}
-     * @throws NumberConstraintException if an option refuses its value
+     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
      */
     public long parseLong(CharSequence text) {
         return parseLong(text, 0, length(text), NumberRefusal.throwing());
@@ -111,21 +115,21 @@ public final class NumberParser {
     public long parseLong(CharSequence text, int begin, int end, NumberRefusal<Long> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return refusal.syntax(text, begin, end, syntax(refused, end), refused);
+            return NumberGrammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
         if (isSpecial(text, s)) {
             return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
         }
-        int radix = radix(text, s, end);
+        int radix = radix(text, s, end, grammar);
         if (radix != 10) {
             s += 2;
         }
         long m = negatedMagnitude(text, s, end, radix);
         long value;
         if (m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
-            Object integral = integral(text, s, end, negative, 19, false);
+            Object integral = integral(text, s, end, negative, true);
             if (!(integral instanceof BigInteger integer && integer.bitLength() < Long.SIZE)) {
                 Reason reason = integral instanceof Reason r ? r : Reason.RANGE;
                 return refusal.syntax(text, begin, end, reason, reason == Reason.DECIMAL ? marker(text, s, end)
@@ -145,7 +149,7 @@ public final class NumberParser {
      * The {@code double} nearest the value {@code text} names.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity
-     * @throws NumberConstraintException if an option refuses its value
+     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
      */
     public double parseDouble(CharSequence text) {
         return parseDouble(text, 0, length(text), NumberRefusal.throwing());
@@ -160,18 +164,24 @@ public final class NumberParser {
     public double parseDouble(CharSequence text, int begin, int end, NumberRefusal<Double> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return refusal.syntax(text, begin, end, syntax(refused, end), refused);
+            return NumberGrammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
         int radix = 10;
+        LongText longText = null;
         double value;
         if (isSpecial(text, s)) {
             value = text.charAt(s + 1) == 'n' ? Double.NaN
                     : negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
         } else {
-            radix = radix(text, s, end);
-            if (radix != 10) {
+            radix = radix(text, s, end, grammar);
+            int digits = radix == 10 ? s : s + 2;
+            if (end - digits > LongText.LONG) {
+                longText = LongText.of(text, digits, end, radix);
+                double magnitude = longText.toDouble();
+                value = negative ? -magnitude : magnitude;
+            } else if (radix != 10) {
                 long m = negatedMagnitude(text, s + 2, end, radix);
                 double magnitude = m == OVERFLOW ? new BigInteger(string(text, s + 2, end), radix).doubleValue()
                         : m == 0 ? 0.0 : -(double) m;
@@ -188,7 +198,8 @@ public final class NumberParser {
         }
         Constraint broken;
         if (constraints.settlesExactly(value)) {
-            broken = radix != 10 ? constraints.judge(signed(text, s + 2, end, radix, negative), 0)
+            broken = longText != null ? constraints.judge(longText, negative)
+                    : radix != 10 ? constraints.judge(signed(text, s + 2, end, radix, negative), 0)
                     : constraints.judge(unscaled(text, s, end, negative), scale(text, s, end));
         } else {
             broken = constraints.judge(value);
@@ -200,7 +211,7 @@ public final class NumberParser {
      * The {@link BigInteger} {@code text} names.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or names no integer
-     * @throws NumberConstraintException if an option refuses its value
+     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
      */
     public BigInteger parseBigInteger(CharSequence text) {
         return parseBigInteger(text, 0, length(text), NumberRefusal.throwing());
@@ -214,21 +225,23 @@ public final class NumberParser {
     public BigInteger parseBigInteger(CharSequence text, int begin, int end, NumberRefusal<BigInteger> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return refusal.syntax(text, begin, end, syntax(refused, end), refused);
+            return NumberGrammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
         if (isSpecial(text, s)) {
             return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
         }
-        int radix = radix(text, s, end);
+        int radix = radix(text, s, end, grammar);
         if (radix != 10) {
             s += 2;
         }
         // Past 19 characters a decimal integer is read by BigInteger whether or not it would have fit a long.
         long m = radix == 10 && end - s > 19 ? OVERFLOW : negatedMagnitude(text, s, end, radix);
-        if (m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
-            Object value = integral(text, s, end, negative, Long.MAX_VALUE, true);
+        boolean isLong = end - s > LongText.LONG;
+        if (isLong || m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
+            Object value = isLong ? longInteger(text, s, end, radix, negative, false)
+                    : integral(text, s, end, negative, false);
             if (value instanceof BigInteger integer) {
                 return integer;
             }
@@ -254,7 +267,7 @@ public final class NumberParser {
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or a special value, or its scale is beyond an
      *         {@code int}
-     * @throws NumberConstraintException if an option refuses its value
+     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
      */
     public BigDecimal parseBigDecimal(CharSequence text) {
         return parseBigDecimal(text, 0, length(text), NumberRefusal.throwing());
@@ -269,14 +282,14 @@ public final class NumberParser {
     public BigDecimal parseBigDecimal(CharSequence text, int begin, int end, NumberRefusal<BigDecimal> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return refusal.syntax(text, begin, end, syntax(refused, end), refused);
+            return NumberGrammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
         if (isSpecial(text, s)) {
             return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
         }
-        int radix = radix(text, s, end);
+        int radix = radix(text, s, end, grammar);
         if (radix != 10) {
             s += 2;
         }
@@ -286,9 +299,14 @@ public final class NumberParser {
             Constraint broken = constraints == null ? null : constraints.judge(integer);
             return broken == null ? BigDecimal.valueOf(integer) : refusal.constraint(text, begin, end, broken);
         }
+        LongText longText = end - s > LongText.LONG ? LongText.of(text, s, end, radix) : null;
+        if (longText != null && (radix != 10 ? longText.isPastBigInteger() : longText.isUnscaledPastBigInteger())) {
+            return refusal.syntax(text, begin, end, Reason.RANGE, begin);
+        }
         BigDecimal value;
         if (radix != 10) {
-            value = new BigDecimal(signed(text, s, end, radix, negative));
+            value = new BigDecimal(longText != null ? longText.toBigInteger(negative)
+                    : signed(text, s, end, radix, negative));
         } else {
             try {
                 if (text instanceof String whole && begin == 0 && end == whole.length()
@@ -302,7 +320,8 @@ public final class NumberParser {
                 return refusal.syntax(text, begin, end, Reason.RANGE, begin);
             }
         }
-        Constraint broken = constraints == null ? null : constraints.judge(value);
+        Constraint broken = constraints == null ? null
+                : longText != null ? constraints.judge(longText, negative) : constraints.judge(value);
         return broken == null ? value : refusal.constraint(text, begin, end, broken);
     }
 
@@ -310,28 +329,28 @@ public final class NumberParser {
         return Objects.requireNonNull(text, "text").length();
     }
 
-    /** The index the grammar's {@code number} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}. */
+    /**
+     * The index the grammar's {@code number} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or
+     * {@link NumberGrammar#TOO_LONG}.
+     */
     private int scan(CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
         Objects.checkFromToIndex(begin, end, length(text));
         Objects.requireNonNull(refusal, "refusal");
-        return NumberScanner.refusal(NumberScanner.number(text, begin, end, grammar), end);
+        return grammar.isTooLong(text, begin, end) ? NumberGrammar.TOO_LONG
+                : NumberScanner.refusal(NumberScanner.number(text, begin, end, grammar), end);
     }
 
-    private static Reason syntax(int index, int end) {
-        return index == end ? Reason.END : Reason.CHARACTER;
-    }
-
-    private static int digitsBegin(CharSequence text, int begin) {
+    static int digitsBegin(CharSequence text, int begin) {
         char c = text.charAt(begin);
         return c == '-' || c == '+' ? begin + 1 : begin;
     }
 
     /** A point that opens a number and no digit after it is a special value's: the text is one of the grammar's. */
-    private static boolean isSpecial(CharSequence text, int s) {
+    static boolean isSpecial(CharSequence text, int s) {
         return text.charAt(s) == '.' && !NumberScanner.isDigit(text.charAt(s + 1), 10);
     }
 
-    private int radix(CharSequence text, int s, int end) {
+    static int radix(CharSequence text, int s, int end, NumberGrammar grammar) {
         int radix = grammar.radixPrefixes ? NumberScanner.radixPrefix(text, s, end) : 0;
         return radix == 0 ? 10 : radix;
     }
@@ -370,7 +389,7 @@ public final class NumberParser {
      * The value of an ASCII digit of radix 16 or less, and {@link Character#MAX_RADIX} for any other character: a
      * scanned text has no other digit, and {@link Character#digit} would look each one up as a code point.
      */
-    private static int digit(char c) {
+    static int digit(char c) {
         if (c >= '0' && c <= '9') {
             return c - '0';
         }
@@ -451,14 +470,17 @@ public final class NumberParser {
     }
 
     /**
-     * The integer the decimal {@code [s, end)} names, signed, or the {@link Reason} it is refused for: {@link
-     * Reason#DECIMAL} where integral decimals are not allowed or its value has a fraction, {@link Reason#RANGE} where
-     * it has more than {@code maxDigits} digits or no {@link BigInteger} holds it. Judged on the digits with the point
-     * moved by the exponent, so that a zero, or a fraction, is told apart whatever its exponent; its cost grows with an
-     * exponent that adds zeros. Where {@code judged}, the {@link Constraint} it breaks, judged before that cost is
-     * paid, so that a bound refuses a hostile exponent rather than multiply it out.
+     * The integer the decimal {@code [s, end)} names, signed, or what it is refused for: {@link Reason#DECIMAL} where
+     * integral decimals are not allowed or its value has a fraction; then, for a {@code long}, {@link Reason#RANGE} where
+     * it has more than 19 digits; and for a {@link BigInteger}, {@link Constraint#MAX_TEXT_LENGTH} where it has more than
+     * the grammar's limit, the {@link Constraint} its value breaks, and {@link Reason#RANGE} where no {@code BigInteger}
+     * holds it. Each is judged on the digits with the point moved by the exponent, and before any zero the exponent adds
+     * is written out, so that an exponent costs nothing until its value is answered.
      */
-    private Object integral(CharSequence text, int s, int end, boolean negative, long maxDigits, boolean judged) {
+    private Object integral(CharSequence text, int s, int end, boolean negative, boolean toLong) {
+        if (end - s > LongText.LONG) {
+            return longInteger(text, s, end, 10, negative, toLong);
+        }
         if (!integralDecimals) {
             return Reason.DECIMAL;
         }
@@ -481,7 +503,7 @@ public final class NumberParser {
         while (first < count && digits[first] == '0') {
             first++;
         }
-        boolean judging = judged && constraints != null;
+        boolean judging = !toLong && constraints != null;
         if (first == count) {
             Constraint broken = judging ? constraints.judge(0L) : null;
             return broken != null ? broken : BigInteger.ZERO;
@@ -493,10 +515,11 @@ public final class NumberParser {
         if (last >= point) {
             return Reason.DECIMAL;
         }
-        if (point - first > maxDigits) {
-            return Reason.RANGE;
+        if (point - first > (toLong ? 19 : grammar.maxTextLength)) {
+            return toLong ? Reason.RANGE : Constraint.MAX_TEXT_LENGTH;
         }
-        BigInteger significant = new BigInteger(new String(digits, first, last + 1 - first));
+        String written = new String(digits, first, last + 1 - first);
+        BigInteger significant = new BigInteger(written);
         if (negative) {
             significant = significant.negate();
         }
@@ -504,12 +527,33 @@ public final class NumberParser {
         if (broken != null) {
             return broken;
         }
-        try {
-            return point == last + 1 ? significant
-                    : significant.multiply(BigInteger.TEN.pow(Math.toIntExact(point - last - 1)));
-        } catch (ArithmeticException e) {
+        return LongText.isPastBigInteger(written, point - first) ? Reason.RANGE
+                : LongText.withZeros(significant, (int) (point - last - 1));
+    }
+
+    /**
+     * As {@link #integral}, of a text longer than {@link LongText#LONG} and of an integer of any radix too, judged on
+     * its digits where they stand. Only a decimal is held to the grammar's limit on its digits: those of an integer are
+     * the text's own, and it has been held to them.
+     */
+    private Object longInteger(CharSequence text, int s, int end, int radix, boolean negative, boolean toLong) {
+        LongText digits = LongText.of(text, s, end, radix);
+        if (radix == 10 && marker(text, s, end) < end) {
+            if (!integralDecimals || digits.power() < 0) {
+                return Reason.DECIMAL;
+            }
+            if (digits.integerDigits() > (toLong ? 19 : grammar.maxTextLength)) {
+                return toLong ? Reason.RANGE : Constraint.MAX_TEXT_LENGTH;
+            }
+        }
+        Constraint broken = toLong || constraints == null ? null : constraints.judge(digits, negative);
+        if (broken != null) {
+            return broken;
+        }
+        if (digits.isPastBigInteger()) {
             return Reason.RANGE;
         }
+        return digits.toBigInteger(negative);
     }
 
     /**
@@ -554,8 +598,11 @@ public final class NumberParser {
         return fraction - exponent(text, i, end);
     }
 
-    /** The exponent of {@code [e, end)}, from its {@code e}, or 0 where {@code e == end}: held within ±10^12. */
-    private static long exponent(CharSequence text, int e, int end) {
+    /**
+     * The exponent of {@code [e, end)}, from its {@code e} or {@code p}, or 0 where {@code e == end}: exact to 10^12, and
+     * past it held to a magnitude past every verdict it changes.
+     */
+    static long exponent(CharSequence text, int e, int end) {
         if (e == end) {
             return 0;
         }
@@ -592,6 +639,8 @@ public final class NumberParser {
         /**
          * Whether a {@code long} or {@link BigInteger} read takes a decimal whose value is an integer, {@code 1.0}
          * or {@code 1e3}, refusing {@code 1.5} still. Off, every decimal is refused as an integer, whatever its value.
+         * The integer a {@code BigInteger} read answers has no more digits than the grammar's
+         * {@link NumberGrammar.Builder#maxTextLength maxTextLength}.
          */
         public Builder allowIntegralDecimals(boolean allow) {
             integralDecimals = allow;

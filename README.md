@@ -2,7 +2,8 @@
 
 ltr8-number is a Java library that reads a number's text in full, against a grammar the caller sets, and gives the
 number's form as written and its exact value. The grammar's plainest setting reads exactly the `number` of
-[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), JSON's. Its wider settings read forms other standards define: the
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), JSON's, to 128 characters unless
+[the caller sets another limit](#the-limit-on-a-texts-length). Its wider settings read forms other standards define: the
 hexadecimal floating constant of C99, ISO/IEC 9899:1999 ([WG14](https://www.open-std.org/jtc1/sc22/wg14/www/standards)),
 which [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/) names for a hexadecimal significand, and the special
 values `.nan` and `.inf` of the core schema of [YAML 1.2.2](https://yaml.org/spec/1.2.2/).
@@ -33,7 +34,9 @@ The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, e
 
 ## What it implements
 
-- **`NumberGrammar.JSON`**, every switch off: `parse` reads exactly RFC 8259 §6's `number`.
+- **`NumberGrammar.JSON`**, every switch off: `parse` reads exactly RFC 8259 §6's `number`, in a
+  text of 128 characters or fewer. The limit is this library's and not the RFC's, and
+  `NumberGrammar.builder()` builds the same grammar with another, or with none.
 - **The hex float** (`isHexFloat`, `parseHexFloat`) is C99's hexadecimal floating constant (ISO/IEC 9899:1999
   §6.4.4.2), the form IEEE 754-2019 §5.12.3 names for a hexadecimal significand. It differs from C99's in that the
   prefix is lowercase `0x` only, a point is followed by a digit (`0x1.p0` is refused), there is no suffix (`f`, `l`),
@@ -52,6 +55,7 @@ NumberGrammar grammar = NumberGrammar.builder()   // every switch off until give
         .allowSeparators(true)
         .allowRadixPrefixes(true)
         .allowSpecialValues(true)
+        .maxTextLength(1_000)                     // 128 until given; unlimitedTextLength() for none
         .build();                                 // immutable, and safe to share between threads
 ```
 
@@ -140,14 +144,17 @@ finite one is an infinity, one below the smallest a zero, each of the text's sig
 A special value reads as what it says. Each judges the text by the grammar before the JDK reads it, the JDK taking
 texts the grammar refuses (`0x1p0f`, ` 1`, `1.`). A refusal is `CHARACTER` or `END` at its index, a binary32's at the
 end of the longer prefix either production begins with, and each has a ranged form taking a `NumberRefusal`, whose
-`constraint` it never calls.
+`constraint` it calls for a text past the limit on its length and for nothing else.
 
 `scan` is for a tokenizer reading a number out of a larger text. It returns the index after the number, where the
 next character, or the end, continues no number; or, where the text stops being a number first, `~index` (a negative
 value) at the first character no number continues with. It commits as `parse` does: in `[1.x]` it refuses at `x`
-rather than ending at `1`, and in `[1-2]` it ends at `-`.
+rather than ending at `1`, and in `[1-2]` it ends at `-`. It has no limit on the text's length.
 
 ## What it refuses
+
+A text of more than 128 characters is refused for its length, unless the caller sets another limit:
+[below](#the-limit-on-a-texts-length). What follows is of a text within it.
 
 Every entry point but `scan` reads the whole text or range, and a text the grammar does not match in full is no number,
 never a prefix. So, under every grammar, `007`, `5.`, `1_`, `1__0`, `0X1F`, `+.nan`, `.NaN`, `3e`, `1/0`, `1/05` and
@@ -166,6 +173,70 @@ the grammar requires.
 A grammar's entry points refuse with the first two; the last three are a `NumberParser`'s, which refuses a value
 its options exclude with a `NumberConstraintException` instead (below). `1e` is refused at its
 end, not at the `e`: no text that `e` begins is a number, so the scan commits to the exponent and finds it missing.
+
+### The limit on a text's length
+
+Every read but `scan` has a limit on the length of its text, and it is there whether or not the
+caller sets one. It is this library's own and no standard's: RFC 8259 sets none, and lets an
+implementation set limits on the range and precision of numbers.
+
+| What is read | Default | What is counted |
+|---|---|---|
+| a number, a rational, a complex or a hex float, by every entry point but `scan` | 128 | characters of the text |
+| besides, the integer `parseBigInteger` reads from a decimal, with `allowIntegralDecimals` | 128 | decimal digits of its value, those its exponent adds among them |
+
+A character is a code point, and every one is counted: signs, points, separators, prefixes and
+letters, and both parts of a rational or a complex. A read of a range counts the range. An unsigned
+256-bit integer fits, at 78 digits, and at 103 characters with a separator every three. A large
+`double` written out with no exponent does not, at up to 309 digits, nor does a 2,048-bit integer,
+at 617.
+
+**It is told from a malformed text by its type.** The length is judged first, before any character
+is read for its form, so a text past the limit is refused for its length whether or not it is a
+number, at a cost that does not grow with the text. The refusal is a `NumberConstraintException`,
+whose `constraint()` is `MAX_TEXT_LENGTH` and which has no index. A text that is no number is a
+`NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint` for the one and its
+`syntax` for the other.
+
+A read that answers nothing, `tryParse` or `isValid`, answers the same for both. A caller that reads
+a token as text where it is no number must tell them apart, or a long number becomes text with
+nothing said. `scan` has no limit, builds nothing, and tells whether the token has a number's form:
+
+```java
+Optional<NumberForm> form = grammar.tryParse(token);
+if (form.isEmpty() && grammar.scan(token, 0, token.length()) == token.length()) {
+    // a number longer than the limit, and not text
+}
+```
+
+**To raise it**, a caller gives the grammar another:
+
+```java
+NumberGrammar longer = NumberGrammar.builder().maxTextLength(1_000).build();   // JSON's number, to 1,000 characters
+NumberParser wide = NumberParser.builder(longer).build();
+BigInteger modulus = wide.parseBigInteger("1".repeat(617));                    // refused under NumberGrammar.JSON
+```
+
+A limit below 1 builds no grammar: `build()` throws an `IllegalArgumentException`.
+
+**To take it away**, a caller says so, and bounds the length of the text itself:
+
+```java
+NumberGrammar unlimited = NumberGrammar.builder().unlimitedTextLength().build();
+```
+
+What a text costs is then the text's to choose. A `BigInteger` or a `BigDecimal` takes the JDK a time
+that grows with the square of its digits: 1,000,000 digits took 19 s on JDK 25.0.2. With
+`allowIntegralDecimals`, `parseBigInteger` writes out every zero an exponent adds, so the eleven
+characters `1e646456992` took seven minutes there and a quarter of a gigabyte. A `long`, a `double`
+and a `float` cost a time linear in the text. No read raises an error of the JDK's for a value too
+large: an integer that no `BigInteger` holds, one of 2^2147483647 or more, is refused as `RANGE`,
+and is judged so before it is built.
+
+**The limit is of the text and not of the value.** `1e999999999` is eleven characters, and
+`parseBigDecimal` reads it. A caller that wants no value past some size sets
+[`max`](#the-constraints), and no bound moves the limit: a `min` of 5,000 digits builds a parser,
+whose reads still refuse a text of 129 characters.
 
 ## The typed reads
 
@@ -189,14 +260,14 @@ does not hold is refused with a reason.
 |---|---|---|
 | `parseLong` | the integer, a radix's included | `RANGE` outside `-2^63` to `2^63 - 1`; `SPECIAL_VALUE`; `DECIMAL` for any decimal, or, with `allowIntegralDecimals`, one whose value is not an integer |
 | `parseDouble` | the `double` nearest the value; a special value as what it says; `-0` and `-0.0` as `-0.0` | `RANGE` where the value rounds to an infinity |
-| `parseBigInteger` | the integer, a radix's included | `SPECIAL_VALUE`; `DECIMAL` as `parseLong`; `RANGE` past what a `BigInteger` holds |
+| `parseBigInteger` | the integer, a radix's included | `SPECIAL_VALUE`; `DECIMAL` as `parseLong`; the constraint `MAX_TEXT_LENGTH` for a decimal whose integer has more digits than the grammar's limit; `RANGE` past what a `BigInteger` holds, which no text within the default limit reaches |
 | `parseBigDecimal` | the value with its scale as written (`1.50` is scale 2, `1e3` scale -3); an integer, of any radix, scale 0 | `SPECIAL_VALUE`; `RANGE` where the scale is beyond an `int`, as `BigDecimal` holds one, zero included |
 
 Rounding to the nearest `double` is accepted, to zero included: `1e-400` reads as `0.0` and `-1e-400` as `-0.0`.
 With `allowIntegralDecimals`, `1.0`, `1e3` and `100e-2` read as integers, and `1.5` and `1e-1` are still refused; the
 value is judged on its digits with the point moved by the exponent, so a zero with any exponent is `0`. A `BigInteger`
-read of such a decimal writes out every digit, so its cost grows with the exponent: `1e100000000` is a value of
-100,000,001 digits. What protects a reader of untrusted text with the option on is below.
+read of such a decimal writes out every digit, so the grammar's limit is held on those too: under the default, `1e127`
+is read, and `1e128` and `1e100000000` are refused before they are built.
 
 ### The constraints
 
@@ -204,9 +275,10 @@ read of such a decimal writes out every digit, so its cost grows with the expone
 it holds against the lower bound, then the upper, then `multipleOf`, and refuses the first it breaks with a
 `NumberConstraintException` whose `constraint()` names it (`MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX`,
 `MULTIPLE_OF`). A text the read cannot take is refused for that first, with its `Reason`: `1.5` read as a `long` is
-`DECIMAL` whatever the bounds. The one exception is `parseBigInteger`'s `RANGE`, which a decimal past what a
-`BigInteger` holds is refused with only where no constraint refuses it: under a `max` of `10` with
-`allowIntegralDecimals`, `1e99999999999` is `MAX`, and `RANGE` for the other three reads.
+`DECIMAL` whatever the bounds, and one longer than the grammar's limit, or an integer of more digits, is
+`MAX_TEXT_LENGTH` whatever they are. The one exception is `parseBigInteger`'s `RANGE`, which an integer past what a
+`BigInteger` holds is refused with only where no constraint refuses it: with `allowIntegralDecimals`, no limit on the
+length and a `max` of `10`, `1e99999999999` is `MAX`, and `RANGE` for the other three reads.
 
 Every constraint judges the exact value the text writes, whatever the read's target, so the four reads of one text
 agree on every verdict, and a value is a multiple where the division is exact (`0.3` of `0.1`, `-7.5` of `2.5`).
@@ -226,21 +298,24 @@ reach each bound, so its time grows with the digits of those counts, and with th
 `1e200000` over a `multipleOf` of `1` takes ten seconds: a caller that takes options from an untrusted source limits
 their exponents first.
 
-**What protects a reader of untrusted text.** A `long` read never builds more than 19 digits. A `double` or
-`BigDecimal` read never multiplies an exponent out, and its constraints are judged on the position of the leading
-digit before any digit is, so `1e100000000` costs what `1e1` does. A `BigInteger` read with `allowIntegralDecimals`
-is protected by a bound on the side of the value: an upper bound refuses `1e100000000` and a lower bound
-`-1e100000000` before either is built. A `multipleOf` alone does not protect it, nor does a bound on the other side;
-such a reader sets both bounds, or reads to `long`.
+**What protects a reader of untrusted text** is the limit on the text's length, which every read has
+unless the caller takes it away. Within it, no read multiplies an exponent out past the limit's own
+number of digits: `parseBigInteger` refuses such an integer, a `double` or `BigDecimal` read never
+multiplies one out, and a constraint is judged on the position of the leading digit before any digit
+is. So `1e100000000` costs what `1e1` does. A reader that raises the limit, or takes it away, and
+allows integral decimals sets both bounds, or reads to a `long`: an upper bound refuses
+`1e100000000` and a lower bound `-1e100000000` before either is built. A `multipleOf` alone does not,
+nor does a bound on the other side.
 
 ### The caller's refusal
 
 The whole-text reads throw. The ranged read takes a `NumberRefusal<T>`, which answers a refusal and returns the read's
 result or throws: the caller's own exception, or a value standing for the refused one. Its one abstract method,
 `syntax`, receives the sequence, the range, the reason and the index; `constraint` receives the sequence, the range
-and the constraint broken, and throws what the whole-text reads throw unless it is overridden, so a caller of a parser
-with no constraint writes one lambda. With it a refusal builds no library exception. `NumberRefusal.throwing()` is the
-one the whole-text reads use.
+and the constraint broken, and throws what the whole-text reads throw unless it is overridden. With both given, a
+refusal builds no library exception. A caller that writes `syntax` alone, as one lambda, is thrown a
+`NumberConstraintException` for a text past the grammar's limit, whether or not its parser has a bound.
+`NumberRefusal.throwing()` is the one the whole-text reads use.
 
 ```java
 long n = parser.parseLong(buffer, begin, end, (text, b, e, reason, index) -> {
@@ -255,7 +330,8 @@ A `long` or `double` read returns its primitive and boxes nothing; it unboxes wh
 
 - `NumberForms.toBigInteger` and `toBigDecimal` read an integer, based-integer or float form to its exact value;
   `toBigDecimal` throws `ArithmeticException` for a value whose scale lies outside an `int`, as `BigDecimal` holds
-  one (`1e2147483649`).
+  one (`1e2147483649`), and each throws it for a form of more digits than a `BigInteger` holds, over 646 million. A
+  form is the text's, so it is no longer than the grammar's limit.
   `floatToken` writes a `float` or `double` back in the grammar with every switch on, the special values as `.nan`,
   `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
   does not hold.
@@ -294,7 +370,7 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 2,984 | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,984; 3,128 for a text past the limit | |
 | `NumberGrammar.parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `NumberGrammar.parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |
@@ -302,9 +378,10 @@ each is measured.
 | `NumberGrammar.parseBinary32`, `-0x1.91eb851eb851fp1` | `float` | 24: `Float.parseFloat`'s own | | |
 | `NumberGrammar.parseBinary32`, `0x7fff_ffff` | `float` | 272: the digits as a `String`, and the `BigInteger` rounded | | |
 
-A refusal function returning a value it holds costs what the read allocated before it refused. That is nothing for a
-text that is no number of the grammar, a special value, a decimal where integral decimals are not allowed, and, in
-`parseLong`, an integer past a `long` or refused by a bound. A refusal that follows a conversion costs it:
+A refusal function returning a value it holds costs what the read allocated before it refused. That
+is nothing for a text longer than the grammar's limit, a text that is no number of the grammar, a
+special value, a decimal where integral decimals are not allowed, and, in `parseLong`, an integer
+past a `long` or refused by a bound. A refusal that follows a conversion costs it:
 
 | Refused | Bytes |
 |---|---|
@@ -314,7 +391,8 @@ text that is no number of the grammar, a special value, a decimal where integral
 | `parseDouble` of `2.5`, by a `multipleOf` of `3` | 464: the 56, and the text's exact value |
 | `parseBigDecimal` of `2.5`, by a `max` of `1` | 64: `new BigDecimal(String)`'s own |
 | `parseBigDecimal` of `1e2147483649`, `RANGE` | 2,872: the JDK's exception, which the read catches, its stack trace included |
-| `parseBigInteger` of `1e99999999999`, `RANGE`, with `allowIntegralDecimals` | 2,952: the same, and the digits |
+| `parseBigInteger` of `1e99999999999`, `MAX_TEXT_LENGTH`, with `allowIntegralDecimals` | 48: the digits copied |
+| the same with no limit, `RANGE` | 160: the digits copied, and the `BigInteger` of those that are not zeros |
 
 A `double` read costs what `Double.parseDouble` costs, because it is that call, and a ranged one a `String` of the
 range besides, the JDK reading no other sequence. A conversion of its own could read a short decimal to a `double`

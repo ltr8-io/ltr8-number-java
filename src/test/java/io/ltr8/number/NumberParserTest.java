@@ -207,7 +207,7 @@ class NumberParserTest {
         return -1;
     }
 
-    private static void assertReads(NumberParser parser, String text) {
+    static void assertReads(NumberParser parser, String text) {
         for (Target target : Target.values()) {
             Optional<Outcome> expected = expected(parser, target, text);
             if (expected.isEmpty()) {

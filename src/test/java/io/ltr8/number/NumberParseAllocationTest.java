@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -186,6 +187,8 @@ class NumberParseAllocationTest {
 
     private static final NumberParser UNBOUNDED_INTEGRAL = NumberParser.builder(NumberGrammar.JSON)
             .allowIntegralDecimals(true).build();
+    private static final NumberParser UNLIMITED_INTEGRAL = NumberParser.builder(TestGrammars.JSON)
+            .allowIntegralDecimals(true).build();
     private static final BigInteger THREE = BigInteger.valueOf(3);
 
     /** The refusals made before a value is converted, which allocate nothing, whatever the read's target. */
@@ -203,6 +206,32 @@ class NumberParseAllocationTest {
                 () -> sink = INTEGRAL.parseBigInteger(INTEGER, 0, INTEGER.length(), BIG_INTEGER_SENTINEL));
         ledger.none("parseBigDecimal \"" + INTEGER + "\", max 1",
                 () -> sink = INTEGRAL.parseBigDecimal(INTEGER, 0, INTEGER.length(), BIG_DECIMAL_SENTINEL));
+    }
+
+    private static final String TOO_LONG = "1".repeat(129);
+    /** 129 characters of two {@code char}s each, and as many refused only once each is counted. */
+    private static final String TOO_LONG_IN_PAIRS = "\uD835\uDFD8".repeat(129);
+
+    /** A text past the limit on its length costs nothing to refuse, counted in {@code char}s or in code points. */
+    @Test
+    void refusedForItsLength() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refused for its length, a held sentinel");
+        for (String text : List.of(TOO_LONG, TOO_LONG_IN_PAIRS)) {
+            int end = text.length();
+            String of = " of " + end + " chars";
+            ledger.none("parseLong" + of, () -> longSink = PARSER.parseLong(text, 0, end, LONG_SENTINEL));
+            ledger.none("parseDouble" + of, () -> doubleSink = PARSER.parseDouble(text, 0, end, DOUBLE_SENTINEL));
+            ledger.none("parseBigInteger" + of, () -> sink = PARSER.parseBigInteger(text, 0, end, BIG_INTEGER_SENTINEL));
+            ledger.none("parseBigDecimal" + of, () -> sink = PARSER.parseBigDecimal(text, 0, end, BIG_DECIMAL_SENTINEL));
+            ledger.none("parseHexFloat" + of,
+                    () -> doubleSink = NumberGrammar.JSON.parseHexFloat(text, 0, end, DOUBLE_SENTINEL));
+            ledger.none("parseBinary32" + of,
+                    () -> floatSink = NumberGrammar.JSON.parseBinary32(text, 0, end, FLOAT_SENTINEL));
+            ledger.none("tryParse" + of, () -> sink = NumberGrammar.JSON.tryParse(text));
+            ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
+        }
+        ledger.throwsAtMost("parse refused for its length", NumberConstraintException.class,
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 3_910);
     }
 
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
@@ -231,8 +260,12 @@ class NumberParseAllocationTest {
         // The JDK's exception, which the read catches, so a ceiling.
         ledger.catchesAtMost("parseBigDecimal \"1e2147483649\"",
                 () -> sink = PARSER.parseBigDecimal("1e2147483649", 0, 12, BIG_DECIMAL_SENTINEL), 3_590);
-        ledger.catchesAtMost("parseBigInteger \"1e99999999999\", integral decimals",
-                () -> sink = UNBOUNDED_INTEGRAL.parseBigInteger("1e99999999999", 0, 13, BIG_INTEGER_SENTINEL), 3_690);
+        ledger.sameAs("parseBigInteger \"1e99999999999\", integral decimals",
+                () -> sink = UNBOUNDED_INTEGRAL.parseBigInteger("1e99999999999", 0, 13, BIG_INTEGER_SENTINEL),
+                () -> sink = new char[13]);
+        ledger.sameAs("parseBigInteger \"1e99999999999\", integral decimals, no limit",
+                () -> sink = UNLIMITED_INTEGRAL.parseBigInteger("1e99999999999", 0, 13, BIG_INTEGER_SENTINEL),
+                () -> sink = new BigInteger(new String(new char[] {'1', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 0, 1)));
     }
 
     private static final String HEX_FLOAT = "-0x1.91eb851eb851fp1";

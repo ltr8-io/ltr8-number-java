@@ -3,7 +3,10 @@ package io.ltr8.number;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The grammar with every switch on, which the library does not name: the tests' oracle reads it. */
+/**
+ * Grammars the library does not name, which the tests' oracles read. None has a limit on a text's length, as no oracle
+ * has: {@link LengthLimitTest} holds the limit.
+ */
 final class TestGrammars {
 
     static final NumberGrammar ALL_ON = NumberGrammar.builder()
@@ -12,7 +15,11 @@ final class TestGrammars {
             .allowSeparators(true)
             .allowRadixPrefixes(true)
             .allowSpecialValues(true)
+            .unlimitedTextLength()
             .build();
+
+    /** {@link NumberGrammar#JSON} but for its limit. */
+    static final NumberGrammar JSON = NumberGrammar.builder().unlimitedTextLength().build();
 
     private TestGrammars() {
     }
@@ -27,6 +34,7 @@ final class TestGrammars {
                     .allowSeparators((g & 4) != 0)
                     .allowRadixPrefixes((g & 8) != 0)
                     .allowSpecialValues((g & 16) != 0)
+                    .unlimitedTextLength()
                     .build());
         }
         return all;

@@ -208,6 +208,29 @@ final class NumberConstraints {
         return step != null && !isMultiple(unscaled, scale) ? Constraint.MULTIPLE_OF : null;
     }
 
+    /**
+     * The first constraint a value breaks, or null: {@code value}'s, negated where {@code negative}, judged on its digits
+     * where they stand. An integer no {@link BigInteger} holds is judged so, and is not built.
+     */
+    Constraint judge(LongText value, boolean negative) {
+        if (!value.isDecimal() && !value.isPastBigInteger()) {
+            return judge(value.toBigInteger(negative), 0);
+        }
+        if (lower != null && broken(compare(value, negative, lower), lowerConstraint)) {
+            return lowerConstraint;
+        }
+        if (upper != null && broken(-compare(value, negative, upper), upperConstraint)) {
+            return upperConstraint;
+        }
+        return step != null && !value.isMultiple(step, stepScale, stepTwosFives) ? Constraint.MULTIPLE_OF : null;
+    }
+
+    private static int compare(LongText value, boolean negative, BigDecimal bound) {
+        int sign = value.isZero() ? 0 : negative ? -1 : 1;
+        return sign != bound.signum() || sign == 0 ? Integer.compare(sign, bound.signum())
+                : sign * value.compareMagnitude(bound);
+    }
+
     /** Whether a value on the {@code inside} side of a bound, by its sign, breaks it. */
     private static boolean broken(int inside, Constraint bound) {
         return bound == Constraint.EXCLUSIVE_MIN || bound == Constraint.EXCLUSIVE_MAX ? inside <= 0 : inside < 0;

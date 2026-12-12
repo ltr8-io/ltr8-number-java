@@ -115,7 +115,7 @@ class NumberConstraintsTest {
         }
     }
 
-    private static final List<Options> OPTIONS = List.of(
+    static final List<Options> OPTIONS = List.of(
             Options.of("0", null, null, null, null),
             Options.of(null, "0", null, null, null),
             Options.of(null, null, "100", null, null),
@@ -255,7 +255,7 @@ class NumberConstraintsTest {
     void everyReadJudgesTheExactValueTheTextWrites() {
         List<String> texts = new ArrayList<>(NumberParserTest.fuzzed(4_000));
         texts.addAll(aboutTheEdgeOfTheDoubles());
-        for (NumberGrammar grammar : List.of(TestGrammars.ALL_ON, NumberGrammar.JSON)) {
+        for (NumberGrammar grammar : List.of(TestGrammars.ALL_ON, TestGrammars.JSON)) {
             for (Options options : OPTIONS) {
                 int[] admittedAndBroken = new int[2];
                 for (boolean integral : new boolean[] {false, true}) {
@@ -303,7 +303,7 @@ class NumberConstraintsTest {
             for (Options options : List.of(new Options(bound, null, null, null, null),
                     new Options(null, bound, null, null, null), new Options(null, null, bound, null, null),
                     new Options(null, null, null, bound, null))) {
-                NumberParser parser = options.parser(NumberGrammar.JSON, false);
+                NumberParser parser = options.parser(TestGrammars.JSON, false);
                 for (String text : texts) {
                     assertJudges(options, parser, text, admittedAndBroken);
                 }
@@ -312,7 +312,7 @@ class NumberConstraintsTest {
         assertTrue(admittedAndBroken[0] > 1_000 && admittedAndBroken[1] > 1_000);
     }
 
-    private static void assertJudges(Options options, NumberParser parser, String text, int[] admittedAndBroken) {
+    static void assertJudges(Options options, NumberParser parser, String text, int[] admittedAndBroken) {
         String buffer = "[" + text + "]";
         for (Target target : Target.values()) {
             Optional<Verdict> expected = expected(options, parser, target, text);

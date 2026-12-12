@@ -32,22 +32,29 @@ class HubVectorsTest {
 
     private static final Set<String> SWITCHES = Set.of("allow_plus_sign", "allow_leading_point", "allow_separators",
             "allow_radix_prefixes", "allow_special_values");
+    private static final String LIMIT = "max_text_length";
+    private static final Set<String> LIMITS = Set.of(LIMIT);
+    private static final Set<String> GRAMMAR = union(SWITCHES, LIMITS);
     private static final Set<String> BOUNDS = Set.of("min", "exclusive_min", "max", "exclusive_max", "multiple_of");
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
     private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
             "SPECIAL_VALUE", true, "RANGE", true);
+    private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LIMITS, LIMITS);
+    /** Every format that reads a text is refused for its length, {@code scan} apart, which takes the limit and has none. */
     private static final Map<String, Format> FORMATS = Map.ofEntries(
-            Map.entry("number", new Format(SWITCHES, SYNTAX, Set.of())),
-            Map.entry("scan", new Format(SWITCHES, SYNTAX, Set.of())),
-            Map.entry("rational", new Format(SWITCHES, SYNTAX, Set.of())),
-            Map.entry("complex", new Format(SWITCHES, SYNTAX, Set.of())),
-            Map.entry("hex-float", new Format(SWITCHES, SYNTAX, Set.of())),
-            Map.entry("binary32", new Format(SWITCHES, SYNTAX, Set.of())),
+            Map.entry("number", SYNTACTIC),
+            Map.entry("scan", new Format(GRAMMAR, SYNTAX, Set.of(), LIMITS)),
+            Map.entry("rational", SYNTACTIC),
+            Map.entry("complex", SYNTACTIC),
+            Map.entry("hex-float", SYNTACTIC),
+            Map.entry("binary32", SYNTACTIC),
             Map.entry("int64", typed(true)),
             Map.entry("integer", typed(true)),
             Map.entry("binary64", typed(false)),
             Map.entry("decimal", typed(false)),
             Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())));
+
+    private static final Set<String> TYPED_FORMATS = Set.of("int64", "integer", "binary64", "decimal");
 
     // Text about a range, so that a refusal's index is seen to count from the start of the caller's buffer, and a
     // read is seen to stop at the range's end: neither is a character any number continues with.
@@ -55,12 +62,15 @@ class HubVectorsTest {
     private static final String AFTER = "5e";
 
     private static Format typed(boolean integral) {
-        Set<String> options = new HashSet<>(SWITCHES);
-        options.addAll(BOUNDS);
-        if (integral) {
-            options.add("allow_integral_decimals");
-        }
-        return new Format(options, TYPED, BOUNDS);
+        Set<String> options = union(GRAMMAR, BOUNDS);
+        return new Format(integral ? union(options, Set.of("allow_integral_decimals")) : options, TYPED,
+                union(BOUNDS, LIMITS), LIMITS);
+    }
+
+    private static Set<String> union(Set<String> one, Set<String> other) {
+        Set<String> union = new HashSet<>(one);
+        union.addAll(other);
+        return Set.copyOf(union);
     }
 
     @TestFactory
@@ -78,14 +88,29 @@ class HubVectorsTest {
             }
             return differences;
         }
-        NumberGrammar grammar = NumberGrammar.builder()
+        NumberGrammar.Builder builder = NumberGrammar.builder()
                 .allowPlusSign(on(c, "allow_plus_sign"))
                 .allowLeadingPoint(on(c, "allow_leading_point"))
                 .allowSeparators(on(c, "allow_separators"))
                 .allowRadixPrefixes(on(c, "allow_radix_prefixes"))
-                .allowSpecialValues(on(c, "allow_special_values"))
-                .build();
-        // A case refusing its options holds no text; it is judged before any read.
+                .allowSpecialValues(on(c, "allow_special_values"));
+        Object limit = c.option(LIMIT);
+        if (HubSuite.UNLIMITED.equals(limit)) {
+            builder.unlimitedTextLength();
+        } else if (limit != null) {
+            builder.maxTextLength(HubSuite.integer(limit));
+        }
+        boolean refusesOptions = c.refused() != null && c.refused().options();
+        NumberGrammar grammar;
+        try {
+            grammar = builder.build();
+        } catch (IllegalArgumentException e) {
+            return refusesOptions ? List.of() : List.of("building the grammar was refused: " + e.getMessage());
+        }
+        if (refusesOptions && !TYPED_FORMATS.contains(c.format())) {
+            return List.of("the grammar was built, and the case refuses its options");
+        }
+        // A case refusing a parser's options holds no text; it is judged before any read.
         String text = c.input() == null ? "" : c.input();
         String buffer = BEFORE + text + AFTER;
         int from = BEFORE.length();
