@@ -3,9 +3,12 @@
 A Java library, `io.ltr8.number`, that reads a number's text in full and gives its exact value: RFC 8259's `number`,
 and the forms other standards define. Its runtime dependencies are of the ltr8 family alone, and it has none.
 
-The repository holds the build and no source yet. The library is being prepared within the TSON implementations for
-Java and TypeScript, which write and confirm it first, and it moves here once they have confirmed it. What the library
-answers is settled at the hub, and `README.md` and this file gain their account of it in the change that brings it.
+`NumberGrammar` reads a text against a grammar of five switches, whole or as a range of a larger `CharSequence`, to the
+forms as written (`NumberForm`, `RationalForm`, `ComplexForm`), a hex float or a binary32, or a scan's end;
+`NumberForms` reads a form to its exact value; `NumberParser` reads a text straight to a `long`, `double`, `BigInteger`
+or `BigDecimal` under bounds and a step; `Rational` and `Complex` are the exact values the JDK lacks. The library is
+written and confirmed first within the TSON implementations for Java and TypeScript, and imported here from the Java
+one. What it answers is settled at the hub.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this repository keeps no list
 of its own.
@@ -39,8 +42,10 @@ pull request such a message names is that repository's (`litterat/ltr8-io-tson-j
 ## Build
 
 ```
+scripts/fetch-suite.sh           # the conformance suite at the hub commit SUITE_PIN names, into .suite/
 ./gradlew build                  # compiles, generates the Javadoc (doclint) and runs the tests
 ./gradlew test --tests "io.ltr8.number.<a test class>"
+./gradlew parseAllocation        # NumberParseAllocationTest alone, in the interpreter; `test` runs it
 ./gradlew publishToMavenLocal    # unsigned, and needs no key
 scripts/check-line-length.sh     # lines this working tree adds over 125 characters
 ```
@@ -51,9 +56,18 @@ and on the latest by running the build under each (`JAVA_HOME`).
 JDKs on the development machine are installed with SDKMAN, one directory a version under
 `~/.sdkman/candidates/java/` (list it for what is there): `JAVA_HOME=~/.sdkman/candidates/java/<version> ./gradlew build`.
 
-The module is `io.ltr8.number`, and exports the one package of that name. `src/main/java/module-info.java` is written
-with the first type: a module cannot export a package that holds none, so there is no module descriptor while there
-is no source.
+The module is `io.ltr8.number`, and exports the one package of that name.
+
+The tests include the project's conformance suite, which `HubVectorsTest` reads through `HubSuite` from
+`.suite/cases/`: the hub's `conformance/cases/` at the commit `SUITE_PIN` names, whose `README.md` is the contract the
+reader is written to. `scripts/fetch-suite.sh` fetches it, from the sibling `../ltr8-number` when that holds the commit
+and otherwise from GitHub, replaces a `.suite/` at another commit and leaves one at the pin alone. CI runs it before
+the build. Without `.suite/`, or with `.suite/PIN` other than `SUITE_PIN`, the reader fails and says to run the
+script; it never skips. `.suite/` is ignored by git and is in no jar. `HubVectorsTest` judges each case through every
+entry point. Moving the pin is a change of its own, and the report gives the count of cases run.
+
+That count is not in the build's output, as Gradle does not show what a test prints. The suite's last test prints it,
+and it is kept in the test's result: `grep "cases run" build/test-results/test/*HubVectorsTest.xml`.
 
 ## A change
 
@@ -129,7 +143,7 @@ part; the upload is `curl`.
 
 ## Conventions
 
-- Java 21. A runtime dependency is another ltr8 library and nothing outside the family, and there is none yet; JUnit
+- Java 21. A runtime dependency is another ltr8 library and nothing outside the family, and there is none; JUnit
   (Jupiter) for tests only.
 - **A comment says why, never what.** The code says what it does and a test's name says what must hold. A comment
   earns its place with the invariant a reader would break or the reason the obvious alternative is wrong. Present
@@ -145,4 +159,37 @@ part; the upload is `curl`.
 
 Each is easy to break silently; the test that holds it is named.
 
-None is stated yet. An invariant is added here with the code that keeps it and the test that holds it.
+- **The grammar is hand-written, one method per ABNF rule** (`NumberScanner`), and main code uses no
+  `java.util.regex` (`NoRegexTest`, over the compiled classes): a pattern is stated in a dialect no other port shares,
+  and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
+  an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
+  continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
+- **Only a published standard gets a named grammar.** `NumberGrammar.JSON`, every switch off, is RFC 8259 §6's
+  `number` exactly (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
+  switch only adds texts: a text two grammars both read is read to one form (`NumberGrammarSwitchesTest`).
+- **A form is the text as written; a value is the number's.** `NumberGrammar` and `NumberForm` convert nothing; the
+  value read from a form makes `255` and `0xFF`, `2/4` and `1/2` equal (`NumberGrammarTest`, `RationalTest`), and every
+  typed read agrees with its form's value under every grammar (`NumberParserTest`).
+- **A refusal is a reason and an index into the caller's sequence**, a range's counted from the start of the caller's
+  buffer; the message, which quotes the text escaped and cut, is this port's own (`NumberSyntaxExceptionTest`,
+  `RefusedTextQuotingTest`, and every case of `HubVectorsTest`, read whole and as a range).
+- **A binary32 is rounded once, from the exact value**, never through a `double`; a hex float's value past the finite
+  range is an infinity, never a refusal (`HexFloatAndBinary32Test`).
+- **A constraint judges the exact value the text writes**, whatever the read's target, so the four reads of one text
+  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`). The one
+  exception is the hub's: `parseBigInteger`'s `RANGE`, the library's limit and not the integer's, comes after the
+  constraints, so `1e99999999999` under a `max` of `10` is `MAX`, and `RANGE` only where no constraint refuses it
+  (`aBigIntegersRangeComesAfterItsConstraints`).
+- **No exponent is multiplied out before a bound can refuse it**: a `double` or `BigDecimal` read never multiplies one,
+  and a bound refuses `1e100000000` before a `BigInteger` is built (`NumberConstraintsTest`,
+  `aBoundRefusesAHostileExponentBeforeItIsMultipliedOut`).
+- **A refusal answered without raising allocates nothing where no conversion comes before it**: of a text that is no
+  number of the grammar, a special value, a decimal where integral decimals are not allowed, and, in `parseLong`, an
+  integer past a `long` or refused by a bound. Any other costs the conversion it follows, and `RANGE` from
+  `parseBigInteger` or `parseBigDecimal` an exception of the JDK's, which the read catches
+  (`NumberParseAllocationTest`).
+- **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
+  for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
+  each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a
+  read allocates measures them again and changes the table in the same change. Where an exception is raised, the stack
+  trace is the caller's, and the test holds a ceiling a quarter above the README's figure.
