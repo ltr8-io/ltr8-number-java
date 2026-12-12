@@ -160,10 +160,10 @@ part; the upload is `curl`.
 Each is easy to break silently; the test that holds it is named.
 
 - **The grammar is hand-written, one method per ABNF rule** (`NumberScanner`), and main code uses no
-  `java.util.regex`: a pattern is stated in a dialect no other port shares, and I-Regexp has no groups to extract a
-  form with. The scanner is single-pass and commits on the character that opens an optional group (a fraction, an
-  exponent, a radix prefix), so a refusal's index is the first character no number continues with.
-  `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
+  `java.util.regex` (`NoRegexTest`, over the compiled classes): a pattern is stated in a dialect no other port shares,
+  and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
+  an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
+  continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
 - **Only a published standard gets a named grammar.** `NumberGrammar.JSON`, every switch off, is RFC 8259 §6's
   `number` exactly (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
   switch only adds texts: a text two grammars both read is read to one form (`NumberGrammarSwitchesTest`).
