@@ -183,7 +183,13 @@ Each is easy to break silently; the test that holds it is named.
 - **No exponent is multiplied out before a bound can refuse it**: a `double` or `BigDecimal` read never multiplies one,
   and a bound refuses `1e100000000` before a `BigInteger` is built (`NumberConstraintsTest`,
   `aBoundRefusesAHostileExponentBeforeItIsMultipliedOut`).
-- **A refusal answered without raising allocates nothing**, and each read allocates no more than the README's table
-  states, measured in the interpreter (`NumberParseAllocationTest`, run by `parseAllocation`). A change to what a read
-  allocates changes the table in the same change. A hex float's figures are the JDK's own read, so the test holds them
-  over what the running JDK's `Double.parseDouble` allocates.
+- **A refusal answered without raising allocates nothing where no conversion comes before it**: of a text that is no
+  number of the grammar, a special value, a decimal where integral decimals are not allowed, and, in `parseLong`, an
+  integer past a `long` or refused by a bound. Any other costs the conversion it follows, and `RANGE` from
+  `parseBigInteger` or `parseBigDecimal` an exception of the JDK's, which the read catches
+  (`NumberParseAllocationTest`).
+- **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
+  for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
+  each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a
+  read allocates measures them again and changes the table in the same change. Where an exception is raised, the stack
+  trace is the caller's, and the test holds a ceiling a quarter above the README's figure.

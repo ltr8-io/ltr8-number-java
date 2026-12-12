@@ -14,9 +14,9 @@ import java.lang.management.ManagementFactory;
  *
  * <p><b>Run in the interpreter</b> ({@code -Xint}, the build's {@code parseAllocation} task), which allocates
  * exactly what the bytecode does, the same on every run. Compiled code only allocates less: C2 removes an object it
- * proves unneeded, at one call site and not another, so a compiled figure moves with what was inlined. Every
- * assertion here therefore holds under the JIT too, against smaller figures. The first calls are not counted: they
- * link the call sites and initialise the classes, once per JVM.
+ * proves unneeded, at one call site and not another, so a compiled figure moves with what was inlined. A
+ * ceiling therefore holds under the JIT too, and a comparison of two calls in the interpreter alone. The first calls
+ * are not counted: they link the call sites and initialise the classes, once per JVM.
  *
  * <p><b>Beyond the value</b> is a difference: the bytes of the call less the bytes of building the same value
  * directly, by its constructor or factory over fresh copies of the same strings, measured the same way. What is left
@@ -71,7 +71,7 @@ final class AllocationProbe {
 
     /**
      * The claims of one test, each measured, printed and asserted as it is made. A ceiling is the measured figure
-     * with a quarter again of headroom, for another JDK's object layout.
+     * with a quarter again of headroom, for a deeper stack and another JDK's object layout.
      */
     static final class Ledger {
 
@@ -79,7 +79,7 @@ final class AllocationProbe {
         Ledger(String title) {
             System.out.printf("%s (JDK %s, %s, %s)%n%-72s %6s %6s %6s%n", title, Runtime.version(),
                     System.getProperty("java.vm.name"), System.getProperty("java.vm.info"), "entry point and input",
-                    "total", "value", "beyond");
+                    "total", "built", "beyond");
         }
 
         /** A successful call that allocates its value and nothing else. */
@@ -88,11 +88,13 @@ final class AllocationProbe {
             assertEquals(0, beyond, entry + " allocated " + beyond + " bytes beyond its value");
         }
 
-        /** A successful call that allocates its value and at most {@code ceiling} bytes besides. */
-        void beyondAtMost(String entry, Runnable call, Runnable value, long ceiling) {
-            long beyond = beyond(entry, call, value);
-            assertTrue(beyond <= ceiling, entry + " allocated " + beyond + " bytes beyond its value, over the "
-                    + ceiling + " claimed");
+        /**
+         * A call that allocates exactly what {@code built}, the calls it is made of, does: the claim of a read whose
+         * cost is the JDK's, which another JDK changes for both.
+         */
+        void sameAs(String entry, Runnable call, Runnable built) {
+            long beyond = beyond(entry, call, built);
+            assertEquals(0, beyond, entry + " allocated " + beyond + " bytes beyond the calls it is made of");
         }
 
         /** A call that returns no value, or refuses without throwing, and allocates nothing. */
@@ -101,19 +103,22 @@ final class AllocationProbe {
             assertEquals(0, total, entry + " allocated " + total + " bytes");
         }
 
-        /** A call that returns no value, or refuses without throwing, and allocates at most {@code ceiling}. */
-        void atMost(String entry, Runnable call, long ceiling) {
-            long total = total(entry, call);
-            assertTrue(total <= ceiling, entry + " allocated " + total + " bytes, over the " + ceiling + " claimed");
+        /** A throwing form's refusal, at most {@code ceiling}: the exception, its message and its stack trace. */
+        void throwsAtMost(String entry, Class<? extends RuntimeException> refusal, Runnable call, long ceiling) {
+            assertThrows(refusal, call::run, entry);
+            raises(entry, call, ceiling);
+        }
+
+        /** A call that catches an exception it raised, at most {@code ceiling}, as {@link #throwsAtMost} claims. */
+        void catchesAtMost(String entry, Runnable call, long ceiling) {
+            raises(entry, call, ceiling);
         }
 
         /**
-         * A throwing form's refusal, at most {@code ceiling}: the exception, its message and its stack trace, the
-         * last growing with the caller's stack. The row reports the depth of the frame that calls the entry point,
-         * taken on the first call, which is not counted.
+         * A ceiling and no exact figure, as the stack trace grows with the caller's stack. The row reports the depth of
+         * the frame that calls the entry point, taken on the first call, which is not counted.
          */
-        void throwsAtMost(String entry, Class<? extends RuntimeException> refusal, Runnable call, long ceiling) {
-            assertThrows(refusal, call::run, entry);
+        private static void raises(String entry, Runnable call, long ceiling) {
             int[] callerDepth = new int[1];
             Runnable caught = () -> {
                 if (callerDepth[0] == 0) {

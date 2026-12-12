@@ -268,7 +268,7 @@ Bytes allocated per call, under `NumberGrammar.JSON`, for `1234567890123`, `-122
 refused for `12x`. **Beyond the value** is what a successful call allocates and drops: its bytes less those of the
 value built directly. A `long` and a `double` are no object, so every byte of those reads is beyond. A thrown refusal
 is the exception, its message and its stack trace, most of it the stack trace, which grows with the caller's stack:
-these were measured with the read called from a frame 93 deep. A refusal function returning a value it holds is
+these were measured with the read called from a frame 94 deep. A refusal function returning a value it holds is
 measured for each read.
 
 The text is scanned in place, so a whole text, a range `[begin, end)` and a `StringBuilder` cost the same to scan;
@@ -276,7 +276,7 @@ each is measured.
 
 | Entry point | Returns | Beyond the value, on success | Refusal, throwing | Refusal, not throwing |
 |---|---|---|---|---|
-| `parseLong`, whole, ranged or a `StringBuilder`, separators and a radix included | `long` | 0 | 3,032 | 0, of the form, a decimal or the range |
+| `parseLong`, whole, ranged or a `StringBuilder`, separators and a radix included | `long` | 0 | 2,984 | 0, of the form, a decimal or the range |
 | `parseDouble`, a whole `String` | `double` | 64: `Double.parseDouble`'s own, the same as calling it | | 0 |
 | `parseDouble`, a range, or another `CharSequence` | `double` | 120: the range as a `String` (56), and the 64 | | 0 |
 | `parseBigInteger`, a value a `long` holds | `BigInteger` (64) | 0 | | 0 |
@@ -284,7 +284,7 @@ each is measured.
 | the same, a range | `BigInteger` (288) | 72: the range as a `String`, which `new BigInteger` takes | | 0 |
 | `parseBigDecimal`, an integer a `long` holds | `BigDecimal` (40) | 0 | | 0 |
 | `parseBigDecimal`, `-122.4194155`, whole or ranged | `BigDecimal` (40) | 40: the characters copied for the JDK's constructor, as `new BigDecimal(String)` copies them | | 0 |
-| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,984, refused by a constraint | 0 |
+| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,992, refused by a constraint | 0 |
 | `parseDouble` under bounds, the value not at a bound's `double` | `double` | 64, as without them | | |
 | `parseDouble` at a bound's `double`, or under a `multipleOf` | `double` | 560 and 600 in all: the 64, and the text's exact value to settle the verdict | | |
 | `parseBigInteger` under bounds, a value a `long` holds | `BigInteger` (64) | 0 | | |
@@ -294,13 +294,27 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 3,032 | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,984 | |
 | `NumberGrammar.parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `NumberGrammar.parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |
 | the same, a range | `float` | 360: the range as a `String`, and the 304 | | 0 |
 | `NumberGrammar.parseBinary32`, `-0x1.91eb851eb851fp1` | `float` | 24: `Float.parseFloat`'s own | | |
 | `NumberGrammar.parseBinary32`, `0x7fff_ffff` | `float` | 272: the digits as a `String`, and the `BigInteger` rounded | | |
+
+A refusal function returning a value it holds costs what the read allocated before it refused. That is nothing for a
+text that is no number of the grammar, a special value, a decimal where integral decimals are not allowed, and, in
+`parseLong`, an integer past a `long` or refused by a bound. A refusal that follows a conversion costs it:
+
+| Refused | Bytes |
+|---|---|
+| `parseLong` of `1.5`, `DECIMAL`, and of `1e19`, `RANGE`, with `allowIntegralDecimals` | 24: the digits copied |
+| `parseDouble` of `1e400`, `RANGE` | 0: `Double.parseDouble`'s own |
+| `parseDouble` of `2.5`, by a `max` of `1` | 56: `Double.parseDouble`'s own |
+| `parseDouble` of `2.5`, by a `multipleOf` of `3` | 464: the 56, and the text's exact value |
+| `parseBigDecimal` of `2.5`, by a `max` of `1` | 64: `new BigDecimal(String)`'s own |
+| `parseBigDecimal` of `1e2147483649`, `RANGE` | 2,872: the JDK's exception, which the read catches, its stack trace included |
+| `parseBigInteger` of `1e99999999999`, `RANGE`, with `allowIntegralDecimals` | 2,952: the same, and the digits |
 
 A `double` read costs what `Double.parseDouble` costs, because it is that call, and a ranged one a `String` of the
 range besides, the JDK reading no other sequence. A conversion of its own could read a short decimal to a `double`
@@ -311,11 +325,13 @@ object headers, **in the interpreter** (`-Xint`). The interpreter allocates exac
 on every run; compiled code only allocates less. So each figure is the most a call allocates.
 
 A hex float's figures are the JDK's own read, and so the JDK's: on Java 21, `Double.parseDouble` allocates 584 bytes
-for `-0x1.91eb851eb851fp1`, where Java 25's allocates 24, and each hex float read allocates that much more.
+for `-0x1.91eb851eb851fp1`, where Java 25's allocates 24, and each hex float read allocates that much more. The other
+figures that are a JDK call's move with the JDK in the same way.
 
-`NumberParseAllocationTest` holds every figure, asserting zero where it is zero and otherwise a ceiling a quarter above
-it, a hex float's over what the JDK running it allocates beyond the 24. `./gradlew parseAllocation` runs it, and
-`test` runs it.
+`NumberParseAllocationTest` holds the reads to these on whichever JDK runs it, and not the JDK to its own figures. Where
+a figure is zero it asserts zero. Where a read is made of JDK calls it asserts exactly what those calls allocate, made
+beside it. Where an exception is raised it asserts a ceiling, a quarter above the figure here, as the stack trace is
+the caller's. `./gradlew parseAllocation` runs it, and `test` runs it.
 
 ## Speed
 
