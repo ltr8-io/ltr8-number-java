@@ -31,23 +31,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      # A runner has no clone of the hub beside this one, so the hub's conformance suite is checked out at a pinned
-      # commit: a change to the suite reaches this port by a pull request that moves the pin.
-      - name: Check out the hub's conformance suite
-        uses: actions/checkout@v7
-        with:
-          repository: ltr8-io/ltr8-number
-          ref: a5debbe5ff0c60003ccd1454b21b13564ae4abe9
-          path: .hub
-          persist-credentials: false
+      # The tests read the suite from .suite/ and fail without it. A runner has no clone of the hub beside this one,
+      # so the script takes the pinned commit from GitHub.
+      - name: Fetch the conformance suite
+        run: scripts/fetch-suite.sh
 
       # Compiles for 21 whichever JDK runs it, generates the Javadoc under doclint, and runs the tests on this JDK.
-      # A hub suite the tests cannot find fails the build: skipped, it would read green.
       - name: Build and test
         run: ./gradlew build
-        env:
-          LTR8_HUB_NUMBER: ${{ github.workspace }}/.hub
-          LTR8_REQUIRE_HUB_VECTORS: "true"
 
       # Nothing else exercises the publication: a POM wired wrong is otherwise invisible until something depends on it.
       - name: Publish to the local Maven repository
