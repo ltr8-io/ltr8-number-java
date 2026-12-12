@@ -221,7 +221,10 @@ agree on every verdict, and a value is a multiple where the division is exact (`
 `exclusiveMin` both set, or `max` and `exclusiveMax`; a `multipleOf` that is not greater than zero; and options that
 admit no value: the lower bound greater than the upper, the two one value and either exclusive, or no multiple of
 `multipleOf` between them. Bounds that admit only fractions (`min` `0.2`, `max` `0.8`) are coherent, and an integer
-read refuses every value under them.
+read refuses every value under them. With both bounds and a `multipleOf` set, `build()` writes out how many multiples
+reach each bound, so its time grows with the digits of those counts, and with their square on Java 21, where a `max` of
+`1e200000` over a `multipleOf` of `1` takes ten seconds: a caller that takes options from an untrusted source limits
+their exponents first.
 
 **What protects a reader of untrusted text.** A `long` read never builds more than 19 digits. A `double` or
 `BigDecimal` read never multiplies an exponent out, and its constraints are judged on the position of the leading
@@ -254,7 +257,8 @@ A `long` or `double` read returns its primitive and boxes nothing; it unboxes wh
   `toBigDecimal` throws `ArithmeticException` for a value whose scale lies outside an `int`, as `BigDecimal` holds
   one (`1e2147483649`).
   `floatToken` writes a `float` or `double` back in the grammar with every switch on, the special values as `.nan`,
-  `+.inf` and `-.inf`.
+  `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
+  does not hold.
 - `Rational` is a numerator and a strictly positive denominator, preserved as written (2/4 stays 2/4) and compared by
   value (2/4 equals 1/2). `Complex` is a real and an imaginary `BigDecimal`, compared by the record's own equality.
 

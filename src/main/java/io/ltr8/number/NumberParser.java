@@ -631,6 +631,11 @@ public final class NumberParser {
         /**
          * The parser of these options.
          *
+         * <p>With a lower bound, an upper bound and a {@code multipleOf} all set, it writes out how many multiples reach
+         * each bound, to see that one lies between them. Its time grows with the digits of those counts, and on Java 21
+         * with their square: a {@code min} of 0, a {@code max} of {@code 1e200000} and a {@code multipleOf} of 1 take
+         * ten seconds there. A caller that takes options from an untrusted source limits their exponents first.
+         *
          * @throws IllegalArgumentException naming the options, where {@code min} and {@code exclusiveMin} are both
          *         set, or {@code max} and {@code exclusiveMax}; where {@code multipleOf} is not greater than zero; or
          *         where the options admit no value: the lower bound greater than the upper, the two one value and

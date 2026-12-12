@@ -73,10 +73,16 @@ public final class NumberForms {
     }
 
     /**
-     * {@code value} as the text that reads back to it -- the grammar's own spellings for the
+     * A {@code float} or {@code double} as the text that reads back to it -- the grammar's own spellings for the
      * three IEEE special values ({@code .nan}, {@code +.inf}, {@code -.inf}), which have no Java
      * counterpart: {@code Double#toString} prints {@code NaN}/{@code Infinity}/{@code -Infinity}, none of
      * which the grammar reads.
+     *
+     * <p>A {@code Float} and a {@code Double} are written exactly: the text, read to the same type, is the same value,
+     * a NaN's bits aside. Any other {@code Number} is first narrowed by {@link Number#doubleValue()}, and nothing says
+     * what that lost: the {@code Long} {@code 9007199254740993} is written {@code 9.007199254740992E15}, and a
+     * {@link BigDecimal} past the largest {@code double} is written {@code +.inf}. An integer or a {@code BigDecimal}
+     * is written exactly by its own {@code toString}.
      *
      * <p>A {@code Float} is formatted via {@link Float#toString()} directly rather than widened to
      * {@code double} first -- widening introduces noise digits {@code Double#toString} would then print
