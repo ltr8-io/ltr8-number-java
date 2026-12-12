@@ -169,14 +169,15 @@ final class NumberConstraints {
     /**
      * The first constraint a {@code double} breaks, or null, where it does not {@link #settlesExactly settle exactly}.
      * Rounding to the nearest {@code double} keeps order, so a text whose {@code double} lies to one side of a bound's
-     * own lies to that side of the bound. NaN lies within no bound and is no multiple; an infinity lies beyond
-     * every bound on its side.
+     * own lies to that side of the bound. NaN lies within no bound. An infinity lies beyond every bound on its side and
+     * within every other, which is asked of the infinity itself: a bound past the largest {@code double} rounds to one,
+     * and the two compare equal. Neither is a multiple.
      */
     Constraint judge(double value) {
-        if (lower != null && !(value > lowerDouble)) {
+        if (lower != null && !(value > lowerDouble || value == Double.POSITIVE_INFINITY)) {
             return lowerConstraint;
         }
-        if (upper != null && !(value < upperDouble)) {
+        if (upper != null && !(value < upperDouble || value == Double.NEGATIVE_INFINITY)) {
             return upperConstraint;
         }
         return step != null ? Constraint.MULTIPLE_OF : null;

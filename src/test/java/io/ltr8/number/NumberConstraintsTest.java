@@ -13,6 +13,7 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -130,7 +131,14 @@ class NumberConstraintsTest {
             Options.of(null, null, null, null, "1e3"),
             Options.of(null, null, null, null, "7e-3"),
             Options.of("-10", null, null, "1e25", "0.25"),
-            Options.of(null, null, null, null, "18446744073709551616"));
+            Options.of(null, null, null, null, "18446744073709551616"),
+            Options.of("1e400", null, null, null, null),
+            Options.of(null, "1.7976931348623159e308", null, null, null),
+            Options.of(null, null, "-1e400", null, null),
+            Options.of(null, null, null, "-1.7976931348623159e308", null),
+            Options.of("-1e400", null, "1e400", null, null),
+            Options.of(null, "-1.7976931348623159e308", null, "1.7976931348623159e308", null),
+            Options.of("1e400", null, null, null, "1e3"));
 
     /** The answer of {@code target}'s read under {@code options}, from the oracle; empty where it declines. */
     private static Optional<Verdict> expected(Options options, NumberParser parser, Target target, String text) {
@@ -245,7 +253,8 @@ class NumberConstraintsTest {
 
     @Test
     void everyReadJudgesTheExactValueTheTextWrites() {
-        List<String> texts = NumberParserTest.fuzzed(4_000);
+        List<String> texts = new ArrayList<>(NumberParserTest.fuzzed(4_000));
+        texts.addAll(aboutTheEdgeOfTheDoubles());
         for (NumberGrammar grammar : List.of(TestGrammars.ALL_ON, NumberGrammar.JSON)) {
             for (Options options : OPTIONS) {
                 int[] admittedAndBroken = new int[2];
@@ -259,6 +268,19 @@ class NumberConstraintsTest {
                         () -> options + " admitted " + admittedAndBroken[0] + " and broke " + admittedAndBroken[1]);
             }
         }
+    }
+
+    /** Values at the largest {@code double} and past it, which the fuzzed texts seldom reach, and the infinities. */
+    private static List<String> aboutTheEdgeOfTheDoubles() {
+        List<String> texts = new ArrayList<>(List.of(".inf", "-.inf"));
+        for (String sign : List.of("", "-")) {
+            for (int digit = 1; digit <= 9; digit++) {
+                texts.add(sign + "1.797693134862315" + digit + "e308");
+                texts.add(sign + digit + "e400");
+                texts.add(sign + digit + "e399");
+            }
+        }
+        return texts;
     }
 
     /**
@@ -451,6 +473,59 @@ class NumberConstraintsTest {
         assertBroken(all().multipleOf(d("1")).build(), "-.inf", Constraint.MULTIPLE_OF, Target.DOUBLE);
         assertEquals(Verdict.refused(Reason.SPECIAL_VALUE, 0), readThrowing(all().min(d("0")).build(),
                 Target.LONG, ".nan"));
+    }
+
+    /**
+     * An infinity breaks the bounds on its side and meets the others, the bounds whose own {@code double} is that
+     * infinity included: past the largest {@code double}, and at the edge where rounding reaches it.
+     */
+    @Test
+    void anInfinityMeetsEveryBoundOnTheOtherSide() {
+        for (String bound : List.of("1e300", "1.7976931348623157e308", "1.7976931348623158e308",
+                "1.7976931348623159e308", "1e400", "1e2147483647")) {
+            BigDecimal above = d(bound);
+            BigDecimal below = above.negate();
+            for (BigDecimal either : List.of(above, below)) {
+                assertReads(Double.POSITIVE_INFINITY, all().min(either).build(), ".inf");
+                assertReads(Double.POSITIVE_INFINITY, all().exclusiveMin(either).build(), ".inf");
+                assertReads(Double.NEGATIVE_INFINITY, all().max(either).build(), "-.inf");
+                assertReads(Double.NEGATIVE_INFINITY, all().exclusiveMax(either).build(), "-.inf");
+                assertBroken(all().max(either).build(), ".inf", Constraint.MAX, Target.DOUBLE);
+                assertBroken(all().exclusiveMax(either).build(), ".inf", Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
+                assertBroken(all().min(either).build(), "-.inf", Constraint.MIN, Target.DOUBLE);
+                assertBroken(all().exclusiveMin(either).build(), "-.inf", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+                assertBroken(all().min(either).build(), ".nan", Constraint.MIN, Target.DOUBLE);
+                assertBroken(all().exclusiveMin(either).build(), ".nan", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+                assertBroken(all().max(either).build(), ".nan", Constraint.MAX, Target.DOUBLE);
+                assertBroken(all().exclusiveMax(either).build(), ".nan", Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
+            }
+            assertBroken(all().min(above).multipleOf(d("1")).build(), ".inf", Constraint.MULTIPLE_OF, Target.DOUBLE);
+            assertBroken(all().max(below).multipleOf(d("1")).build(), "-.inf", Constraint.MULTIPLE_OF, Target.DOUBLE);
+        }
+    }
+
+    /** No finite {@code double} reaches a bound that rounds to an infinity, from either side. */
+    @Test
+    void theLargestDoubleLiesShortOfABoundPastTheDoubles() {
+        String largest = "1.7976931348623157e308";
+        BigDecimal past = d("1.7976931348623159e308");
+        assertReads(Double.MAX_VALUE, all().max(past).build(), largest);
+        assertReads(Double.MAX_VALUE, all().exclusiveMax(past).build(), largest);
+        assertBroken(all().min(past).build(), largest, Constraint.MIN, Target.DOUBLE, Target.BIG_DECIMAL);
+        assertBroken(all().exclusiveMin(past).build(), largest, Constraint.EXCLUSIVE_MIN, Target.DOUBLE,
+                Target.BIG_DECIMAL);
+        assertReads(-Double.MAX_VALUE, all().min(past.negate()).build(), "-" + largest);
+        assertReads(-Double.MAX_VALUE, all().exclusiveMin(past.negate()).build(), "-" + largest);
+        assertBroken(all().max(past.negate()).build(), "-" + largest, Constraint.MAX, Target.DOUBLE,
+                Target.BIG_DECIMAL);
+        assertBroken(all().exclusiveMax(past.negate()).build(), "-" + largest, Constraint.EXCLUSIVE_MAX,
+                Target.DOUBLE, Target.BIG_DECIMAL);
+    }
+
+    /** {@code parser}'s {@code double} read of {@code text} answers {@code value}, by both forms. */
+    private static void assertReads(double value, NumberParser parser, String text) {
+        assertEquals(Verdict.of(value), readThrowing(parser, Target.DOUBLE, text));
+        assertEquals(Verdict.of(value), read(parser, Target.DOUBLE, text, 0, text.length()));
     }
 
     /** The text's exact value is judged, not the {@code double} it rounds to, which may lie on the bound. */
