@@ -204,7 +204,9 @@ read of such a decimal writes out every digit, so its cost grows with the expone
 it holds against the lower bound, then the upper, then `multipleOf`, and refuses the first it breaks with a
 `NumberConstraintException` whose `constraint()` names it (`MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX`,
 `MULTIPLE_OF`). A text the read cannot take is refused for that first, with its `Reason`: `1.5` read as a `long` is
-`DECIMAL` whatever the bounds.
+`DECIMAL` whatever the bounds. The one exception is `parseBigInteger`'s `RANGE`, which a decimal past what a
+`BigInteger` holds is refused with only where no constraint refuses it: under a `max` of `10` with
+`allowIntegralDecimals`, `1e99999999999` is `MAX`, and `RANGE` for the other three reads.
 
 Every constraint judges the exact value the text writes, whatever the read's target, so the four reads of one text
 agree on every verdict, and a value is a multiple where the division is exact (`0.3` of `0.1`, `-7.5` of `2.5`).

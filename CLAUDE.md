@@ -176,7 +176,10 @@ Each is easy to break silently; the test that holds it is named.
 - **A binary32 is rounded once, from the exact value**, never through a `double`; a hex float's value past the finite
   range is an infinity, never a refusal (`HexFloatAndBinary32Test`).
 - **A constraint judges the exact value the text writes**, whatever the read's target, so the four reads of one text
-  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`).
+  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`). The one
+  exception is the hub's: `parseBigInteger`'s `RANGE`, the library's limit and not the integer's, comes after the
+  constraints, so `1e99999999999` under a `max` of `10` is `MAX`, and `RANGE` only where no constraint refuses it
+  (`aBigIntegersRangeComesAfterItsConstraints`).
 - **No exponent is multiplied out before a bound can refuse it**: a `double` or `BigDecimal` read never multiplies one,
   and a bound refuses `1e100000000` before a `BigInteger` is built (`NumberConstraintsTest`,
   `aBoundRefusesAHostileExponentBeforeItIsMultipliedOut`).

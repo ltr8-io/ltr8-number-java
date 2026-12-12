@@ -482,6 +482,21 @@ class NumberConstraintsTest {
         assertEquals(Verdict.refused(Reason.CHARACTER, 1), readThrowing(bounded, Target.LONG, "1x"));
     }
 
+    /** The one refusal of a text that follows the constraints: what a {@code BigInteger} holds is the library's range. */
+    @Test
+    void aBigIntegersRangeComesAfterItsConstraints() {
+        String past = "1e99999999999";
+        assertBroken(all().max(d("10")).build(), past, Constraint.MAX, Target.BIG_INTEGER);
+        assertBroken(all().min(d("10")).build(), "-" + past, Constraint.MIN, Target.BIG_INTEGER);
+        assertBroken(all().multipleOf(d("3")).build(), past, Constraint.MULTIPLE_OF, Target.BIG_INTEGER);
+        NumberParser admitting = all().min(d("10")).multipleOf(d("2")).build();
+        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(admitting, Target.BIG_INTEGER, past));
+        NumberParser bounded = all().max(d("10")).build();
+        for (Target other : List.of(Target.LONG, Target.DOUBLE, Target.BIG_DECIMAL)) {
+            assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(bounded, other, past));
+        }
+    }
+
     /** With an upper bound, a hostile exponent is refused on its magnitude before an integer is built from it. */
     @Test
     void aBoundRefusesAHostileExponentBeforeItIsMultipliedOut() {
