@@ -119,8 +119,9 @@ class NumberParserTest {
     // ── The oracle ──────────────────────────────────────────────────────
 
     /**
-     * What {@code target}'s read of {@code text} must answer, from its form; empty for a {@code BigInteger} of more than
-     * {@link #MOST_DIGITS} digits, which is refused for them: {@link LengthLimitTest} holds that.
+     * What {@code target}'s read of {@code text} must answer, from its form; empty for a {@code BigInteger} or a
+     * {@code BigDecimal} of more than {@link #MOST_DIGITS} digits, which is refused for them: {@link LengthLimitTest}
+     * holds that.
      */
     static Optional<Outcome> expected(NumberParser parser, Target target, String text) {
         Optional<NumberForm> form = parser.grammar().tryParse(text);
@@ -140,27 +141,49 @@ class NumberParserTest {
         };
     }
 
-    /** The limit of the grammars of {@link TestGrammars}, on a text and on the digits of an integer. */
+    /** The limit of the grammars of {@link TestGrammars}, on a text and on the digits of its value. */
     private static final int MOST_DIGITS = 1_024;
+
+    /** The value {@code f} writes, by the JDK's reading of it; empty where its scale is beyond an {@code int}. */
+    static Optional<BigDecimal> exactly(NumberForm.FloatForm f) {
+        String text = (f.sign().equals(Optional.of(NumberForm.Sign.MINUS)) ? "-" : "") + f.integerPart().orElse("0")
+                + f.fractionDigits().map(digits -> "." + digits).orElse("") + f.exponent().map(e -> "e"
+                        + (e.sign().equals(Optional.of(NumberForm.Sign.MINUS)) ? "-" : "") + e.digits()).orElse("");
+        try {
+            return Optional.of(new BigDecimal(text.replace("_", "")));
+        } catch (NumberFormatException scaleBeyondAnInt) {
+            return Optional.empty();
+        }
+    }
+
+    /** {@code value} as a {@code BigDecimal} read answers it; empty where it has more than {@code most} digits. */
+    static Optional<BigDecimal> asRead(BigDecimal value, int most) {
+        if (value.signum() == 0 && value.scale() < 0) {
+            return Optional.of(BigDecimal.ZERO);
+        }
+        if (Math.abs((long) value.scale()) > 2L * most) {
+            return Optional.empty();
+        }
+        return value.abs().toPlainString().replace(".", "").replaceFirst("^0+(?=.{" + (value.scale() > 0
+                ? value.scale() + 1 : 1) + "})", "").length() > most ? Optional.empty() : Optional.of(value);
+    }
 
     private static Optional<Outcome> decimal(NumberParser parser, NumberForm.FloatForm f, Target target, String text,
             boolean negative) {
         int marker = firstOf(text, ".eE");
-        BigDecimal value;
-        try {
-            value = NumberForms.toBigDecimal(f);
-        } catch (ArithmeticException scaleBeyondAnInt) {
-            value = null;
-        }
+        BigDecimal value = exactly(f).orElse(null);
         if (value == null) {
             boolean zero = f.integerPart().orElse("0").replaceAll("[0_]", "").isEmpty()
                     && f.fractionDigits().orElse("0").replaceAll("[0_]", "").isEmpty();
             boolean shrinks = f.exponent().orElseThrow().sign().equals(Optional.of(NumberForm.Sign.MINUS));
-            if (target == Target.BIG_INTEGER && parser.allowIntegralDecimals() && !zero && !shrinks) {
+            if (!zero && (target == Target.BIG_DECIMAL
+                    || target == Target.BIG_INTEGER && parser.allowIntegralDecimals() && !shrinks)) {
                 return Optional.empty();
             }
+            if (target == Target.BIG_DECIMAL) {
+                return shrinks ? Optional.empty() : Optional.of(Outcome.of(BigDecimal.ZERO));
+            }
             return Optional.of(switch (target) {
-                case BIG_DECIMAL -> Outcome.refused(Reason.RANGE, 0);
                 case DOUBLE -> zero || shrinks ? Outcome.of(negative ? -0.0 : 0.0) : Outcome.refused(Reason.RANGE, 0);
                 default -> !parser.allowIntegralDecimals() ? Outcome.refused(Reason.DECIMAL, marker)
                         : zero ? integer(BigInteger.ZERO, target, negative)
@@ -168,7 +191,7 @@ class NumberParserTest {
             });
         }
         if (target == Target.BIG_DECIMAL) {
-            return Optional.of(Outcome.of(value));
+            return asRead(value, MOST_DIGITS).map(Outcome::of);
         }
         if (target == Target.DOUBLE) {
             return Optional.of(dbl(value.doubleValue(), negative));
@@ -331,7 +354,7 @@ class NumberParserTest {
             }
             String text = Double.toString(value);
             assertEquals(Double.doubleToRawLongBits(value), Double.doubleToRawLongBits(JSON.parseDouble(text)), text);
-            assertEquals(new BigDecimal(text), JSON.parseBigDecimal(text), text);
+            assertEquals(new BigDecimal(text), ALL_ON.parseBigDecimal(text), text);
         }
     }
 
@@ -429,13 +452,16 @@ class NumberParserTest {
     }
 
     @Test
-    void aBigDecimalKeepsItsScaleAndRefusesOneBeyondAnInt() {
+    void aBigDecimalKeepsItsScaleButAZerosIsNeverBelowZero() {
         assertEquals(new BigDecimal("1.50"), ALL_ON.parseBigDecimal("1.50"));
         assertEquals(new BigDecimal("1E+3"), ALL_ON.parseBigDecimal("1e3"));
         assertEquals(new BigDecimal("0.5"), ALL_ON.parseBigDecimal(".5"));
-        assertEquals(new BigDecimal("1E+2147483648"), ALL_ON.parseBigDecimal("1e2147483648"));
-        assertRefused(ALL_ON, Target.BIG_DECIMAL, "1e2147483649", Reason.RANGE, 0);
-        assertRefused(ALL_ON, Target.BIG_DECIMAL, "0e9999999999", Reason.RANGE, 0);
+        assertEquals(new BigDecimal("0.00"), ALL_ON.parseBigDecimal("0.00"));
+        assertEquals(new BigDecimal("0.0"), ALL_ON.parseBigDecimal("-0.00e1"));
+        assertEquals(new BigDecimal("0.0000"), ALL_ON.parseBigDecimal("0.0e-3"));
+        for (String zero : List.of("0.00e2", "0.00e3", "0e3", "-0e9999999999", ".0_0e2147483649")) {
+            assertEquals(BigDecimal.ZERO, ALL_ON.parseBigDecimal(zero), zero);
+        }
         assertEquals(new BigDecimal("123456789012345678901234567890"),
                 ALL_ON.parseBigDecimal("123_456_789_012_345_678_901_234_567_890"));
     }

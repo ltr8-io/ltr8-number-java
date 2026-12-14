@@ -65,7 +65,8 @@ import java.util.OptionalDouble;
  * no UTF-8, counts three: a text past it is refused with a {@link NumberConstraintException}
  * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
  * {@link NumberSyntaxException}. {@link Builder#minLength} refuses a text in the same way, where a caller sets it. Each
- * limits the text and not the value: {@code 1e999} is five bytes.
+ * limits the text: {@code 1e999} is five bytes. A {@code BigInteger} and a {@code BigDecimal} read of a
+ * {@link NumberParser} hold the second on the value's digits too.
  *
  * <p>Text is read in place, by index, from any {@link CharSequence}, whole or as a range {@code [begin, end)}. It must
  * not change during a call, and nothing retains it after the call returns.
@@ -80,7 +81,7 @@ public final class NumberGrammar {
 
     /**
      * What a text is refused for where it is no index: its length, by {@code minLength} or {@code maxLength}, or the
-     * digits of the integer it is read as, by {@code maxLength}.
+     * digits of the integer or the decimal it is read as, by {@code maxLength}.
      */
     static final int TOO_SHORT = -2;
     static final int TOO_LONG = -3;
@@ -439,7 +440,7 @@ public final class NumberGrammar {
         throw new NumberConstraintException(broken, switch (refused) {
             case TOO_SHORT -> "is shorter than minLength, " + minLength + " UTF-8 bytes";
             case TOO_LONG -> "is longer than maxLength, " + maxLength + " UTF-8 bytes";
-            default -> "is an integer of more digits than maxLength, " + maxLength;
+            default -> "has more digits than maxLength, " + maxLength + ", when written out";
         }, text, begin, end);
     }
 

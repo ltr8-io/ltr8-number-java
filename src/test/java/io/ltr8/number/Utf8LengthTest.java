@@ -51,6 +51,17 @@ class Utf8LengthTest {
         }
     }
 
+    /** The units either side of the surrogates pair with none: three bytes each, as a lone surrogate is. */
+    @Test
+    void aNeighbourOfTheSurrogatesIsNoHalfOfAPair() {
+        for (String text : new String[] {"\uD7FF\uDC00", "\uDBFF\uE000"}) {
+            for (int limit = 4; limit < 9; limit++) {
+                assertEquals(limit < 6, Utf8Length.isLongerThan(text, 0, 2, limit));
+                assertEquals(limit > 6, Utf8Length.isShorterThan(text, 0, 2, limit));
+            }
+        }
+    }
+
     /** One unit repeated, that counts how many were read. */
     private static final class Watched implements CharSequence {
 

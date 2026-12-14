@@ -155,10 +155,8 @@ class NumberConstraintsTest {
         switch (parser.grammar().parse(text)) {
             case NumberForm.SpecialValueForm special -> broken = options.broken((Double) outcome.value());
             case NumberForm.FloatForm form -> {
-                BigDecimal value;
-                try {
-                    value = NumberForms.toBigDecimal(form);
-                } catch (ArithmeticException scaleBeyondAnInt) {
+                BigDecimal value = NumberParserTest.exactly(form).orElse(null);
+                if (value == null) {
                     return Optional.empty();
                 }
                 broken = options.broken(value);
@@ -566,15 +564,14 @@ class NumberConstraintsTest {
         NumberParser seven = all().multipleOf(d("7")).build();
         NumberParser power = all().multipleOf(new BigDecimal(BigInteger.TWO.pow(1_024))).build();
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
-            for (String exponent : List.of("100000000", "2147483647")) {
-                assertBroken(bounded, "1e" + exponent, Constraint.MAX, Target.BIG_DECIMAL);
-                assertBroken(bounded, "-1e" + exponent, Constraint.MIN, Target.BIG_DECIMAL);
-                assertAdmitted(tenth, "1e" + exponent, Target.BIG_DECIMAL);
-                assertAdmitted(power, "1e" + exponent, Target.BIG_DECIMAL);
-                assertAdmitted(seven, "14e" + exponent, Target.BIG_DECIMAL);
-                assertBroken(seven, "15e" + exponent, Constraint.MULTIPLE_OF, Target.BIG_DECIMAL);
-                assertBroken(tenth, "1e-" + exponent, Constraint.MULTIPLE_OF, Target.DOUBLE, Target.BIG_DECIMAL);
-                assertAdmitted(tenth, "0e-" + exponent, Target.DOUBLE, Target.BIG_DECIMAL);
+            for (String exponent : List.of("100000000", "2147483647", "99999999999")) {
+                for (NumberParser each : List.of(bounded, tenth, seven, power)) {
+                    assertBroken(each, "1e" + exponent, Constraint.MAX_LENGTH, Target.BIG_INTEGER, Target.BIG_DECIMAL);
+                    assertBroken(each, "-14e-" + exponent, Constraint.MAX_LENGTH, Target.BIG_DECIMAL);
+                }
+                assertBroken(tenth, "1e-" + exponent, Constraint.MULTIPLE_OF, Target.DOUBLE);
+                assertAdmitted(tenth, "0e-" + exponent, Target.DOUBLE);
+                assertAdmitted(tenth, "0e" + exponent);
             }
         });
     }
@@ -593,15 +590,15 @@ class NumberConstraintsTest {
         }
     }
 
-    /** A step of 1,024 twos, and one of as many fives as fit: every power of ten up to it counts, and none past it. */
+    /** A step of 1,000 twos, and one of as many fives as fit: every power of ten up to it counts, and none past it. */
     @Test
     void aStepOfTwosOrFivesIsHeldToThePowerOfTenItNeeds() {
-        for (BigInteger step : List.of(BigInteger.TWO.pow(1_024), BigInteger.valueOf(5).pow(400))) {
-            int needed = step.testBit(0) ? 400 : 1_024;
+        for (BigInteger step : List.of(BigInteger.TWO.pow(1_000), BigInteger.valueOf(5).pow(400))) {
+            int needed = step.testBit(0) ? 400 : 1_000;
             NumberParser parser = all().multipleOf(new BigDecimal(step)).build();
             assertAdmitted(parser, "1e" + needed, Target.BIG_DECIMAL);
             assertBroken(parser, "1e" + (needed - 1), Constraint.MULTIPLE_OF, Target.BIG_DECIMAL);
-            assertAdmitted(parser, "1e" + 10 * needed, Target.BIG_DECIMAL);
+            assertAdmitted(parser, "1e" + (needed + 1), Target.BIG_DECIMAL);
         }
     }
 
@@ -684,8 +681,9 @@ class NumberConstraintsTest {
                 NumberParser parser = all().min(widest.negate()).max(widest).multipleOf(d(step)).build();
                 assertAdmitted(parser, "0", Target.BIG_DECIMAL);
             }
-            assertBroken(all().max(widest).build(), "1e9216", Constraint.MAX, Target.BIG_DECIMAL);
-            assertAdmitted(all().max(widest).build(), "1e9215", Target.BIG_DECIMAL);
+            NumberParser least = all().min(d("1e-8192")).build();
+            assertBroken(least, "9e-8193", Constraint.MIN, Target.DOUBLE);
+            assertAdmitted(least, "1e-8192", Target.DOUBLE);
         });
     }
 

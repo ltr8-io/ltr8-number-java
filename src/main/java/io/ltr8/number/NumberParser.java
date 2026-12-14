@@ -20,9 +20,10 @@ import java.util.Optional;
  * Ordinary rounding to the nearest {@code double}, to zero included, is accepted.
  *
  * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others are
- * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} refuses with
- * {@link NumberConstraintException.Constraint#MAX_LENGTH} too a decimal it would read as an integer of more digits than
- * {@code maxLength} says.
+ * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} and
+ * {@link #parseBigDecimal} refuse with {@link NumberConstraintException.Constraint#MAX_LENGTH} too a value of more digits
+ * than {@code maxLength} says, counted as if it were written out with no exponent: {@code 1e-300} has 301, so a
+ * {@code BigDecimal} read takes it only under a greater {@code maxLength}, and a {@code double} read under any.
  *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
@@ -256,11 +257,11 @@ public final class NumberParser {
     }
 
     /**
-     * The {@link BigDecimal} {@code text} names, its scale as written.
+     * The {@link BigDecimal} {@code text} names, its scale as written, but that a zero's is never below 0.
      *
-     * @throws NumberSyntaxException if it is no number of the grammar, or a special value, or its scale is beyond an
-     *         {@code int}
-     * @throws NumberConstraintException if an option refuses its length or its value
+     * @throws NumberSyntaxException if it is no number of the grammar, or a special value
+     * @throws NumberConstraintException if an option refuses its length or its value, or the value has more digits,
+     *         written out with no exponent, than the grammar's {@code maxLength}: {@code 1e-300} has 301
      */
     public BigDecimal parseBigDecimal(CharSequence text) {
         return parseBigDecimal(text, 0, length(text), NumberRefusal.throwing());
@@ -268,7 +269,7 @@ public final class NumberParser {
 
     /**
      * The {@link BigDecimal} {@code [begin, end)} of {@code text} names, its scale as written, and otherwise what
-     * {@code refusal} answers. An integer's scale is 0, whatever its radix.
+     * {@code refusal} answers. An integer's scale is 0, whatever its radix, and a zero's is never below 0.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
@@ -293,20 +294,21 @@ public final class NumberParser {
             return broken == null ? BigDecimal.valueOf(integer) : refusal.constraint(text, begin, end, broken);
         }
         BigDecimal value;
+        int e = radix == 10 ? exponentAt(text, s, end) : end;
         if (radix != 10) {
             value = new BigDecimal(signed(text, s, end, radix, negative));
-        } else {
-            try {
-                if (text instanceof String whole && begin == 0 && end == whole.length()
-                        && !separated(text, begin, end)) {
-                    value = new BigDecimal(whole);
-                } else {
-                    char[] chars = new char[end - begin];
-                    value = new BigDecimal(chars, 0, copy(text, begin, end, chars));
-                }
-            } catch (NumberFormatException e) {
-                return refusal.syntax(text, begin, end, Reason.RANGE, begin);
+        } else if (e < end) {
+            // Only an exponent gives a value more digits than its text has characters.
+            if (writtenOut(text, s, e, end) > grammar.maxLength) {
+                return grammar.refuse(refusal, text, begin, end, NumberGrammar.TOO_MANY_DIGITS);
             }
+            value = decimal(text, begin, end);
+        } else if (text instanceof String whole && begin == 0 && end == whole.length()
+                && !separated(text, begin, end)) {
+            value = new BigDecimal(whole);
+        } else {
+            char[] chars = new char[end - begin];
+            value = new BigDecimal(chars, 0, copy(text, begin, end, chars));
         }
         Constraint broken = constraints == null ? null : constraints.judge(value);
         return broken == null ? value : refusal.constraint(text, begin, end, broken);
@@ -473,12 +475,49 @@ public final class NumberParser {
 
     /** The decimal {@code [begin, end)}, whatever its exponent: one past {@link #exponent}'s is read as that. */
     private static BigDecimal exact(CharSequence text, int begin, int end) {
-        int e = begin;
+        int e = exponentAt(text, begin, end);
+        char[] digits = new char[e - begin];
+        return new BigDecimal(digits, 0, copy(text, begin, e, digits)).scaleByPowerOfTen(exponent(text, e, end));
+    }
+
+    /** As {@link #exact}, but a zero keeps no power of ten above 0, which adds a digit to no number. */
+    static BigDecimal decimal(CharSequence text, int begin, int end) {
+        BigDecimal value = exact(text, begin, end);
+        return value.signum() == 0 && value.scale() < 0 ? BigDecimal.ZERO : value;
+    }
+
+    /** Where the exponent of the decimal {@code [from, end)} begins, at its {@code e}: {@code end} where it has none. */
+    static int exponentAt(CharSequence text, int from, int end) {
+        int e = from;
         while (e < end && NumberScanner.charAt(text, e) != 'e' && NumberScanner.charAt(text, e) != 'E') {
             e++;
         }
-        char[] digits = new char[e - begin];
-        return new BigDecimal(digits, 0, copy(text, begin, e, digits)).scaleByPowerOfTen(exponent(text, e, end));
+        return e;
+    }
+
+    /**
+     * How many digits the decimal {@code [from, end)}, whose exponent begins at {@code e}, has written out with no
+     * exponent, and no leading zero but one before the point. They are counted and never written: past the exponents
+     * {@link #exponent} answers exactly, they are more than any limit.
+     */
+    static long writtenOut(CharSequence text, int from, int e, int end) {
+        int digits = 0;
+        long places = 0;
+        boolean fraction = false;
+        for (int i = from; i < e; i++) {
+            char c = NumberScanner.charAt(text, i);
+            if (c == '.') {
+                fraction = true;
+            } else if (c >= '0' && c <= '9') {
+                digits += digits > 0 || c != '0' ? 1 : 0;
+                places += fraction ? 1 : 0;
+            }
+        }
+        places -= exponent(text, e, end);
+        if (places > 0) {
+            return Math.max(digits, places + 1);
+        }
+        return digits == 0 ? 1 : digits - places;
     }
 
     /**

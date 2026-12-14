@@ -109,11 +109,6 @@ final class AllocationProbe {
             raises(entry, call, ceiling);
         }
 
-        /** A call that catches an exception it raised, at most {@code ceiling}, as {@link #throwsAtMost} claims. */
-        void catchesAtMost(String entry, Runnable call, long ceiling) {
-            raises(entry, call, ceiling);
-        }
-
         /**
          * A ceiling and no exact figure, as the stack trace grows with the caller's stack. The row reports the depth of
          * the frame that calls the entry point, taken on the first call, which is not counted.

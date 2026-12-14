@@ -121,6 +121,8 @@ class NumberParseAllocationTest {
                 DECIMAL_END, NumberRefusal.throwing()), () -> sink = new BigDecimal(DECIMAL.toCharArray()));
         ledger.none("parseBigInteger refused, a held sentinel",
                 () -> sink = PARSER.parseBigInteger(REFUSED, 0, REFUSED.length(), BIG_INTEGER_SENTINEL));
+        ledger.sameAs("parseBigDecimal \"2.5e3\"", () -> sink = PARSER.parseBigDecimal("2.5e3"),
+                () -> sink = exact("2.5", 3));
         ledger.none("parseBigDecimal refused, a held sentinel",
                 () -> sink = PARSER.parseBigDecimal(REFUSED, 0, REFUSED.length(), BIG_DECIMAL_SENTINEL));
     }
@@ -194,6 +196,8 @@ class NumberParseAllocationTest {
                 () -> sink = INTEGRAL.parseBigDecimal(".inf", 0, 4, BIG_DECIMAL_SENTINEL));
         ledger.none("parseBigInteger of a decimal",
                 () -> sink = PARSER.parseBigInteger(DECIMAL, 0, DECIMAL.length(), BIG_INTEGER_SENTINEL));
+        ledger.none("parseBigDecimal \"1e99999999999\"",
+                () -> sink = PARSER.parseBigDecimal("1e99999999999", 0, 13, BIG_DECIMAL_SENTINEL));
         ledger.none("parseBigInteger \"" + INTEGER + "\", max 1",
                 () -> sink = INTEGRAL.parseBigInteger(INTEGER, 0, INTEGER.length(), BIG_INTEGER_SENTINEL));
         ledger.none("parseBigDecimal \"" + INTEGER + "\", max 1",
@@ -248,9 +252,6 @@ class NumberParseAllocationTest {
         ledger.sameAs("parseBigDecimal \"2.5\", max 1",
                 () -> sink = BELOW_INTEGER.parseBigDecimal("2.5", 0, 3, BIG_DECIMAL_SENTINEL),
                 () -> sink = new BigDecimal("2.5"));
-        // The JDK's exception, which the read catches, so a ceiling.
-        ledger.catchesAtMost("parseBigDecimal \"1e2147483649\"",
-                () -> sink = PARSER.parseBigDecimal("1e2147483649", 0, 12, BIG_DECIMAL_SENTINEL), 3_590);
         ledger.sameAs("parseBigInteger \"1e99999999999\", integral decimals",
                 () -> sink = UNBOUNDED_INTEGRAL.parseBigInteger("1e99999999999", 0, 13, BIG_INTEGER_SENTINEL),
                 () -> sink = exact("1", 999_999_999).stripTrailingZeros());

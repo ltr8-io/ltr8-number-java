@@ -44,10 +44,11 @@ public final class NumberForms {
     }
 
     /**
-     * The exact value of {@code f}.
+     * The exact value of {@code f}, its scale as written, but that a zero's is never below 0. A form does not hold the
+     * limit of the grammar that read it, so its value is held to the greatest a grammar has.
      *
-     * @throws ArithmeticException where the value's scale lies outside an {@code int}, as a {@link BigDecimal} holds
-     *         one: {@code 1e2147483649}
+     * @throws ArithmeticException where the value has more than 1,024 digits written out with no exponent:
+     *         {@code 1e1024}, {@code 1e-1024}
      */
     public static BigDecimal toBigDecimal(NumberForm.FloatForm f) {
         StringBuilder sb = new StringBuilder();
@@ -63,13 +64,12 @@ public final class NumberForms {
             }
             sb.append(exp.digits().replace("_", ""));
         });
-        try {
-            return new BigDecimal(sb.toString());
-        } catch (NumberFormatException e) {
-            // The form is the grammar's, so the one text the JDK refuses is an exponent past an int's scale.
-            throw new ArithmeticException("the value's scale lies outside -2^31 to 2^31 - 1, the scales a "
-                    + "BigDecimal holds");
+        int e = NumberParser.exponentAt(sb, 0, sb.length());
+        if (NumberParser.writtenOut(sb, 0, e, sb.length()) > NumberGrammar.GREATEST_MAX_LENGTH) {
+            throw new ArithmeticException("the value has more than " + NumberGrammar.GREATEST_MAX_LENGTH
+                    + " digits when written out");
         }
+        return NumberParser.decimal(sb, 0, sb.length());
     }
 
     /**

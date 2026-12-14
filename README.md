@@ -183,7 +183,7 @@ implementation set limits on the range and precision of numbers.
 | What is read | Default | At most | What is counted |
 |---|---|---|---|
 | a number, a rational, a complex or a hex float, by every entry point but `scan` | 128 | 1,024 | UTF-8 bytes of the text |
-| besides, the integer `parseBigInteger` reads from a decimal, with `allowIntegralDecimals` | 128 | 1,024 | decimal digits of its value, those its exponent adds among them |
+| besides, the value that `parseBigDecimal` reads, or `parseBigInteger` with `allowIntegralDecimals`, of a text with an exponent | 128 | 1,024 | decimal digits of the value written out with no exponent |
 
 The length is the bytes of the text's UTF-8, or of the range's where one is read. Every number is
 ASCII, so its bytes are its characters: signs, points, separators, prefixes and letters, and both
@@ -194,13 +194,14 @@ are refused for their length and not for their form. Nothing is encoded to count
 `double` written out with no exponent does not, at up to 309 digits, nor does a 2,048-bit integer,
 at 617.
 
-**It is told from a malformed text by its type.** The length comes first, so a text past the limit is
-refused for its length whether or not it is a number. One of more characters than the limit is
+**It is told from a malformed text by its type.** The length comes first, so a text past the limit
+is refused for its length whether or not it is a number. One of more characters than the limit is
 refused before any is read, and no other has more to read than the limit, so the cost does not grow
 with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
-`MAX_LENGTH`, and its message states the limit, as `is longer than maxLength, 128 UTF-8 bytes`. A text
-that is no number is a `NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint`
-for the one and its `syntax` for the other.
+`MAX_LENGTH`, and its message states the limit, as `is longer than maxLength, 128 UTF-8 bytes`, or
+`has more digits than maxLength, 128, when written out`. A text that is no number is a
+`NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint` for the one and its
+`syntax` for the other.
 
 A read that answers nothing, `tryParse` or `isValid`, answers the same for both. A caller that reads
 a token as text where it is no number must tell them apart, or a long number becomes text with
@@ -230,10 +231,20 @@ and refused as `maxLength` is, and before it, and none is refused for being shor
 `build()` throws an `IllegalArgumentException` for a `maxLength` outside 1 to 1,024, a negative
 `minLength`, and a `minLength` above the `maxLength`, so one above 128 needs a `maxLength` beside it.
 
-**The limit is of the text and not of the value.** `1e999999999` is eleven bytes, and
-`parseBigDecimal` reads it. A caller that wants no value past some size sets
-[`max`](#the-constraints), and no bound moves the limit: a `min` of 1,000 digits builds a parser,
-whose reads still refuse a text of 129 bytes.
+**An exact value is held to the same limit on its digits.** `1e999999999` is eleven bytes, and 1 added to
+it is a number of a billion digits. So `parseBigDecimal` and `parseBigInteger` refuse, as `MAX_LENGTH`, a
+value of more digits than `maxLength` when it is written out with no exponent: those before the point and
+after it, one zero before the point among them. Under the default `1e127` and `1e-127` are read, of 128
+digits each, and `1e128` and `1e-128` are refused. A text with no exponent never has more digits than
+bytes, so this refuses none of them, and an integer with a radix is judged by its text alone.
+
+**So a small number that a `double` reads may need a greater `maxLength` as a `BigDecimal`.** `1e-300` has
+301 digits. `parseDouble` reads it under any limit its six bytes meet, and `parseBigDecimal` from a
+`maxLength` of 301. At 1,024 every `double` is read exactly, as `Double.toString` writes it, and the
+slowest sum of two values read, `9e1023` and `9e-1023`, takes about 2 microseconds.
+
+No bound moves the limit: a `min` of 1,000 digits builds a parser, whose reads still refuse a text of
+129 bytes.
 
 ## The typed reads
 
@@ -257,14 +268,13 @@ does not hold is refused with a reason.
 |---|---|---|
 | `parseLong` | the integer, a radix's included | `RANGE` outside `-2^63` to `2^63 - 1`; `SPECIAL_VALUE`; `DECIMAL` for any decimal, or, with `allowIntegralDecimals`, one whose value is not an integer |
 | `parseDouble` | the `double` nearest the value; a special value as what it says; `-0` and `-0.0` as `-0.0` | `RANGE` where the value rounds to an infinity |
-| `parseBigInteger` | the integer, a radix's included | `SPECIAL_VALUE`; `DECIMAL` as `parseLong`; the constraint `MAX_LENGTH` for a decimal whose integer has more digits than the grammar's limit |
-| `parseBigDecimal` | the value with its scale as written (`1.50` is scale 2, `1e3` scale -3); an integer, of any radix, scale 0 | `SPECIAL_VALUE`; `RANGE` where the scale is beyond an `int`, as `BigDecimal` holds one, zero included |
+| `parseBigInteger` | the integer, a radix's included | `SPECIAL_VALUE`; `DECIMAL` as `parseLong`; the constraint `MAX_LENGTH` for a decimal whose integer has more digits than the grammar's limit (above) |
+| `parseBigDecimal` | the value with its scale as written (`1.50` is scale 2, `1e3` scale -3), but that a zero's is never below 0 (`0.00` is scale 2, `0e3` scale 0); an integer, of any radix, scale 0 | `SPECIAL_VALUE`; the constraint `MAX_LENGTH` for a decimal of more digits than the grammar's limit (above) |
 
-Rounding to the nearest `double` is accepted, to zero included: `1e-400` reads as `0.0` and `-1e-400` as `-0.0`.
-With `allowIntegralDecimals`, `1.0`, `1e3` and `100e-2` read as integers, and `1.5` and `1e-1` are still refused; the
-value is judged on its digits with the point moved by the exponent, so a zero with any exponent is `0`. A `BigInteger`
-read of such a decimal writes out every digit, so the grammar's limit is held on those too: under the default, `1e127`
-is read, and `1e128` and `1e100000000` are refused before they are built.
+Rounding to the nearest `double` is accepted, to zero included: `1e-400` reads as `0.0` and `-1e-400` as `-0.0`. With
+`allowIntegralDecimals`, `1.0`, `1e3` and `100e-2` read as integers, and `1.5` and `1e-1` are still refused; the value
+is judged on its digits with the point moved by the exponent, so a zero with any exponent is `0`. A value of more
+digits than the limit is refused before it is built, by a `BigInteger` and a `BigDecimal` read alike.
 
 ### The constraints
 
@@ -273,7 +283,7 @@ it holds against the lower bound, then the upper, then `multipleOf`, and refuses
 `NumberConstraintException` whose `constraint()` names it (`MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX`,
 `MULTIPLE_OF`). A text the read cannot take is refused for that first, with its `Reason`: `1.5` read as a `long` is
 `DECIMAL` whatever the bounds, and one whose length the grammar's options refuse is refused for that
-whatever they are, as is a decimal read as an integer of more digits than `maxLength`.
+whatever they are, as is a `BigInteger` or a `BigDecimal` of more digits than `maxLength`.
 
 Every constraint judges the exact value the text writes, whatever the read's target, so the four reads of one text
 agree on every verdict, and a value is a multiple where the division is exact (`0.3` of `0.1`, `-7.5` of `2.5`).
@@ -291,10 +301,10 @@ admit no value: the lower bound greater than the upper, the two one value and ei
 read refuses every value under them. Each option has at most 1,024 digits, and an exponent, its `BigDecimal`'s
 `scale()` negated, of -8,192 to 8,192, and one past either is refused too.
 
-**What protects a reader of untrusted text** is the limit on the text's length, which every read has.
-Within it, no read multiplies an exponent out past the limit's own number of digits: `parseBigInteger`
-refuses such an integer, and a `double` or `BigDecimal` read multiplies none out. A step multiplies by a
-power of ten that its own size bounds, 10^3402 at most. So `1e100000000` costs what `1e1` does.
+**What protects a reader of untrusted text** is the limit on the text's length, which every read
+has. Within it, no read multiplies an exponent out past the limit's own number of digits, and none
+answers a `BigDecimal` whose exponent a caller's own sum would. A step multiplies by a power of ten
+that its own size bounds, 10^3402 at most. So `1e100000000` costs what `1e1` does.
 
 ### The caller's refusal
 
@@ -318,8 +328,8 @@ A `long` or `double` read returns its primitive and boxes nothing; it unboxes wh
 ## The values
 
 - `NumberForms.toBigInteger` and `toBigDecimal` read an integer, based-integer or float form to its exact value;
-  `toBigDecimal` throws `ArithmeticException` for a value whose scale lies outside an `int`, as `BigDecimal` holds
-  one (`1e2147483649`).
+  `toBigDecimal` answers a zero as `parseBigDecimal` does, and throws `ArithmeticException` for a value of more than
+  1,024 digits when written out (`1e1024`), since a form does not hold the limit of the grammar that read it.
   `floatToken` writes a `float` or `double` back in the grammar with every switch on, the special values as `.nan`,
   `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
   does not hold. The limit is on a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer
@@ -369,8 +379,9 @@ each is measured.
 
 A refusal function returning a value it holds costs what the read allocated before it refused. That
 is nothing for a text whose length the grammar refuses, a text that is no number of the grammar, a
-special value, a decimal where integral decimals are not allowed, and, in `parseLong`, an integer
-past a `long` or refused by a bound. A refusal that follows a conversion costs it:
+special value, a decimal where integral decimals are not allowed, a decimal of more digits than
+`parseBigDecimal` takes, and, in `parseLong`, an integer past a `long` or refused by a bound. A
+refusal that follows a conversion costs it:
 
 | Refused | Bytes |
 |---|---|
@@ -379,7 +390,6 @@ past a `long` or refused by a bound. A refusal that follows a conversion costs i
 | `parseDouble` of `2.5`, by a `max` of `1` | 56: `Double.parseDouble`'s own |
 | `parseDouble` of `2.5`, by a `multipleOf` of `3` | 496: the 56, and the text's exact value |
 | `parseBigDecimal` of `2.5`, by a `max` of `1` | 64: `new BigDecimal(String)`'s own |
-| `parseBigDecimal` of `1e2147483649`, `RANGE` | 2,872: the JDK's exception, which the read catches, its stack trace included |
 | `parseBigInteger` of `1e99999999999`, `MAX_LENGTH`, with `allowIntegralDecimals` | 144: the text's exact value |
 
 A `double` read costs what `Double.parseDouble` costs, because it is that call, and a ranged one a `String` of the

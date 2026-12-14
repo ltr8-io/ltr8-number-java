@@ -20,8 +20,8 @@ public final class NumberConstraintException extends IllegalArgumentException {
 
         /**
          * The text has more UTF-8 bytes than the grammar's {@code maxLength}, and nothing more is said of it: it may
-         * be no number. Or, in a {@code BigInteger} read that takes integral decimals, the integer its exponent writes
-         * has more digits than that.
+         * be no number. Or, in a {@code BigInteger} or a {@code BigDecimal} read, the value of a text with an exponent has
+         * more digits than that when it is written out with none.
          */
         MAX_LENGTH,
 
@@ -46,7 +46,7 @@ public final class NumberConstraintException extends IllegalArgumentException {
     NumberConstraintException(Constraint constraint, CharSequence text, int begin, int end) {
         this(constraint, switch (constraint) {
             case MIN_LENGTH -> "is shorter than minLength";
-            case MAX_LENGTH -> "is longer than maxLength, as written or in the digits of its value";
+            case MAX_LENGTH -> "is longer than maxLength, as written or when written out with no exponent";
             case MIN -> "is less than min";
             case EXCLUSIVE_MIN -> "is not greater than exclusiveMin";
             case MAX -> "is greater than max";
