@@ -38,9 +38,9 @@ public interface NumberRefusal<T> {
 
     /**
      * Answers {@code [begin, end)} of {@code text}, which breaks {@code constraint}, the first option in judging order
-     * it breaks. For {@link Constraint#MIN_LENGTH}, {@link Constraint#MAX_LENGTH} and {@link Constraint#LENGTH} it is the
-     * text's length that breaks the grammar's option, and the text may be no number; or, for {@code MAX_LENGTH}, the
-     * integer the text names has more digits than that. For any other, it is a number its target holds, and its value
+     * it breaks. For {@link Constraint#MIN_LENGTH} and {@link Constraint#MAX_LENGTH} it is the text's length that breaks the
+     * grammar's option, and the text may be no number; or, for {@code MAX_LENGTH}, the integer the text names has more
+     * digits than that. For any other, it is a number its target holds, and its value
      * breaks the option.
      *
      * @return the read's result

@@ -13,11 +13,12 @@ import java.math.RoundingMode;
  */
 final class NumberConstraints {
 
-    /** A bound past it is past every {@code long}, and stands for any such bound in the {@code long} comparison. */
-    private static final BigInteger PAST_LONGS = BigInteger.TEN.pow(20);
+    /** The most digits an option has, and the greatest magnitude of its exponent. */
+    static final int MOST_DIGITS = 1_024;
+    static final int MOST_EXPONENT = 8_192;
+
     private static final BigInteger LEAST_LONG = BigInteger.valueOf(Long.MIN_VALUE);
     private static final BigInteger GREATEST_LONG = BigInteger.valueOf(Long.MAX_VALUE);
-    private static final BigInteger FIVE = BigInteger.valueOf(5);
 
     /** Each bound null where unset, and its constraint null with it. */
     private final BigDecimal lower;
@@ -28,8 +29,6 @@ final class NumberConstraints {
     /** {@code multipleOf} as {@code step * 10^-stepScale}, trailing zeros stripped; {@code step} null where unset. */
     private final BigInteger step;
     private final int stepScale;
-    /** The greater of the twos and the fives in {@code step}: no power of ten past it changes what it divides. */
-    private final int stepTwosFives;
 
     /** The least and greatest {@code long} the bounds admit, each flag set where the bound admits none. */
     private final long leastLong;
@@ -62,33 +61,16 @@ final class NumberConstraints {
         if (multipleOf == null) {
             this.step = null;
             this.stepScale = 0;
-            this.stepTwosFives = 0;
             this.longStep = 0;
             return;
         }
         BigDecimal stripped = multipleOf.stripTrailingZeros();
         this.step = stripped.unscaledValue();
         this.stepScale = stripped.scale();
-        int twos = step.getLowestSetBit();
-        int fives = 0;
-        BigInteger withoutFives = step;
-        BigInteger[] qr = withoutFives.divideAndRemainder(FIVE);
-        while (qr[1].signum() == 0) {
-            withoutFives = qr[0];
-            fives++;
-            qr = withoutFives.divideAndRemainder(FIVE);
-        }
-        this.stepTwosFives = Math.max(twos, fives);
-        BigInteger integerStep;
-        if (stepScale > 0) {
-            // v * 10^stepScale supplies up to stepScale twos and fives of what step needs v to hold
-            integerStep = withoutFives.shiftRight(Math.min(twos, stepScale))
-                    .multiply(FIVE.pow(Math.max(0, fives - stepScale)));
-        } else {
-            integerStep = (long) stripped.precision() - stepScale > 19 ? null
-                    : step.multiply(BigInteger.TEN.pow(-stepScale));
-        }
-        this.longStep = integerStep != null && integerStep.bitLength() < Long.SIZE ? integerStep.longValue() : 0;
+        // v * 10^stepScale supplies what it shares with step, and v holds the rest
+        BigInteger integerStep = stepScale > 0 ? step.divide(step.gcd(BigInteger.TEN.pow(stepScale)))
+                : stripped.toBigInteger();
+        this.longStep = integerStep.bitLength() < Long.SIZE ? integerStep.longValue() : 0;
     }
 
     /**
@@ -98,6 +80,11 @@ final class NumberConstraints {
      */
     static NumberConstraints of(BigDecimal min, BigDecimal exclusiveMin, BigDecimal max, BigDecimal exclusiveMax,
             BigDecimal multipleOf) {
+        limited("min", min);
+        limited("exclusiveMin", exclusiveMin);
+        limited("max", max);
+        limited("exclusiveMax", exclusiveMax);
+        limited("multipleOf", multipleOf);
         if (min != null && exclusiveMin != null) {
             throw new IllegalArgumentException("min " + min + " and exclusiveMin " + exclusiveMin
                     + " are both set, and a lower bound is one or the other");
@@ -142,6 +129,14 @@ final class NumberConstraints {
         return new NumberConstraints(lower, exclusiveMin != null, upper, exclusiveMax != null, multipleOf);
     }
 
+    private static void limited(String option, BigDecimal value) {
+        if (value != null && (value.precision() > MOST_DIGITS || Math.abs((long) value.scale()) > MOST_EXPONENT)) {
+            throw new IllegalArgumentException(option + " has " + value.precision() + " digits and the exponent "
+                    + -(long) value.scale() + ", and an option has at most " + MOST_DIGITS + " and one of -"
+                    + MOST_EXPONENT + " to " + MOST_EXPONENT);
+        }
+    }
+
     /** The first constraint {@code value} breaks, or null; in {@code long} arithmetic. */
     Constraint judge(long value) {
         if (value < leastLong || lowerAboveLongs) {
@@ -150,7 +145,7 @@ final class NumberConstraints {
         if (value > greatestLong || upperBelowLongs) {
             return upperConstraint;
         }
-        if (step != null && (longStep != 0 ? value % longStep != 0 : !isMultiple(BigInteger.valueOf(value), 0))) {
+        if (step != null && (longStep != 0 ? value % longStep != 0 : !isMultiple(BigDecimal.valueOf(value)))) {
             return Constraint.MULTIPLE_OF;
         }
         return null;
@@ -191,44 +186,7 @@ final class NumberConstraints {
         if (upper != null && broken(-value.compareTo(upper), upperConstraint)) {
             return upperConstraint;
         }
-        return step != null && !isMultiple(value.unscaledValue(), value.scale()) ? Constraint.MULTIPLE_OF : null;
-    }
-
-    /**
-     * The first constraint {@code unscaled * 10^-scale} breaks, or null: a text's exact value, whose scale an
-     * exponent can carry past an {@code int}.
-     */
-    Constraint judge(BigInteger unscaled, long scale) {
-        if (lower != null && broken(compare(unscaled, scale, lower), lowerConstraint)) {
-            return lowerConstraint;
-        }
-        if (upper != null && broken(-compare(unscaled, scale, upper), upperConstraint)) {
-            return upperConstraint;
-        }
-        return step != null && !isMultiple(unscaled, scale) ? Constraint.MULTIPLE_OF : null;
-    }
-
-    /**
-     * The first constraint a value breaks, or null: {@code value}'s, negated where {@code negative}, judged on its digits
-     * where they stand. An integer no {@link BigInteger} holds is judged so, and is not built.
-     */
-    Constraint judge(LongText value, boolean negative) {
-        if (!value.isDecimal() && !value.isPastBigInteger()) {
-            return judge(value.toBigInteger(negative), 0);
-        }
-        if (lower != null && broken(compare(value, negative, lower), lowerConstraint)) {
-            return lowerConstraint;
-        }
-        if (upper != null && broken(-compare(value, negative, upper), upperConstraint)) {
-            return upperConstraint;
-        }
-        return step != null && !value.isMultiple(step, stepScale, stepTwosFives) ? Constraint.MULTIPLE_OF : null;
-    }
-
-    private static int compare(LongText value, boolean negative, BigDecimal bound) {
-        int sign = value.isZero() ? 0 : negative ? -1 : 1;
-        return sign != bound.signum() || sign == 0 ? Integer.compare(sign, bound.signum())
-                : sign * value.compareMagnitude(bound);
+        return step != null && !isMultiple(value) ? Constraint.MULTIPLE_OF : null;
     }
 
     /** Whether a value on the {@code inside} side of a bound, by its sign, breaks it. */
@@ -237,54 +195,24 @@ final class NumberConstraints {
     }
 
     /**
-     * {@code a * 10^-scale} against {@code bound}, by the position of each one's leading digit before any digit is
-     * multiplied out, so that an exponent costs nothing; where the two agree, their scales differ by no more than
-     * their digits.
+     * Whether {@code value} is an integer multiple of {@code multipleOf}: whether {@code step} divides
+     * {@code a * 10^k}, {@code a} being {@code value}'s digits and {@code k} the two scales' difference. No power of ten
+     * is multiplied out past what the verdict needs, so an exponent costs nothing.
      */
-    private static int compare(BigInteger a, long scale, BigDecimal bound) {
-        int sign = a.signum();
-        if (sign != bound.signum()) {
-            return Integer.compare(sign, bound.signum());
-        }
-        if (sign == 0) {
-            return 0;
-        }
-        long digits = new BigDecimal(a).precision() - scale;
-        long boundDigits = (long) bound.precision() - bound.scale();
-        if (digits != boundDigits) {
-            return digits > boundDigits ? sign : -sign;
-        }
-        long shift = scale - bound.scale();
-        return shift >= 0 ? a.compareTo(bound.unscaledValue().multiply(BigInteger.TEN.pow((int) shift)))
-                : a.multiply(BigInteger.TEN.pow((int) -shift)).compareTo(bound.unscaledValue());
-    }
-
-    /**
-     * Whether {@code a * 10^-scale} is an integer multiple of {@code multipleOf}: whether {@code step} divides
-     * {@code a * 10^k}, {@code k} being the two scales' difference. Neither power of ten is multiplied out past what
-     * the verdict needs, so an exponent costs nothing.
-     */
-    private boolean isMultiple(BigInteger a, long scale) {
-        if (a.signum() == 0) {
-            return true;
-        }
-        long k = stepScale - scale;
+    private boolean isMultiple(BigDecimal value) {
+        BigInteger a = value.unscaledValue();
+        long k = (long) stepScale - value.scale();
         if (k >= 0) {
-            return a.multiply(BigInteger.TEN.pow((int) Math.min(k, stepTwosFives))).remainder(step).signum() == 0;
+            // step has fewer twos and fewer fives than bits, so a power of ten past them changes nothing it divides
+            return a.multiply(BigInteger.TEN.pow((int) Math.min(k, step.bitLength()))).remainder(step).signum() == 0;
         }
-        // step * 10^-k divides no a whose magnitude is below 10^-k
-        return -k < a.bitLength() && a.remainder(step.multiply(BigInteger.TEN.pow((int) -k))).signum() == 0;
+        // step * 10^-k divides zero, and no other a whose magnitude is below 10^-k
+        return a.signum() == 0
+                || -k < a.bitLength() && a.remainder(step.multiply(BigInteger.TEN.pow((int) -k))).signum() == 0;
     }
 
-    /** The greatest integer not above {@code x}, or {@link #PAST_LONGS}, signed, where {@code x} is past it. */
+    /** The greatest integer not above {@code x}. */
     private static BigInteger floor(BigDecimal x) {
-        long digits = (long) x.precision() - x.scale();
-        if (x.signum() == 0 || digits <= 0) {
-            return x.signum() < 0 ? BigInteger.ONE.negate() : BigInteger.ZERO;
-        }
-        if (digits > 20) {
-            return x.signum() > 0 ? PAST_LONGS : PAST_LONGS.negate();
-        }
         return x.setScale(0, RoundingMode.FLOOR).toBigInteger();
     }
 

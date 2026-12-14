@@ -15,9 +15,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Random;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -220,8 +222,6 @@ class LengthLimitTest {
             assertNoCharacterRead(NumberGrammar.JSON, length, TOO_LONG);
         }
         assertNoCharacterRead(all().minLength(3).build(), 2, "MIN_LENGTH");
-        assertNoCharacterRead(all().length(3).build(), 2, "LENGTH");
-        assertNoCharacterRead(all().length(3).build(), 4, "LENGTH");
     }
 
     private static void assertNoCharacterRead(NumberGrammar grammar, int length, String refusal) {
@@ -297,134 +297,87 @@ class LengthLimitTest {
         NumberParser five = integral(NumberGrammar.builder().maxLength(5).build());
         assertEquals("read 10000", integer(five, "1e4"));
         assertEquals(TOO_LONG, integer(five, "1e5"));
-        NumberParser widest = integral(NumberGrammar.builder().maxLength(Integer.MAX_VALUE).build());
-        assertEquals(TOO_LONG, integer(widest, "1e2147483647"));
-        assertEquals("RANGE 0", integer(widest, "1e2147483646"));
-        assertEquals("RANGE 0", integer(integral(TestGrammars.JSON), "1e2147483647"));
-        // A text of more than LongText.LONG characters takes another path to the same verdicts.
-        NumberParser thousands = integral(NumberGrammar.builder().maxLength(3_000).build());
-        String long2500 = "1" + "0".repeat(2_500);
-        assertEquals("read " + long2500 + "0".repeat(499), integer(thousands, long2500 + "e499"));
-        assertEquals(TOO_LONG, integer(thousands, long2500 + "e500"));
-        assertEquals("DECIMAL 2501", integer(thousands, long2500 + "e-2501"));
-        assertEquals("read 1", integer(thousands, long2500 + "e-2500"));
+        NumberParser widest = integral(NumberGrammar.builder().maxLength(1_024).build());
+        assertEquals("read 1" + "0".repeat(1_023), integer(widest, "1e1023"));
+        assertEquals(TOO_LONG, integer(widest, "1e1024"));
+        assertEquals(TOO_LONG, integer(widest, "1e99999999999"));
+        String opening = "1" + "0".repeat(1_000);
+        assertEquals("read " + opening + "0".repeat(23), integer(widest, opening + "e23"));
+        assertEquals(TOO_LONG, integer(widest, opening + "e24"));
+        assertEquals("DECIMAL 1001", integer(widest, opening + "e-1001"));
+        assertEquals("read 1", integer(widest, opening + "e-1000"));
     }
 
     // ── The options ─────────────────────────────────────────────────────
 
-    /** Every text of 1 to 12 characters and of 126 to 202 under options about it, against the rule written out. */
+    /** Every text about the ends of each pair of options, against the rule written out. */
     @Test
-    void theThreeLengthsAreJudgedInOrderAndNameTheFirstBroken() {
-        Integer[] values = {null, 1, 2, 5, 127, 128, 129, 200};
-        int judged = 0;
-        for (Integer min : values) {
-            for (Integer max : values) {
-                for (Integer length : values) {
-                    NumberGrammar.Builder builder = all();
-                    if (min != null) {
-                        builder.minLength(min);
-                    }
-                    if (max != null) {
-                        builder.maxLength(max);
-                    }
-                    if (length != null) {
-                        builder.length(length);
-                    }
-                    int most = max != null ? max : length != null ? Integer.MAX_VALUE : 128;
-                    if (min != null && min > most || length != null && (min != null && length < min || length > most)) {
-                        assertThrows(IllegalArgumentException.class, builder::build);
-                        continue;
-                    }
-                    NumberGrammar grammar = builder.build();
-                    for (int n = 1; n <= 202; n = n == 12 ? 126 : n + 1) {
-                        String refusal = min != null && n < min ? "MIN_LENGTH" : n > most ? "MAX_LENGTH"
-                                : length != null && n != length ? "LENGTH" : null;
+    void theTwoLengthsAdmitWhatTheySayAndNameTheOneBroken() {
+        int[] ends = {0, 1, 2, 5, 127, 128, 129, 1_023, 1_024};
+        for (int min : ends) {
+            for (int max : ends) {
+                NumberGrammar.Builder builder = all().minLength(min).maxLength(max);
+                if (max == 0 || min > max) {
+                    assertThrows(IllegalArgumentException.class, builder::build);
+                    continue;
+                }
+                NumberGrammar grammar = builder.build();
+                for (int end : ends) {
+                    for (int n = Math.max(1, end - 1); n <= end + 1; n++) {
                         String digits = "1".repeat(n);
-                        String of = n + " characters, min " + min + ", max " + max + ", length " + length;
+                        String of = n + " characters, min " + min + ", max " + max;
+                        String refusal = n < min ? "MIN_LENGTH" : n > max ? "MAX_LENGTH" : null;
                         assertEquals(refusal == null, grammar.isValid(digits), of);
                         assertEquals(refusal == null ? "read " + digits : refusal,
                                 raised(0, () -> integral(grammar).parseBigInteger(digits)), of);
                         assertEquals(refusal == null ? "CHARACTER 0" : refusal,
                                 raised(0, () -> grammar.parse("x".repeat(digits.length()))), of);
-                        judged++;
                     }
                 }
             }
         }
-        assertTrue(judged > 10_000, judged + " texts judged");
     }
 
     @Test
-    void everyReadRefusesATextTooShortOrOfAnotherLength() {
+    void everyReadRefusesATextTooShort() {
         NumberGrammar fiveOrMore = all().minLength(5).build();
-        NumberGrammar five = all().length(5).build();
         for (String text : List.of("", "1", "x", "0x1p", "1/23", "1+2i")) {
             assertRefusedByEveryRead(fiveOrMore, text, "MIN_LENGTH");
-            assertRefusedByEveryRead(five, text, "LENGTH");
         }
         assertRefusedByEveryRead(fiveOrMore, "xxxxx", "CHARACTER 0");
-        assertRefusedByEveryRead(five, "xxxxx", "CHARACTER 0");
-        assertRefusedByEveryRead(five, "111111", "LENGTH");
         assertRefusedByEveryRead(all().minLength(0).build(), "", "END 0");
-        assertEquals(1, five.scan("1", 0, 1));
         assertEquals(1, fiveOrMore.scan("1", 0, 1));
-    }
-
-    /** An integer's digits are held to {@code maxLength} alone, or where a {@code length} replaced its default, the more. */
-    @Test
-    void theDigitsAreHeldToMaxLengthAlone() {
-        NumberParser three = integral(all().length(3).build());
-        assertEquals("read 1000000000", integer(three, "1e9"));
+        // The integer has 100 digits, and only maxLength is held on those.
         assertEquals("read " + BigInteger.TEN.pow(99), integer(integral(all().minLength(4).build()), "1e99"));
-        assertEquals("LENGTH", integer(three, "1000"));
-        NumberParser raised = integral(all().length(150).build());
-        String opening = "1" + "0".repeat(145);
-        assertEquals("read 1" + "0".repeat(149), integer(raised, opening + "e004"));
-        assertEquals(TOO_LONG, integer(raised, opening + "e005"));
+        assertEquals("read 1", integer(integral(all().minLength(4).build()), "10e-1"));
     }
 
     @Test
-    void optionsThatAdmitNoNumberBuildNoGrammar() {
-        for (int value : new int[] {0, -1, -128, Integer.MIN_VALUE}) {
-            refusesToBuild("maxLength is " + value + ", and no number has fewer characters than 1",
-                    NumberGrammar.builder().maxLength(value));
-            refusesToBuild("length is " + value + ", and no number has fewer characters than 1",
-                    NumberGrammar.builder().length(value));
+    void optionsThatAdmitNothingOrArePastTheGreatestBuildNoGrammar() {
+        for (int value : new int[] {0, -1, 1_025, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+            refusesToBuild("maxLength is " + value + ", and it is 1 to 1024", NumberGrammar.builder().maxLength(value));
         }
-        refusesToBuild("minLength is -1, and no length is negative", NumberGrammar.builder().minLength(-1));
+        for (int value : new int[] {-1, Integer.MIN_VALUE}) {
+            refusesToBuild("minLength is " + value + ", and no length is negative",
+                    NumberGrammar.builder().minLength(value));
+        }
         refusesToBuild("minLength 6 is above maxLength 5, so the grammar would admit nothing",
                 NumberGrammar.builder().minLength(6).maxLength(5));
-        refusesToBuild("minLength 6 is above length 5, so the grammar would admit nothing",
-                NumberGrammar.builder().minLength(6).length(5));
-        refusesToBuild("minLength 129 is above the default maxLength 128, so the grammar would admit nothing",
+        refusesToBuild("minLength 129 is above maxLength 128, so the grammar would admit nothing",
                 NumberGrammar.builder().minLength(129));
-        assertTrue(NumberGrammar.builder().minLength(129).length(130).build().isValid("1".repeat(130)));
-        assertTrue(NumberGrammar.builder().minLength(129).maxLength(129).build().isValid("1".repeat(129)));
-        refusesToBuild("length 6 is above maxLength 5, so the grammar would admit nothing",
-                NumberGrammar.builder().length(6).maxLength(5));
     }
 
-    /** The builder is not spent by a refusal: the options given next are built. */
+    /** The builder is not spent by a refusal: the options given next are built, each the last given. */
     private static void refusesToBuild(String message, NumberGrammar.Builder builder) {
         assertEquals(message, assertThrows(IllegalArgumentException.class, builder::build).getMessage());
-        assertTrue(builder.minLength(1).maxLength(1).length(1).build().isValid("1"));
-    }
-
-    @Test
-    void theLastLimitGivenHolds() {
-        String long5000 = "1".repeat(5_000);
-        assertTrue(NumberGrammar.builder().maxLength(1).unlimitedLength().build().isValid(long5000));
-        assertEquals(false, NumberGrammar.builder().unlimitedLength().maxLength(1).build().isValid("11"));
-        assertEquals("LENGTH", raised(0, () -> NumberGrammar.builder().length(5).unlimitedLength().build()
-                .parse(long5000)));
-        assertTrue(NumberGrammar.builder().minLength(129).unlimitedLength().build().isValid(long5000));
+        assertTrue(builder.minLength(1).maxLength(1).build().isValid("1"));
     }
 
     @Test
     void aBoundIsNotLimitedAndRaisesNoLimit() {
-        BigDecimal bound = new BigDecimal("1".repeat(5_000));
+        BigDecimal bound = new BigDecimal("1".repeat(1_024));
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON).min(bound).build();
-        assertEquals(TOO_LONG, raised(0, () -> parser.parseBigInteger("1".repeat(5_000))));
+        assertEquals(TOO_LONG, raised(0, () -> parser.parseBigInteger("1".repeat(1_024))));
         assertEquals("MIN", raised(0, () -> parser.parseBigInteger("1".repeat(128))));
     }
 
@@ -444,28 +397,66 @@ class LengthLimitTest {
         assertEquals(Constraint.MAX_LENGTH, e.constraint());
     }
 
-    // ── Where there is none ─────────────────────────────────────────────
+    // ── The longest texts there are ─────────────────────────────────────
 
-    /** Each is refused on its digits and its exponent: built, the first takes minutes. */
+    private static final Random RANDOM = new Random(14);
+
+    private static String digits(int count, int radix) {
+        StringBuilder digits = new StringBuilder().append(Character.forDigit(1 + RANDOM.nextInt(radix - 1), radix));
+        while (digits.length() < count) {
+            digits.append(Character.forDigit(RANDOM.nextInt(radix), radix));
+        }
+        return digits.toString();
+    }
+
+    /** A text of 1,024 characters is read by the calls a short one is, so it is held to the same oracles. */
     @Test
-    void anIntegerNoBigIntegerHoldsIsRefusedBeforeItIsBuilt() {
+    void theLongestTextsAreReadExactly() {
         NumberParser parser = integral(TestGrammars.ALL_ON);
-        NumberParser bounded = NumberParser.builder(TestGrammars.ALL_ON).allowIntegralDecimals(true)
-                .min(BigDecimal.ZERO).multipleOf(new BigDecimal("3")).build();
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            for (String text : List.of("1e700000000", "1e646456993", "9e646456992", "1e2147483647", "1e2147483648",
-                    "1e99999999999", "0.0001e646456997")) {
-                assertEquals("RANGE 0", integer(parser, text), text);
-                assertEquals("RANGE 0", integer(parser, "-" + text), text);
-                assertEquals("MIN", integer(bounded, "-" + text), text);
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            for (int i = 0; i < 200; i++) {
+                String integer = digits(1_024, 10);
+                assertEquals(new BigInteger(integer), parser.parseBigInteger(integer));
+                String based = "0x" + digits(1_022, 16);
+                assertEquals(new BigInteger(based.substring(2), 16), parser.parseBigInteger(based));
+                int whole = 1 + RANDOM.nextInt(1_000);
+                String decimal = digits(whole, 10) + "." + digits(1_017 - whole, 10) + "e-" + (whole + RANDOM.nextInt(25));
+                BigDecimal exact = new BigDecimal(decimal);
+                assertEquals(exact, parser.parseBigDecimal(decimal));
+                assertEquals(exact.doubleValue(), parser.parseDouble(decimal));
+                assertEquals(exact.floatValue(), TestGrammars.ALL_ON.parseBinary32(decimal));
+                String zeros = "0".repeat(RANDOM.nextInt(1_000));
+                String integral = "7" + "0".repeat(1_023 - zeros.length() - 5) + "." + zeros;
+                assertEquals(new BigDecimal(integral).toBigIntegerExact(), parser.parseBigInteger(integral));
             }
-            assertEquals("MULTIPLE_OF", integer(bounded, "1e700000000"));
-            assertEquals("RANGE 0", integer(bounded, "9e700000000"));
-            assertEquals("read 0", integer(parser, "0e700000000"));
-            assertEquals("RANGE 0", raised(0, () -> parser.parseLong("1e700000000")));
-            assertEquals("RANGE 0", raised(0, () -> parser.parseDouble("1e700000000")));
-            assertEquals(new BigDecimal("1e700000000"), parser.parseBigDecimal("1e700000000"));
         });
+    }
+
+    /** A hex float of 1,024 characters at the exponents a double's end at, and at an {@code int}'s, by its exact value. */
+    @Test
+    void theLongestHexFloatsAreReadExactly() {
+        for (int i = 0; i < 400; i++) {
+            int whole = RANDOM.nextInt(1_000);
+            String point = digits(whole + 1, 16) + "." + digits(1_004 - whole, 16);
+            BigDecimal digits = new BigDecimal(new BigInteger(point.replace(".", ""), 16));
+            int fraction = 4 * (1_004 - whole);
+            int exponent = RANDOM.nextInt(-5_100, 5_100);
+            int binary = exponent - fraction;
+            BigDecimal exact = binary >= 0 ? digits.multiply(new BigDecimal(BigInteger.TWO.pow(binary)))
+                    : digits.divide(new BigDecimal(BigInteger.TWO.pow(-binary)));
+            String text = "0x" + point + "p" + exponent;
+            assertTrue(text.length() <= 1_024, () -> text.length() + " characters");
+            assertEquals(exact.doubleValue(), TestGrammars.ALL_ON.parseHexFloat(text), text);
+            assertEquals(exact.floatValue(), TestGrammars.ALL_ON.parseBinary32(text), text);
+        }
+        String tiny = "0x0." + "0".repeat(1_000) + "1p";
+        String large = "0x1" + "0".repeat(1_000) + "p-";
+        for (String exponent : List.of("2147483647", "2147483648", "2147487647", "99999999999")) {
+            assertEquals(Double.POSITIVE_INFINITY, TestGrammars.ALL_ON.parseHexFloat(tiny + exponent));
+            assertEquals(0.0, TestGrammars.ALL_ON.parseHexFloat(large + exponent));
+            assertEquals(Float.POSITIVE_INFINITY, TestGrammars.ALL_ON.parseBinary32(tiny + exponent));
+            assertEquals(0.0f, TestGrammars.ALL_ON.parseBinary32(large + exponent));
+        }
     }
 
     // ── The README ──────────────────────────────────────────────────────
@@ -476,9 +467,11 @@ class LengthLimitTest {
         int limit = NumberGrammar.DEFAULT_MAX_LENGTH;
         assertTrue(NumberGrammar.JSON.isValid("1".repeat(limit)));
         assertEquals(TOO_LONG, raised(0, () -> NumberGrammar.JSON.parse("1".repeat(limit + 1))));
-        List<String> defaults = readme.lines().dropWhile(line -> !line.startsWith("| What is read | Default |"))
-                .skip(2).takeWhile(line -> line.startsWith("|")).map(row -> row.split("\\|")[2].strip()).toList();
-        assertEquals(List.of(String.valueOf(limit), String.valueOf(limit)), defaults);
+        List<String> defaults = readme.lines().dropWhile(line -> !line.startsWith("| What is read | Default | At most |"))
+                .skip(2).takeWhile(line -> line.startsWith("|")).map(row -> row.split("\\|"))
+                .map(cells -> cells[2].strip() + " to " + cells[3].strip()).toList();
+        String stated = limit + " to " + String.format(Locale.ROOT, "%,d", NumberGrammar.GREATEST_MAX_LENGTH);
+        assertEquals(List.of(stated, stated), defaults);
         assertTrue(readme.contains("A text of more than " + limit + " characters is refused for its length"));
         assertTrue(readme.contains("to " + limit + " characters unless"));
     }
@@ -494,13 +487,6 @@ class LengthLimitTest {
         assertEquals(new BigInteger("1".repeat(617)), wide.parseBigInteger("1".repeat(617)));
         assertEquals(TOO_LONG, raised(0, () -> NumberParser.builder(NumberGrammar.JSON).build()
                 .parseBigInteger("1".repeat(617))));
-        assertTrue(readme.contains("NumberGrammar unlimited = NumberGrammar.builder().unlimitedLength().build();"));
-        NumberGrammar unlimited = NumberGrammar.builder().unlimitedLength().build();
-        assertTrue(unlimited.isValid("1".repeat(1_000_000)));
-        assertTrue(readme.contains("NumberGrammar account = NumberGrammar.builder().length(12).build();"));
-        NumberGrammar account = NumberGrammar.builder().length(12).build();
-        assertEquals(List.of(false, true, false), List.of(account.isValid("1".repeat(11)),
-                account.isValid("1".repeat(12)), account.isValid("1".repeat(13))));
         assertTrue(readme.contains("form.isEmpty() && grammar.scan(token, 0, token.length()) == token.length()"));
         for (String token : List.of("1".repeat(129), "x".repeat(129))) {
             assertEquals(Optional.empty(), NumberGrammar.JSON.tryParse(token));

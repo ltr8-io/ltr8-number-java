@@ -33,7 +33,7 @@ class HubVectorsTest {
 
     private static final Set<String> SWITCHES = Set.of("allow_plus_sign", "allow_leading_point", "allow_separators",
             "allow_radix_prefixes", "allow_special_values");
-    private static final Set<String> LENGTHS = Set.of("min_length", "max_length", "length");
+    private static final Set<String> LENGTHS = Set.of("min_length", "max_length");
     private static final Set<String> LIMITS = Set.of("max_length");
     private static final Set<String> GRAMMAR = union(SWITCHES, LENGTHS);
     private static final Set<String> BOUNDS = Set.of("min", "exclusive_min", "max", "exclusive_max", "multiple_of");
@@ -99,12 +99,7 @@ class HubVectorsTest {
                 .allowRadixPrefixes(on(c, "allow_radix_prefixes"))
                 .allowSpecialValues(on(c, "allow_special_values"));
         length(c, "min_length", builder::minLength);
-        length(c, "length", builder::length);
-        if (HubSuite.UNLIMITED.equals(c.option("max_length"))) {
-            builder.unlimitedLength();
-        } else {
-            length(c, "max_length", builder::maxLength);
-        }
+        length(c, "max_length", builder::maxLength);
         boolean refusesOptions = c.refused() != null && c.refused().options();
         NumberGrammar grammar;
         try {

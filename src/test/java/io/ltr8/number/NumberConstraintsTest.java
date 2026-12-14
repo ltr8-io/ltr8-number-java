@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -482,7 +483,7 @@ class NumberConstraintsTest {
     @Test
     void anInfinityMeetsEveryBoundOnTheOtherSide() {
         for (String bound : List.of("1e300", "1.7976931348623157e308", "1.7976931348623158e308",
-                "1.7976931348623159e308", "1e400", "1e2147483647")) {
+                "1.7976931348623159e308", "1e400", "1e8192")) {
             BigDecimal above = d(bound);
             BigDecimal below = above.negate();
             for (BigDecimal either : List.of(above, below)) {
@@ -557,34 +558,37 @@ class NumberConstraintsTest {
         assertEquals(Verdict.refused(Reason.CHARACTER, 1), readThrowing(bounded, Target.LONG, "1x"));
     }
 
-    /** The one refusal of a text that follows the constraints: what a {@code BigInteger} holds is the library's range. */
+    /** A bound is compared by the position of its leading digit, and a step takes no power of ten past its own bits. */
     @Test
-    void aBigIntegersRangeComesAfterItsConstraints() {
-        String past = "1e99999999999";
-        assertBroken(all().max(d("10")).build(), past, Constraint.MAX, Target.BIG_INTEGER);
-        assertBroken(all().min(d("10")).build(), "-" + past, Constraint.MIN, Target.BIG_INTEGER);
-        assertBroken(all().multipleOf(d("3")).build(), past, Constraint.MULTIPLE_OF, Target.BIG_INTEGER);
-        NumberParser admitting = all().min(d("10")).multipleOf(d("2")).build();
-        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(admitting, Target.BIG_INTEGER, past));
-        NumberParser bounded = all().max(d("10")).build();
-        for (Target other : List.of(Target.LONG, Target.DOUBLE, Target.BIG_DECIMAL)) {
-            assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(bounded, other, past));
-        }
+    void anExponentIsNotMultipliedOutToJudgeIt() {
+        NumberParser bounded = all().min(d("-100")).max(d("100")).build();
+        NumberParser tenth = all().multipleOf(d("0.1")).build();
+        NumberParser seven = all().multipleOf(d("7")).build();
+        NumberParser power = all().multipleOf(new BigDecimal(BigInteger.TWO.pow(1_024))).build();
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            for (String exponent : List.of("100000000", "2147483647")) {
+                assertBroken(bounded, "1e" + exponent, Constraint.MAX, Target.BIG_DECIMAL);
+                assertBroken(bounded, "-1e" + exponent, Constraint.MIN, Target.BIG_DECIMAL);
+                assertAdmitted(tenth, "1e" + exponent, Target.BIG_DECIMAL);
+                assertAdmitted(power, "1e" + exponent, Target.BIG_DECIMAL);
+                assertAdmitted(seven, "14e" + exponent, Target.BIG_DECIMAL);
+                assertBroken(seven, "15e" + exponent, Constraint.MULTIPLE_OF, Target.BIG_DECIMAL);
+                assertBroken(tenth, "1e-" + exponent, Constraint.MULTIPLE_OF, Target.DOUBLE, Target.BIG_DECIMAL);
+                assertAdmitted(tenth, "0e-" + exponent, Target.DOUBLE, Target.BIG_DECIMAL);
+            }
+        });
     }
 
-    /** With an upper bound, a hostile exponent is refused on its magnitude before an integer is built from it. */
+    /** A step of 1,024 twos, and one of as many fives as fit: every power of ten up to it counts, and none past it. */
     @Test
-    void aBoundRefusesAHostileExponentBeforeItIsMultipliedOut() {
-        NumberParser bounded = all().min(d("-100")).max(d("100")).build();
-        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
-            assertBroken(bounded, "1e100000000", Constraint.MAX, Target.BIG_INTEGER, Target.BIG_DECIMAL);
-            assertBroken(bounded, "-1e100000000", Constraint.MIN, Target.BIG_INTEGER, Target.BIG_DECIMAL);
-            assertBroken(bounded, "1e99999999999", Constraint.MAX, Target.BIG_INTEGER);
-            assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(bounded, Target.LONG, "1e100000000"));
-            NumberParser tenth = all().multipleOf(d("0.1")).build();
-            assertAdmitted(tenth, "1e100000000", Target.BIG_DECIMAL);
-            assertBroken(tenth, "1e-100000000", Constraint.MULTIPLE_OF, Target.DOUBLE, Target.BIG_DECIMAL);
-        });
+    void aStepOfTwosOrFivesIsHeldToThePowerOfTenItNeeds() {
+        for (BigInteger step : List.of(BigInteger.TWO.pow(1_024), BigInteger.valueOf(5).pow(400))) {
+            int needed = step.testBit(0) ? 400 : 1_024;
+            NumberParser parser = all().multipleOf(new BigDecimal(step)).build();
+            assertAdmitted(parser, "1e" + needed, Target.BIG_DECIMAL);
+            assertBroken(parser, "1e" + (needed - 1), Constraint.MULTIPLE_OF, Target.BIG_DECIMAL);
+            assertAdmitted(parser, "1e" + 10 * needed, Target.BIG_DECIMAL);
+        }
     }
 
     // ── build()'s refusals ──────────────────────────────────────────────
@@ -634,6 +638,41 @@ class NumberConstraintsTest {
         NumberParser.builder(NumberGrammar.JSON).exclusiveMin(d("0")).exclusiveMax(d("1")).multipleOf(d("0.5"))
                 .build();
         NumberParser.builder(NumberGrammar.JSON).min(d("-1")).max(d("-0.5")).multipleOf(d("1")).build();
+    }
+
+    /** Every option at 1,024 digits and at either end of an exponent, and one past each. */
+    @Test
+    void anOptionHasAtMost1024DigitsAndAnExponentOf8192() {
+        String digits = "9".repeat(1_024);
+        List<BiFunction<NumberParser.Builder, BigDecimal, NumberParser.Builder>> options = List.of(
+                NumberParser.Builder::min, NumberParser.Builder::exclusiveMin, NumberParser.Builder::max,
+                NumberParser.Builder::exclusiveMax, NumberParser.Builder::multipleOf);
+        List<String> names = List.of("min", "exclusiveMin", "max", "exclusiveMax", "multipleOf");
+        for (int i = 0; i < options.size(); i++) {
+            for (String admitted : List.of(digits, digits + "e8192", digits + "e-8192", "1e8192", "1e-8192")) {
+                options.get(i).apply(all(), d(admitted)).build();
+            }
+            for (String refused : List.of(digits + "9", "1e8193", "1e-8193", "1e2147483647", "1e-2147483647")) {
+                BigDecimal value = d(refused);
+                assertRefusedBuild(options.get(i).apply(all(), value), names.get(i) + " has " + value.precision()
+                        + " digits and the exponent " + -value.scale() + ", and an option has at most 1024 and one of "
+                        + "-8192 to 8192");
+            }
+        }
+    }
+
+    /** The widest options there are: what build() works out of them is the options' own size, and no time. */
+    @Test
+    void theWidestOptionsBuildAtOnce() {
+        BigDecimal widest = d("9".repeat(1_024) + "e8192");
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            for (String step : List.of("1", "1e-8192", "1e8192", "7".repeat(1_024) + "e-8192")) {
+                NumberParser parser = all().min(widest.negate()).max(widest).multipleOf(d(step)).build();
+                assertAdmitted(parser, "0", Target.BIG_DECIMAL);
+            }
+            assertBroken(all().max(widest).build(), "1e9216", Constraint.MAX, Target.BIG_DECIMAL);
+            assertAdmitted(all().max(widest).build(), "1e9215", Target.BIG_DECIMAL);
+        });
     }
 
     @Test

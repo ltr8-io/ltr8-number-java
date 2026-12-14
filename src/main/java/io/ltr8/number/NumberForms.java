@@ -19,13 +19,7 @@ public final class NumberForms {
     private NumberForms() {
     }
 
-    /**
-     * The exact value of {@code form}, which must be an {@link NumberForm.IntegerForm} or
-     * {@link NumberForm.BasedIntegerForm}.
-     *
-     * @throws ArithmeticException where no {@link BigInteger} holds it: a magnitude of 2<sup>2147483647</sup> or more,
-     *         which takes a text of over 536 million characters
-     */
+    /** {@code form} must be an {@link NumberForm.IntegerForm} or {@link NumberForm.BasedIntegerForm}. */
     public static BigInteger toBigInteger(NumberForm form) {
         java.util.Optional<NumberForm.Sign> sign;
         String digits;
@@ -45,10 +39,6 @@ public final class NumberForms {
         } else {
             throw new IllegalArgumentException("not an integer form: " + form);
         }
-        if (digits.length() > LongText.LONG
-                && LongText.of(digits, 0, digits.length(), radix).isPastBigInteger()) {
-            throw new ArithmeticException("the value is past what a BigInteger holds");
-        }
         BigInteger value = new BigInteger(digits.replace("_", ""), radix);
         return sign.filter(s -> s == NumberForm.Sign.MINUS).isPresent() ? value.negate() : value;
     }
@@ -57,8 +47,7 @@ public final class NumberForms {
      * The exact value of {@code f}.
      *
      * @throws ArithmeticException where the value's scale lies outside an {@code int}, as a {@link BigDecimal} holds
-     *         one: {@code 1e2147483649}; or where its digits, the point dropped, name an integer no {@link BigInteger}
-     *         holds, which takes over 646 million of them
+     *         one: {@code 1e2147483649}
      */
     public static BigDecimal toBigDecimal(NumberForm.FloatForm f) {
         StringBuilder sb = new StringBuilder();
@@ -74,10 +63,6 @@ public final class NumberForms {
             }
             sb.append(exp.digits().replace("_", ""));
         });
-        if (sb.length() > LongText.LONG
-                && LongText.of(sb, sb.charAt(0) == '-' ? 1 : 0, sb.length(), 10).isUnscaledPastBigInteger()) {
-            throw new ArithmeticException("the value's digits are past what a BigInteger holds");
-        }
         try {
             return new BigDecimal(sb.toString());
         } catch (NumberFormatException e) {

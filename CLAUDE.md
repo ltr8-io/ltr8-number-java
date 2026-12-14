@@ -166,20 +166,14 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
 - **A text's length is judged first, and every read but `scan` has a limit**, 128 characters until a
-  caller gives another or takes it away, in the JSON grammar too. The length is `length()`, or
-  `end - begin` of a range, and no character is read to judge it. `minLength`, `maxLength` and
-  `length` are judged in that order. The refusal is the constraint of the first broken through every
-  read, never a syntax refusal, and has no index. A `length` replaces the default and nothing raises
-  it. `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
-  `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states; the
-  suite holds the texts at the limit.
-- **The JDK's own error is let through no read, whatever the limit.** An integer no `BigInteger`
-  holds is `RANGE`, judged from its digits, its prefix and its exponent before it is built, and at
-  the same value on every JDK. A text of more than 2,000 characters is read by `LongText`, which
-  judges bounds, steps and that range on the digits where they stand, and hands a `double` or a
-  `float` read a short text that rounds alike (`LongTextTest`, against the same oracles as the short
-  reads, and over texts of 650 million digits written out nowhere). A short text never takes that
-  path, and must not: it is slower.
+  caller gives another, of 1,024 at most, in the JSON grammar too. The length is `length()`, or
+  `end - begin` of a range, and no character is read to judge it. The refusal is the constraint
+  `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no index.
+  `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
+  `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states.
+- **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
+  need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
+  `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
 - **Only a published standard gets a named grammar.** `NumberGrammar.JSON`, every switch off, is RFC 8259 §6's
   `number` exactly, within the limit on a text's length, which is the library's
   (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
@@ -194,14 +188,12 @@ Each is easy to break silently; the test that holds it is named.
 - **A binary32 is rounded once, from the exact value**, never through a `double`; a hex float's value past the finite
   range is an infinity, never a refusal (`HexFloatAndBinary32Test`).
 - **A constraint judges the exact value the text writes**, whatever the read's target, so the four reads of one text
-  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`). The one
-  exception is the hub's: `parseBigInteger`'s `RANGE`, the host's limit and not the integer's, comes after the
-  constraints, so where no limit is set on the length `1e99999999999` under a `max` of `10` is `MAX`, and `RANGE` only
-  where no constraint refuses it (`aBigIntegersRangeComesAfterItsConstraints`).
-- **No exponent is multiplied out before a bound can refuse it**: a `double` or `BigDecimal` read never multiplies one,
-  and a bound refuses `1e100000000` before a `BigInteger` is built, as the grammar's limit does where there is one
-  (`NumberConstraintsTest`, `aBoundRefusesAHostileExponentBeforeItIsMultipliedOut`; `LengthLimitTest`,
-  `anIntegerNoBigIntegerHoldsIsRefusedBeforeItIsBuilt`).
+  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`).
+- **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
+  multiplies none, a constraint none past its own digits, and the limit refuses `1e100000000` before a `BigInteger` is built. A
+  parser's bounds and step have at most 1,024 digits and an exponent of 8,192 either way
+  (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`;
+  `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
 - **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
   text whose length an option refuses, a text that is no number of the grammar, a special value, a
   decimal where integral decimals are not allowed, and, in `parseLong`, an integer past a `long` or

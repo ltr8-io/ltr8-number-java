@@ -46,8 +46,8 @@ public final class NumberSyntaxException extends IllegalArgumentException {
 
         /**
          * A value the target does not hold: outside a {@code long}'s range, a value that rounds to an infinity as a
-         * {@code double}, an integer beyond what a {@code BigInteger} holds, or a decimal whose scale is beyond
-         * an {@code int}, as a {@code BigDecimal} holds one. The index is the number's first character.
+         * {@code double}, or a decimal whose scale is beyond an {@code int}, as a {@code BigDecimal} holds one. The index
+         * is the number's first character.
          */
         RANGE
     }

@@ -130,13 +130,14 @@ public final class NumberParser {
         long m = negatedMagnitude(text, s, end, radix);
         long value;
         if (m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
-            Object integral = integral(text, s, end, negative, true);
-            if (!(integral instanceof BigInteger integer && integer.bitLength() < Long.SIZE)) {
-                Reason reason = integral instanceof Reason r ? r : Reason.RANGE;
-                return refusal.syntax(text, begin, end, reason, reason == Reason.DECIMAL ? marker(text, s, end)
-                        : begin);
+            BigDecimal integral = integral(text, begin, end);
+            if (integral == null) {
+                return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
             }
-            value = integer.longValue();
+            if (digits(integral) > 19 || integral.toBigInteger().bitLength() >= Long.SIZE) {
+                return refusal.syntax(text, begin, end, Reason.RANGE, begin);
+            }
+            value = integral.longValue();
         } else if (m == OVERFLOW || !negative && m == Long.MIN_VALUE) {
             return refusal.syntax(text, begin, end, Reason.RANGE, begin);
         } else {
@@ -170,19 +171,13 @@ public final class NumberParser {
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
         int radix = 10;
-        LongText longText = null;
         double value;
         if (isSpecial(text, s)) {
             value = text.charAt(s + 1) == 'n' ? Double.NaN
                     : negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
         } else {
             radix = radix(text, s, end, grammar);
-            int digits = radix == 10 ? s : s + 2;
-            if (end - digits > LongText.LONG) {
-                longText = LongText.of(text, digits, end, radix);
-                double magnitude = longText.toDouble();
-                value = negative ? -magnitude : magnitude;
-            } else if (radix != 10) {
+            if (radix != 10) {
                 long m = negatedMagnitude(text, s + 2, end, radix);
                 double magnitude = m == OVERFLOW ? new BigInteger(string(text, s + 2, end), radix).doubleValue()
                         : m == 0 ? 0.0 : -(double) m;
@@ -199,9 +194,8 @@ public final class NumberParser {
         }
         Constraint broken;
         if (constraints.settlesExactly(value)) {
-            broken = longText != null ? constraints.judge(longText, negative)
-                    : radix != 10 ? constraints.judge(signed(text, s + 2, end, radix, negative), 0)
-                    : constraints.judge(unscaled(text, s, end, negative), scale(text, s, end));
+            broken = constraints.judge(radix == 10 ? exact(text, begin, end)
+                    : new BigDecimal(signed(text, s + 2, end, radix, negative)));
         } else {
             broken = constraints.judge(value);
         }
@@ -239,18 +233,14 @@ public final class NumberParser {
         }
         // Past 19 characters a decimal integer is read by BigInteger whether or not it would have fit a long.
         long m = radix == 10 && end - s > 19 ? OVERFLOW : negatedMagnitude(text, s, end, radix);
-        boolean isLong = end - s > LongText.LONG;
-        if (isLong || m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
-            Object value = isLong ? longInteger(text, s, end, radix, negative, false)
-                    : integral(text, s, end, negative, false);
-            if (value instanceof BigInteger integer) {
-                return integer;
+        if (m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
+            BigDecimal integral = integral(text, begin, end);
+            if (integral == null) {
+                return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
             }
-            if (value instanceof Constraint broken) {
-                return refusal.constraint(text, begin, end, broken);
-            }
-            return refusal.syntax(text, begin, end, (Reason) value, value == Reason.DECIMAL ? marker(text, s, end)
-                    : begin);
+            Constraint broken = digits(integral) > grammar.maxLength ? Constraint.MAX_LENGTH
+                    : constraints == null ? null : constraints.judge(integral);
+            return broken == null ? integral.toBigInteger() : refusal.constraint(text, begin, end, broken);
         }
         if (m == OVERFLOW || !negative && m == Long.MIN_VALUE) {
             BigInteger value = radix == 10 ? new BigInteger(string(text, begin, end))
@@ -300,14 +290,9 @@ public final class NumberParser {
             Constraint broken = constraints == null ? null : constraints.judge(integer);
             return broken == null ? BigDecimal.valueOf(integer) : refusal.constraint(text, begin, end, broken);
         }
-        LongText longText = end - s > LongText.LONG ? LongText.of(text, s, end, radix) : null;
-        if (longText != null && (radix != 10 ? longText.isPastBigInteger() : longText.isUnscaledPastBigInteger())) {
-            return refusal.syntax(text, begin, end, Reason.RANGE, begin);
-        }
         BigDecimal value;
         if (radix != 10) {
-            value = new BigDecimal(longText != null ? longText.toBigInteger(negative)
-                    : signed(text, s, end, radix, negative));
+            value = new BigDecimal(signed(text, s, end, radix, negative));
         } else {
             try {
                 if (text instanceof String whole && begin == 0 && end == whole.length()
@@ -321,8 +306,7 @@ public final class NumberParser {
                 return refusal.syntax(text, begin, end, Reason.RANGE, begin);
             }
         }
-        Constraint broken = constraints == null ? null
-                : longText != null ? constraints.judge(longText, negative) : constraints.judge(value);
+        Constraint broken = constraints == null ? null : constraints.judge(value);
         return broken == null ? value : refusal.constraint(text, begin, end, broken);
     }
 
@@ -390,7 +374,7 @@ public final class NumberParser {
      * The value of an ASCII digit of radix 16 or less, and {@link Character#MAX_RADIX} for any other character: a
      * scanned text has no other digit, and {@link Character#digit} would look each one up as a code point.
      */
-    static int digit(char c) {
+    private static int digit(char c) {
         if (c >= '0' && c <= '9') {
             return c - '0';
         }
@@ -471,139 +455,34 @@ public final class NumberParser {
     }
 
     /**
-     * The integer the decimal {@code [s, end)} names, signed, or what it is refused for: {@link Reason#DECIMAL} where
-     * integral decimals are not allowed or its value has a fraction; then, for a {@code long}, {@link Reason#RANGE} where
-     * it has more than 19 digits; and for a {@link BigInteger}, {@link Constraint#MAX_LENGTH} where it has more than
-     * the grammar's {@code maxLength}, the {@link Constraint} its value breaks, and {@link Reason#RANGE} where no
-     * {@code BigInteger} holds it. Each is judged on the digits with the point moved by the exponent, and before any zero
-     * the exponent adds is written out, so that an exponent costs nothing until its value is answered.
+     * The integer the decimal {@code [begin, end)} names, with no zero at its end but in its scale, or null where integral
+     * decimals are not allowed or its value has a fraction. Nothing its exponent adds is written out.
      */
-    private Object integral(CharSequence text, int s, int end, boolean negative, boolean toLong) {
-        if (end - s > LongText.LONG) {
-            return longInteger(text, s, end, 10, negative, toLong);
+    private BigDecimal integral(CharSequence text, int begin, int end) {
+        BigDecimal value = integralDecimals ? exact(text, begin, end).stripTrailingZeros() : null;
+        return value == null || value.scale() > 0 ? null : value;
+    }
+
+    /** How many decimal digits an integer has, written out: those its scale adds among them. */
+    private static int digits(BigDecimal integral) {
+        return integral.precision() - integral.scale();
+    }
+
+    /** The decimal {@code [begin, end)}, whatever its exponent: one past {@link #exponent}'s is read as that. */
+    private static BigDecimal exact(CharSequence text, int begin, int end) {
+        int e = begin;
+        while (e < end && text.charAt(e) != 'e' && text.charAt(e) != 'E') {
+            e++;
         }
-        if (!integralDecimals) {
-            return Reason.DECIMAL;
-        }
-        char[] digits = new char[end - s];
-        int count = 0;
-        int integerDigits = -1;
-        int i = s;
-        for (; i < end; i++) {
-            char c = text.charAt(i);
-            if (c == '.') {
-                integerDigits = count;
-            } else if (c == 'e' || c == 'E') {
-                break;
-            } else if (c != '_') {
-                digits[count++] = c;
-            }
-        }
-        long point = (integerDigits < 0 ? count : integerDigits) + exponent(text, i, end);
-        int first = 0;
-        while (first < count && digits[first] == '0') {
-            first++;
-        }
-        boolean judging = !toLong && constraints != null;
-        if (first == count) {
-            Constraint broken = judging ? constraints.judge(0L) : null;
-            return broken != null ? broken : BigInteger.ZERO;
-        }
-        int last = count - 1;
-        while (digits[last] == '0') {
-            last--;
-        }
-        if (last >= point) {
-            return Reason.DECIMAL;
-        }
-        if (point - first > (toLong ? 19 : grammar.maxDigits)) {
-            return toLong ? Reason.RANGE : Constraint.MAX_LENGTH;
-        }
-        String written = new String(digits, first, last + 1 - first);
-        BigInteger significant = new BigInteger(written);
-        if (negative) {
-            significant = significant.negate();
-        }
-        Constraint broken = judging ? constraints.judge(significant, last + 1 - point) : null;
-        if (broken != null) {
-            return broken;
-        }
-        return LongText.isPastBigInteger(written, point - first) ? Reason.RANGE
-                : LongText.withZeros(significant, (int) (point - last - 1));
+        char[] digits = new char[e - begin];
+        return new BigDecimal(digits, 0, copy(text, begin, e, digits)).scaleByPowerOfTen(exponent(text, e, end));
     }
 
     /**
-     * As {@link #integral}, of a text longer than {@link LongText#LONG} and of an integer of any radix too, judged on
-     * its digits where they stand. Only a decimal is held to the grammar's limit on its digits: those of an integer are
-     * the text's own, and it has been held to them.
+     * The exponent of {@code [e, end)}, from its {@code e}, or 0 where {@code e == end}: exact to 10^8, and past it held
+     * to a magnitude past every verdict it changes, since no text and no bound has digits to bring it back.
      */
-    private Object longInteger(CharSequence text, int s, int end, int radix, boolean negative, boolean toLong) {
-        LongText digits = LongText.of(text, s, end, radix);
-        if (radix == 10 && marker(text, s, end) < end) {
-            if (!integralDecimals || digits.power() < 0) {
-                return Reason.DECIMAL;
-            }
-            if (digits.integerDigits() > (toLong ? 19 : grammar.maxDigits)) {
-                return toLong ? Reason.RANGE : Constraint.MAX_LENGTH;
-            }
-        }
-        Constraint broken = toLong || constraints == null ? null : constraints.judge(digits, negative);
-        if (broken != null) {
-            return broken;
-        }
-        if (digits.isPastBigInteger()) {
-            return Reason.RANGE;
-        }
-        return digits.toBigInteger(negative);
-    }
-
-    /**
-     * The digits of the decimal {@code [s, end)}, its point and separators dropped, negated where {@code negative}:
-     * the unscaled value of the decimal whose scale is {@link #scale}.
-     */
-    private static BigInteger unscaled(CharSequence text, int s, int end, boolean negative) {
-        char[] digits = new char[end - s];
-        int count = 0;
-        for (int i = s; i < end; i++) {
-            char c = text.charAt(i);
-            if (c == 'e' || c == 'E') {
-                break;
-            }
-            if (c != '.' && c != '_') {
-                digits[count++] = c;
-            }
-        }
-        BigInteger value = new BigInteger(new String(digits, 0, count));
-        return negative ? value.negate() : value;
-    }
-
-    /**
-     * The scale of the decimal {@code [s, end)}: the digits after its point less its exponent, which {@link #exponent}
-     * holds within a magnitude past every verdict it changes.
-     */
-    private static long scale(CharSequence text, int s, int end) {
-        int fraction = 0;
-        boolean point = false;
-        int i = s;
-        for (; i < end; i++) {
-            char c = text.charAt(i);
-            if (c == 'e' || c == 'E') {
-                break;
-            }
-            if (c == '.') {
-                point = true;
-            } else if (point && c != '_') {
-                fraction++;
-            }
-        }
-        return fraction - exponent(text, i, end);
-    }
-
-    /**
-     * The exponent of {@code [e, end)}, from its {@code e} or {@code p}, or 0 where {@code e == end}: exact to 10^12, and
-     * past it held to a magnitude past every verdict it changes.
-     */
-    static long exponent(CharSequence text, int e, int end) {
+    private static int exponent(CharSequence text, int e, int end) {
         if (e == end) {
             return 0;
         }
@@ -612,10 +491,10 @@ public final class NumberParser {
         if (negative || text.charAt(i) == '+') {
             i++;
         }
-        long value = 0;
+        int value = 0;
         for (; i < end; i++) {
             char c = text.charAt(i);
-            if (c != '_' && value < 1_000_000_000_000L) {
+            if (c != '_' && value < 100_000_000) {
                 value = value * 10 + (c - '0');
             }
         }
@@ -681,12 +560,10 @@ public final class NumberParser {
         /**
          * The parser of these options.
          *
-         * <p>With a lower bound, an upper bound and a {@code multipleOf} all set, it writes out how many multiples reach
-         * each bound, to see that one lies between them. Its time grows with the digits of those counts, and on Java 21
-         * with their square: a {@code min} of 0, a {@code max} of {@code 1e200000} and a {@code multipleOf} of 1 take
-         * ten seconds there. A caller that takes options from an untrusted source limits their exponents first.
-         *
-         * @throws IllegalArgumentException naming the options, where {@code min} and {@code exclusiveMin} are both
+         * @throws IllegalArgumentException naming the options, where one has more than
+         *         {@value NumberConstraints#MOST_DIGITS} digits, or an exponent, its {@link BigDecimal#scale() scale}
+         *         negated, outside -{@value NumberConstraints#MOST_EXPONENT} to
+         *         {@value NumberConstraints#MOST_EXPONENT}; where {@code min} and {@code exclusiveMin} are both
          *         set, or {@code max} and {@code exclusiveMax}; where {@code multipleOf} is not greater than zero; or
          *         where the options admit no value: the lower bound greater than the upper, the two one value and
          *         either exclusive, or no multiple of {@code multipleOf} between them

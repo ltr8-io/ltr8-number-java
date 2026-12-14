@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 /**
- * A number grammar: five switches over one ABNF, each off by default, three options on a text's length, and the entry
+ * A number grammar: five switches over one ABNF, each off by default, two options on a text's length, and the entry
  * points that read a text in full against it. From {@link #builder()}, or {@link #JSON}. Immutable, and safe to share
  * between threads.
  *
@@ -60,12 +60,12 @@ import java.util.OptionalDouble;
  * the production continues with, or the end where the text stops short ({@link NumberSyntaxException}).
  *
  * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} characters is refused for its length</b> by every entry point but
- * {@code scan}, unless {@link Builder#maxLength} sets another limit or {@link Builder#unlimitedLength} takes it away. The
- * limit is this library's own and no standard's. It is of the text's {@link CharSequence#length() length}, or of the
- * range's, and is judged before a character is read: a text past it is refused with a {@link NumberConstraintException}
+ * {@code scan}, unless {@link Builder#maxLength} sets another limit, of {@value #GREATEST_MAX_LENGTH} at most. The limit is
+ * this library's own and no standard's. It is of the text's {@link CharSequence#length() length}, or of the range's, and
+ * is judged before a character is read: a text past it is refused with a {@link NumberConstraintException}
  * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
- * {@link NumberSyntaxException}. {@link Builder#minLength} and {@link Builder#length} refuse a text in the same way, where
- * a caller sets them. Each limits the text and not the value: {@code 1e999} is five characters.
+ * {@link NumberSyntaxException}. {@link Builder#minLength} refuses a text in the same way, where a caller sets it. Each
+ * limits the text and not the value: {@code 1e999} is five characters.
  *
  * <p>Text is read in place, by index, from any {@link CharSequence}, whole or as a range {@code [begin, end)}. It must
  * not change during a call, and nothing retains it after the call returns.
@@ -74,6 +74,9 @@ public final class NumberGrammar {
 
     /** {@link Builder#maxLength}'s default. */
     static final int DEFAULT_MAX_LENGTH = 128;
+
+    /** The greatest {@link Builder#maxLength}. */
+    static final int GREATEST_MAX_LENGTH = 1_024;
 
     /** What {@link #refusal} answers for a text whose length an option refuses. */
     static final int LENGTH = -2;
@@ -89,14 +92,9 @@ public final class NumberGrammar {
     final boolean separators;
     final boolean radixPrefixes;
     final boolean specialValues;
-    /** The most digits of an integer read from a decimal: {@link Long#MAX_VALUE}, which none reaches, for no limit. */
-    final long maxDigits;
     private final int minLength;
-    /** {@link Long#MAX_VALUE} where no {@code maxLength} is held on the text. */
-    private final long maxLength;
-    /** The shortest length the three options admit together, and how many more characters the longest has. */
-    private final int shortest;
-    private final int spread;
+    /** The most characters of a text, and the most digits of an integer read from a decimal. */
+    final int maxLength;
 
     private NumberGrammar(Builder builder) {
         this.plusSign = builder.plusSign;
@@ -104,19 +102,8 @@ public final class NumberGrammar {
         this.separators = builder.separators;
         this.radixPrefixes = builder.radixPrefixes;
         this.specialValues = builder.specialValues;
-        this.minLength = builder.minLength == null ? 0 : builder.minLength;
-        long given = builder.unlimited ? Long.MAX_VALUE : builder.maxLength == null ? 0 : builder.maxLength;
-        if (builder.length == null) {
-            this.maxLength = given == 0 ? DEFAULT_MAX_LENGTH : given;
-            this.maxDigits = maxLength;
-            this.shortest = minLength;
-            this.spread = (int) Math.min(maxLength, Integer.MAX_VALUE) - minLength;
-        } else {
-            this.maxLength = given == 0 ? Long.MAX_VALUE : given;
-            this.maxDigits = given == 0 ? Math.max(DEFAULT_MAX_LENGTH, builder.length) : given;
-            this.shortest = builder.length;
-            this.spread = 0;
-        }
+        this.minLength = builder.minLength;
+        this.maxLength = builder.maxLength;
     }
 
     /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} characters. */
@@ -319,7 +306,8 @@ public final class NumberGrammar {
     public double parseHexFloat(CharSequence text, int begin, int end, NumberRefusal<Double> refusal) {
         Objects.requireNonNull(refusal, "refusal");
         int refused = refusal(Rule.HEX_FLOAT, text, begin, end);
-        return refused == NumberScanner.MATCH ? hexFloat(text, begin, end) : refuse(refusal, text, begin, end, refused);
+        return refused == NumberScanner.MATCH ? hexFloat(text, begin, end)
+                : refuse(refusal, text, begin, end, refused);
     }
 
     /**
@@ -327,11 +315,6 @@ public final class NumberGrammar {
      * (a suffix, a space, an upper-case prefix), so it is given only a text the grammar has taken.
      */
     private double hexFloat(CharSequence text, int begin, int end) {
-        int s = NumberParser.digitsBegin(text, begin) + 2;
-        if (end - s > LongText.LONG) {
-            double magnitude = LongText.of(text, s, end, 16).toDouble();
-            return text.charAt(begin) == '-' ? -magnitude : magnitude;
-        }
         return Double.parseDouble(NumberParser.string(text, begin, end, separators));
     }
 
@@ -383,9 +366,6 @@ public final class NumberGrammar {
     public float parseBinary32(CharSequence text, int begin, int end, NumberRefusal<Float> refusal) {
         Objects.requireNonNull(refusal, "refusal");
         int asNumber = refusal(Rule.NUMBER, text, begin, end);
-        if (asNumber == LENGTH) {
-            return refuse(refusal, text, begin, end, LENGTH);
-        }
         if (asNumber != NumberScanner.MATCH) {
             int asHexFloat = refusal(Rule.HEX_FLOAT, text, begin, end);
             if (asHexFloat != NumberScanner.MATCH) {
@@ -397,18 +377,12 @@ public final class NumberGrammar {
         if (NumberParser.isSpecial(text, s)) {
             return text.charAt(s + 1) == 'n' ? Float.NaN : negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
         }
-        boolean hexFloat = asNumber != NumberScanner.MATCH;
-        int radix = hexFloat ? 16 : NumberParser.radix(text, s, end, this);
-        int digits = radix == 10 ? s : s + 2;
-        float magnitude;
-        if (end - digits > LongText.LONG) {
-            magnitude = LongText.of(text, digits, end, radix).toFloat();
-        } else if (hexFloat || radix == 10) {
+        int radix = asNumber == NumberScanner.MATCH ? NumberParser.radix(text, s, end, this) : 10;
+        if (radix == 10) {
             // Float.parseFloat rounds a decimal or a hexadecimal text once, to the float nearest its exact value.
             return Float.parseFloat(NumberParser.string(text, begin, end, separators));
-        } else {
-            magnitude = new BigInteger(NumberParser.string(text, digits, end, separators), radix).floatValue();
         }
+        float magnitude = new BigInteger(NumberParser.string(text, s + 2, end, separators), radix).floatValue();
         return negative ? -magnitude : magnitude;
     }
 
@@ -438,18 +412,18 @@ public final class NumberGrammar {
 
     /**
      * Whether an option refuses the length of {@code [begin, end)}, no character of which is read to tell. A length below
-     * the shortest is, unsigned, above every spread, so the two ends are one comparison: every read makes it.
+     * {@code minLength} is a negative difference, which unsigned is above every other, so the two options are one
+     * comparison: every read makes it.
      */
     boolean refusesLength(int begin, int end) {
-        return Integer.compareUnsigned(end - begin - shortest, spread) > 0;
+        return Integer.compareUnsigned(end - begin - minLength, maxLength - minLength) > 0;
     }
 
     /** What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #LENGTH} or an index. */
     <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
         if (refused == LENGTH) {
-            int length = end - begin;
-            return refusal.constraint(text, begin, end, length < minLength ? Constraint.MIN_LENGTH
-                    : length > maxLength ? Constraint.MAX_LENGTH : Constraint.LENGTH);
+            return refusal.constraint(text, begin, end,
+                    end - begin < minLength ? Constraint.MIN_LENGTH : Constraint.MAX_LENGTH);
         }
         return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
     }
@@ -472,10 +446,8 @@ public final class NumberGrammar {
         private boolean separators;
         private boolean radixPrefixes;
         private boolean specialValues;
-        private Integer minLength;
-        private Integer maxLength;
-        private Integer length;
-        private boolean unlimited;
+        private int minLength;
+        private int maxLength = DEFAULT_MAX_LENGTH;
 
         private Builder() {
         }
@@ -523,76 +495,38 @@ public final class NumberGrammar {
         /**
          * The most characters a text may have: the {@link CharSequence#length() length} of the text, or {@code end - begin}
          * where a range is read. Signs, points, separators, prefixes and letters are counted, and both parts of a
-         * {@code rational} or a {@code complex}. Until it is given it is {@value #DEFAULT_MAX_LENGTH}, and where a
-         * {@link #length} is given in its place, none. {@link NumberGrammar#scan} is not held to it.
+         * {@code rational} or a {@code complex}. It is 1 to {@value #GREATEST_MAX_LENGTH}, and
+         * {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is not held to it.
          *
          * <p>{@link NumberParser#parseBigInteger} holds it on its value's digits too, where a decimal is read as an
          * integer, since a few characters write many: under the default, {@code 1e127} is read and {@code 1e128} is
-         * refused. Where a {@link #length} is given and no {@code maxLength}, those digits are held to
-         * {@value #DEFAULT_MAX_LENGTH} or to the {@code length}, whichever is more. To limit the size of a value, set the
-         * parser's {@code max}.
+         * refused. To limit the size of a value, set the parser's {@code max}.
          */
         public Builder maxLength(int characters) {
             maxLength = characters;
-            unlimited = false;
-            return this;
-        }
-
-        /**
-         * Takes away {@link #maxLength}, and with it the limit on the digits of a {@code BigInteger} read from a decimal.
-         * What a text then costs is the caller's to bound: a {@code BigInteger} or {@code BigDecimal} of many digits takes
-         * a time that grows with their square, and a decimal read as a {@code BigInteger} writes out every zero its
-         * exponent adds.
-         */
-        public Builder unlimitedLength() {
-            maxLength = null;
-            unlimited = true;
-            return this;
-        }
-
-        /**
-         * The exact number of characters a text has, counted as {@link #maxLength} counts them. It replaces
-         * {@code maxLength}'s default: a text of any other length is refused for this option.
-         */
-        public Builder length(int characters) {
-            length = characters;
             return this;
         }
 
         /**
          * The grammar of these options.
          *
-         * @throws IllegalArgumentException naming the options, where they admit no number: {@code minLength} is negative,
-         *         {@code maxLength} or {@code length} is below 1, {@code minLength} is above {@code maxLength}, its
-         *         default among them where no {@code length} is given, or {@code length} is below {@code minLength} or
-         *         above a {@code maxLength} given
+         * @throws IllegalArgumentException naming the options, where {@code minLength} is negative, {@code maxLength} is
+         *         below 1 or above {@value #GREATEST_MAX_LENGTH}, or {@code minLength} is above {@code maxLength}, its
+         *         default where none is given
          */
         public NumberGrammar build() {
-            if (minLength != null && minLength < 0) {
+            if (minLength < 0) {
                 throw new IllegalArgumentException("minLength is " + minLength + ", and no length is negative");
             }
-            admitsANumber("maxLength", maxLength);
-            inOrder("minLength", minLength, "maxLength", maxLength);
-            admitsANumber("length", length);
-            inOrder("minLength", minLength, "length", length);
-            inOrder("length", length, "maxLength", maxLength);
-            if (maxLength == null && !unlimited && length == null) {
-                inOrder("minLength", minLength, "the default maxLength", DEFAULT_MAX_LENGTH);
+            if (maxLength < 1 || maxLength > GREATEST_MAX_LENGTH) {
+                throw new IllegalArgumentException("maxLength is " + maxLength + ", and it is 1 to "
+                        + GREATEST_MAX_LENGTH);
             }
-            return new NumberGrammar(this);
-        }
-
-        private static void admitsANumber(String option, Integer value) {
-            if (value != null && value < 1) {
-                throw new IllegalArgumentException(option + " is " + value + ", and no number has fewer characters than 1");
-            }
-        }
-
-        private static void inOrder(String lesser, Integer least, String greater, Integer most) {
-            if (least != null && most != null && least > most) {
-                throw new IllegalArgumentException(lesser + " " + least + " is above " + greater + " " + most
+            if (minLength > maxLength) {
+                throw new IllegalArgumentException("minLength " + minLength + " is above maxLength " + maxLength
                         + ", so the grammar would admit nothing");
             }
+            return new NumberGrammar(this);
         }
     }
 }

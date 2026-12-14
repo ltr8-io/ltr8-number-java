@@ -44,9 +44,6 @@ public final class HubSuite {
     /** The versions of the case format this reader reads. */
     public static final Set<Integer> READS = Set.of(2);
 
-    /** The value of an option that limits a length and has a default, where a case sets no limit. */
-    public static final String UNLIMITED = "unlimited";
-
     private static final Pattern VERSION =
             Pattern.compile("^The cases are written to version ([0-9]+) of the case format\\.$", Pattern.MULTILINE);
     private static final String BEGIN = "<!-- common: begin -->";
@@ -63,7 +60,7 @@ public final class HubSuite {
      * What a hub's README lists for a format, which a case naming anything else breaches: each reason, read or
      * written, with whether it names an index where a text is read; the constraints, those that are no option being
      * rules of the format's parser; and, of the options, the limits on a length that have a default. A case may refuse a
-     * text for such a limit without setting it, and may take it away with {@link #UNLIMITED}.
+     * text for such a limit without setting it.
      */
     public record Format(Set<String> options, Map<String, Boolean> reasons, Set<String> constraints,
                          Set<String> limits, boolean whether) {
@@ -488,9 +485,6 @@ public final class HubSuite {
         if (refused != null && refused.options() != subjects.isEmpty()) {
             faults.add(where + ": options are refused exactly in a case of no input, octets or value");
         }
-        if (options != null) {
-            limits(options, format, where, faults);
-        }
         String written = object.containsKey("written") ? text(object.get("written"), where + ": its written", faults)
                 : null;
         Object subject = texts(object.get("value"), where + ": its value", codePoints, faults);
@@ -520,20 +514,6 @@ public final class HubSuite {
         }
         marks.addAll(hubMarks.apply(c));
         return new Marked(c, List.copyOf(marks));
-    }
-
-    /** Holds each limit a case sets to what one takes: an integer, or {@link #UNLIMITED}. */
-    private static void limits(Map<String, Object> options, Format format, String where, List<String> faults) {
-        for (String option : new TreeSet<>(options.keySet())) {
-            Object limit = options.get(option);
-            if (!format.limits().contains(option) || UNLIMITED.equals(limit)) {
-                continue;
-            }
-            if (!(limit instanceof BigInteger)) {
-                faults.add(where + ": its " + option + " is " + describe(limit) + ", neither an integer nor \""
-                        + UNLIMITED + "\"");
-            }
-        }
     }
 
     /**
@@ -603,10 +583,6 @@ public final class HubSuite {
             if (!format.constraints().contains(constraint) || option && !set && !format.limits().contains(constraint)) {
                 faults.add(where + ": the constraint \"" + constraint + "\" is neither one of the case's options, set or"
                         + " held by default, nor a rule of its format");
-                return null;
-            }
-            if (set && UNLIMITED.equals(options.get(constraint))) {
-                faults.add(where + ": the constraint \"" + constraint + "\" is a limit its options take away");
                 return null;
             }
             return new Refusal(null, null, constraint, false);
