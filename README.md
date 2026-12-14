@@ -2,7 +2,7 @@
 
 ltr8-number is a Java library that reads a number's text in full, against a grammar the caller sets, and gives the
 number's form as written and its exact value. The grammar's plainest setting reads exactly the `number` of
-[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), JSON's, to 128 characters unless
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), JSON's, to 128 UTF-8 bytes unless
 [the caller sets another limit](#the-limit-on-a-texts-length). Its wider settings read forms other standards define: the
 hexadecimal floating constant of C99, ISO/IEC 9899:1999 ([WG14](https://www.open-std.org/jtc1/sc22/wg14/www/standards)),
 which [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/) names for a hexadecimal significand, and the special
@@ -35,7 +35,7 @@ The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, e
 ## What it implements
 
 - **`NumberGrammar.JSON`**, every switch off: `parse` reads exactly RFC 8259 §6's `number`, in a
-  text of 128 characters or fewer. The limit is this library's and not the RFC's, and
+  text of 128 UTF-8 bytes or fewer. The limit is this library's and not the RFC's, and
   `NumberGrammar.builder()` builds the same grammar with another.
 - **The hex float** (`isHexFloat`, `parseHexFloat`) is C99's hexadecimal floating constant (ISO/IEC 9899:1999
   §6.4.4.2), the form IEEE 754-2019 §5.12.3 names for a hexadecimal significand. It differs from C99's in that the
@@ -153,7 +153,7 @@ rather than ending at `1`, and in `[1-2]` it ends at `-`. It has no limit on the
 
 ## What it refuses
 
-A text of more than 128 characters is refused for its length, unless the caller sets another limit:
+A text of more than 128 UTF-8 bytes is refused for its length, unless the caller sets another limit:
 [below](#the-limit-on-a-texts-length). What follows is of a text within it.
 
 Every entry point but `scan` reads the whole text or range, and a text the grammar does not match in full is no number,
@@ -182,21 +182,25 @@ implementation set limits on the range and precision of numbers.
 
 | What is read | Default | At most | What is counted |
 |---|---|---|---|
-| a number, a rational, a complex or a hex float, by every entry point but `scan` | 128 | 1,024 | characters of the text |
+| a number, a rational, a complex or a hex float, by every entry point but `scan` | 128 | 1,024 | UTF-8 bytes of the text |
 | besides, the integer `parseBigInteger` reads from a decimal, with `allowIntegralDecimals` | 128 | 1,024 | decimal digits of its value, those its exponent adds among them |
 
-The length is the text's own `length()`, or `end - begin` where a range is read: signs, points,
-separators, prefixes and letters are in it, and both parts of a rational or a complex. An unsigned
-256-bit integer fits, at 78 digits, and at 103 characters with a separator every three. A large
+The length is the bytes of the text's UTF-8, or of the range's where one is read. Every number is
+ASCII, so its bytes are its characters: signs, points, separators, prefixes and letters, and both
+parts of a rational or a complex. Only a text that is no number has more bytes than characters, two
+to four for a character past ASCII and three for a lone surrogate, so 43 characters of three bytes
+are refused for their length and not for their form. Nothing is encoded to count them. An unsigned
+256-bit integer fits, at 78 digits, and at 103 bytes with a separator every three. A large
 `double` written out with no exponent does not, at up to 309 digits, nor does a 2,048-bit integer,
 at 617.
 
-**It is told from a malformed text by its type.** The length is judged first, before any character
-is read for its form, so a text past the limit is refused for its length whether or not it is a
-number, at a cost that does not grow with the text. The refusal is a `NumberConstraintException`,
-whose `constraint()` is `MAX_LENGTH` and which has no index. A text that is no number is a
-`NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint` for the one and its
-`syntax` for the other.
+**It is told from a malformed text by its type.** The length comes first, so a text past the limit is
+refused for its length whether or not it is a number. One of more characters than the limit is
+refused before any is read, and no other has more to read than the limit, so the cost does not grow
+with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
+`MAX_LENGTH`, and its message states the limit, as `is longer than maxLength, 128 UTF-8 bytes`. A text
+that is no number is a `NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint`
+for the one and its `syntax` for the other.
 
 A read that answers nothing, `tryParse` or `isValid`, answers the same for both. A caller that reads
 a token as text where it is no number must tell them apart, or a long number becomes text with
@@ -212,7 +216,7 @@ if (form.isEmpty() && grammar.scan(token, 0, token.length()) == token.length()) 
 **To raise it**, a caller gives the grammar another:
 
 ```java
-NumberGrammar longer = NumberGrammar.builder().maxLength(1_000).build();       // JSON's number, to 1,000 characters
+NumberGrammar longer = NumberGrammar.builder().maxLength(1_000).build();       // JSON's number, to 1,000 UTF-8 bytes
 NumberParser wide = NumberParser.builder(longer).build();
 BigInteger modulus = wide.parseBigInteger("1".repeat(617));                    // refused under NumberGrammar.JSON
 ```
@@ -226,10 +230,10 @@ and refused as `maxLength` is, and before it, and none is refused for being shor
 `build()` throws an `IllegalArgumentException` for a `maxLength` outside 1 to 1,024, a negative
 `minLength`, and a `minLength` above the `maxLength`, so one above 128 needs a `maxLength` beside it.
 
-**The limit is of the text and not of the value.** `1e999999999` is eleven characters, and
+**The limit is of the text and not of the value.** `1e999999999` is eleven bytes, and
 `parseBigDecimal` reads it. A caller that wants no value past some size sets
 [`max`](#the-constraints), and no bound moves the limit: a `min` of 1,000 digits builds a parser,
-whose reads still refuse a text of 129 characters.
+whose reads still refuse a text of 129 bytes.
 
 ## The typed reads
 
@@ -355,7 +359,7 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 2,984; 3,120 for a text past the limit | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,984; 3,184 for a text past the limit | |
 | `NumberGrammar.parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `NumberGrammar.parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |

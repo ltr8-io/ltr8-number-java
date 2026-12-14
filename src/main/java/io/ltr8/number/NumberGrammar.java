@@ -59,13 +59,13 @@ import java.util.OptionalDouble;
  * makes {@code 3e} no number rather than a broken float. A {@code parse} refuses with the first character no text of
  * the production continues with, or the end where the text stops short ({@link NumberSyntaxException}).
  *
- * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} characters is refused for its length</b> by every entry point but
- * {@code scan}, unless {@link Builder#maxLength} sets another limit, of {@value #GREATEST_MAX_LENGTH} at most. The limit is
- * this library's own and no standard's. It is of the text's {@link CharSequence#length() length}, or of the range's, and
- * is judged before a character is read: a text past it is refused with a {@link NumberConstraintException}
+ * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} UTF-8 bytes is refused for its length</b> by every entry point
+ * but {@code scan}, unless {@link Builder#maxLength} sets another limit, of {@value #GREATEST_MAX_LENGTH} at most. The limit
+ * is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone surrogate, which has
+ * no UTF-8, counts three: a text past it is refused with a {@link NumberConstraintException}
  * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
  * {@link NumberSyntaxException}. {@link Builder#minLength} refuses a text in the same way, where a caller sets it. Each
- * limits the text and not the value: {@code 1e999} is five characters.
+ * limits the text and not the value: {@code 1e999} is five bytes.
  *
  * <p>Text is read in place, by index, from any {@link CharSequence}, whole or as a range {@code [begin, end)}. It must
  * not change during a call, and nothing retains it after the call returns.
@@ -82,7 +82,7 @@ public final class NumberGrammar {
     static final int LENGTH = -2;
 
     /**
-     * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} characters or fewer: every switch off
+     * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} bytes or fewer: every switch off
      * and the default limit. {@link #builder()} builds the same grammar under another limit.
      */
     public static final NumberGrammar JSON = builder().build();
@@ -93,7 +93,7 @@ public final class NumberGrammar {
     final boolean radixPrefixes;
     final boolean specialValues;
     private final int minLength;
-    /** The most characters of a text, and the most digits of an integer read from a decimal. */
+    /** The most UTF-8 bytes of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
 
     private NumberGrammar(Builder builder) {
@@ -106,7 +106,7 @@ public final class NumberGrammar {
         this.maxLength = builder.maxLength;
     }
 
-    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} characters. */
+    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} bytes. */
     public static Builder builder() {
         return new Builder();
     }
@@ -393,12 +393,12 @@ public final class NumberGrammar {
     }
 
     /**
-     * The index {@code rule} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or {@link #LENGTH}, which
-     * is judged before a character is read for the form.
+     * The index {@code rule} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or {@link #LENGTH}. An
+     * index may be in a text whose length an option refuses, which {@link #refuse} tells.
      */
     private int refusal(Rule rule, CharSequence text, int begin, int end) {
         Objects.checkFromToIndex(begin, end, length(text));
-        if (refusesLength(begin, end)) {
+        if (refusesLength(text, begin, end)) {
             return LENGTH;
         }
         int result = switch (rule) {
@@ -411,21 +411,65 @@ public final class NumberGrammar {
     }
 
     /**
-     * Whether an option refuses the length of {@code [begin, end)}, no character of which is read to tell. A length below
-     * {@code minLength} is a negative difference, which unsigned is above every other, so the two options are one
-     * comparison: every read makes it.
+     * Whether an option refuses the length of {@code [begin, end)}, as far as a read has to know before its scan. A text
+     * has no fewer bytes than characters, and a number, all ASCII, has as many: so one the grammar takes is judged by its
+     * characters alone, and one it refuses is counted by {@link #refuse}. A length below {@code minLength} is a
+     * negative difference, which unsigned is above every other, so the two options are one comparison: every read makes it.
      */
-    boolean refusesLength(int begin, int end) {
-        return Integer.compareUnsigned(end - begin - minLength, maxLength - minLength) > 0;
+    boolean refusesLength(CharSequence text, int begin, int end) {
+        return Integer.compareUnsigned(end - begin - minLength, maxLength - minLength) > 0
+                && brokenLength(text, begin, end) != null;
     }
 
-    /** What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #LENGTH} or an index. */
-    <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
-        if (refused == LENGTH) {
-            return refusal.constraint(text, begin, end,
-                    end - begin < minLength ? Constraint.MIN_LENGTH : Constraint.MAX_LENGTH);
+    /** The option the length of {@code [begin, end)} breaks, or null. */
+    private Constraint brokenLength(CharSequence text, int begin, int end) {
+        int bytes = bytes(text, begin, end);
+        return bytes < minLength ? Constraint.MIN_LENGTH : bytes > maxLength ? Constraint.MAX_LENGTH : null;
+    }
+
+    /**
+     * How many UTF-8 bytes {@code [begin, end)} has, a surrogate with no other half in the range counting three;
+     * or, where they are more than {@code maxLength}, a figure above it, with no character read that is not needed to tell.
+     */
+    private int bytes(CharSequence text, int begin, int end) {
+        int bytes = end - begin;
+        for (int i = begin; i < end && bytes <= maxLength; i++) {
+            char c = text.charAt(i);
+            if (c >= 0x800) {
+                bytes += 2;
+                if (Character.isHighSurrogate(c) && i + 1 < end && Character.isLowSurrogate(text.charAt(i + 1))) {
+                    i++;
+                }
+            } else if (c >= 0x80) {
+                bytes++;
+            }
         }
-        return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
+        return bytes;
+    }
+
+    /**
+     * What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #LENGTH} or an index: its length
+     * comes first, whatever the scan has found.
+     */
+    <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
+        Constraint broken = brokenLength(text, begin, end);
+        return broken != null ? refuseLength(refusal, text, begin, end, broken)
+                : refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
+    }
+
+    /**
+     * What {@code refusal} answers of {@code [begin, end)}, whose length breaks {@code broken}, or the digits of whose
+     * integer do where its own length breaks nothing. A caller's refusal is not given the limit, so the one that throws
+     * is answered here, where its message can state it.
+     */
+    <T> T refuseLength(NumberRefusal<T> refusal, CharSequence text, int begin, int end, Constraint broken) {
+        if (!(refusal instanceof ThrowingRefusal)) {
+            return refusal.constraint(text, begin, end, broken);
+        }
+        throw new NumberConstraintException(broken, brokenLength(text, begin, end) == null
+                ? "is an integer of more digits than maxLength, " + maxLength
+                : broken == Constraint.MIN_LENGTH ? "is shorter than minLength, " + minLength + " UTF-8 bytes"
+                        : "is longer than maxLength, " + maxLength + " UTF-8 bytes", text, begin, end);
     }
 
     private void refuseUnless(Rule rule, CharSequence text, int begin, int end) {
@@ -483,27 +527,28 @@ public final class NumberGrammar {
         }
 
         /**
-         * The fewest characters a text may have: none is refused for being short until it is given. It counts as
+         * The fewest UTF-8 bytes a text may have: none is refused for being short until it is given. It counts as
          * {@link #maxLength} does, and 0 admits every length. One above {@value #DEFAULT_MAX_LENGTH} is above
          * {@code maxLength}'s default, so a caller that sets it sets {@code maxLength} too.
          */
-        public Builder minLength(int characters) {
-            minLength = characters;
+        public Builder minLength(int bytes) {
+            minLength = bytes;
             return this;
         }
 
         /**
-         * The most characters a text may have: the {@link CharSequence#length() length} of the text, or {@code end - begin}
-         * where a range is read. Signs, points, separators, prefixes and letters are counted, and both parts of a
-         * {@code rational} or a {@code complex}. It is 1 to {@value #GREATEST_MAX_LENGTH}, and
-         * {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is not held to it.
+         * The most UTF-8 bytes a text may have, or the range where one is read. Every number is ASCII, so its bytes
+         * are its characters: signs, points, separators, prefixes and letters, and both parts of a {@code rational} or a
+         * {@code complex}. A character past ASCII is two to four, and a lone surrogate three. The limit is 1 to
+         * {@value #GREATEST_MAX_LENGTH}, and {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is
+         * not held to it.
          *
          * <p>{@link NumberParser#parseBigInteger} holds it on its value's digits too, where a decimal is read as an
-         * integer, since a few characters write many: under the default, {@code 1e127} is read and {@code 1e128} is
+         * integer, since a short text writes many: under the default, {@code 1e127} is read and {@code 1e128} is
          * refused. To limit the size of a value, set the parser's {@code max}.
          */
-        public Builder maxLength(int characters) {
-            maxLength = characters;
+        public Builder maxLength(int bytes) {
+            maxLength = bytes;
             return this;
         }
 

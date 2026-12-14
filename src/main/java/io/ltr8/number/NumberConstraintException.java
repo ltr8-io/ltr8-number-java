@@ -15,12 +15,12 @@ public final class NumberConstraintException extends IllegalArgumentException {
     /** The option that refused the text or its value, in the order a read judges them. */
     public enum Constraint {
 
-        /** The text has fewer characters than the grammar's {@code minLength}. It may be no number. */
+        /** The text has fewer UTF-8 bytes than the grammar's {@code minLength}. It may be no number. */
         MIN_LENGTH,
 
         /**
-         * The text has more characters than the grammar's {@code maxLength}, and nothing more is said of it: it may be no
-         * number. Or, in a {@code BigInteger} read that takes integral decimals, the integer its exponent writes
+         * The text has more UTF-8 bytes than the grammar's {@code maxLength}, and nothing more is said of it: it may
+         * be no number. Or, in a {@code BigInteger} read that takes integral decimals, the integer its exponent writes
          * has more digits than that.
          */
         MAX_LENGTH,
@@ -44,7 +44,7 @@ public final class NumberConstraintException extends IllegalArgumentException {
     private final Constraint constraint;
 
     NumberConstraintException(Constraint constraint, CharSequence text, int begin, int end) {
-        super(Quoting.quote(text, begin, end) + " " + switch (constraint) {
+        this(constraint, switch (constraint) {
             case MIN_LENGTH -> "is shorter than minLength";
             case MAX_LENGTH -> "is longer than maxLength, as written or in the digits of its value";
             case MIN -> "is less than min";
@@ -52,7 +52,12 @@ public final class NumberConstraintException extends IllegalArgumentException {
             case MAX -> "is greater than max";
             case EXCLUSIVE_MAX -> "is not less than exclusiveMax";
             case MULTIPLE_OF -> "is not a multiple of multipleOf";
-        });
+        }, text, begin, end);
+    }
+
+    /** {@code broken} says of the text, quoted before it, how it breaks {@code constraint}. */
+    NumberConstraintException(Constraint constraint, String broken, CharSequence text, int begin, int end) {
+        super(Quoting.quote(text, begin, end) + " " + broken);
         this.constraint = constraint;
     }
 

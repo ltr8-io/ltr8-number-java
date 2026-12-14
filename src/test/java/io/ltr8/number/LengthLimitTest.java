@@ -25,8 +25,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The limit on a text's length, through each entry point that holds it: what it counts, that it comes before every other
- * refusal and reads no text to be told, that a {@code BigInteger} read holds it on its value's digits, and the options
- * that move it. The suite holds the texts at the limit and past it; what no case states is here.
+ * refusal, that no more of a text is read than tells it, that a {@code BigInteger} read holds it on its value's digits,
+ * and the options that move it. The suite holds the texts at the limit and past it; what no case states is here.
  */
 class LengthLimitTest {
 
@@ -175,16 +175,71 @@ class LengthLimitTest {
         assertTrue(NumberGrammar.JSON.isHexFloat("0x" + "1".repeat(123) + "p+1"));
     }
 
-    /** A character of two {@code char}s is two, and a range is as long as its own two ends say. */
+    /** Refused for its length at 129 bytes and for its first character at 128 or fewer, however few its characters. */
     @Test
-    void theLimitIsOfTheTextsOwnLength() {
+    void theLengthIsInUtf8Bytes() {
         NumberGrammar grammar = all().build();
-        assertRefusedByEveryRead(grammar, PAIR.repeat(64), "CHARACTER 0");
-        assertRefusedByEveryRead(grammar, PAIR.repeat(64) + "1", TOO_LONG);
-        assertRefusedByEveryRead(grammar, "\uD835".repeat(128), "CHARACTER 0");
-        assertRefusedByEveryRead(grammar, "\uD835".repeat(129), TOO_LONG);
-        assertEquals("CHARACTER 126", raised(0, () -> grammar.parse("1".repeat(126) + PAIR)));
-        assertEquals(TOO_LONG, raised(0, () -> grammar.parse("1".repeat(127) + PAIR)));
+        for (String character : List.of("\u0080", "\u07FF", "\u0800", "\uFFFF", "\uD835", "\uDFD8", PAIR)) {
+            int bytes = bytes(character);
+            assertEquals(character.equals(PAIR) ? 4 : character.charAt(0) < 0x800 ? 2 : 3, bytes);
+            int fitting = 128 / bytes;
+            String padding = "x".repeat(128 % bytes);
+            assertRefusedByEveryRead(grammar, character.repeat(fitting) + padding, "CHARACTER 0");
+            assertRefusedByEveryRead(grammar, character.repeat(fitting) + padding + "x", TOO_LONG);
+            assertRefusedByEveryRead(grammar, character.repeat(fitting + 1), TOO_LONG);
+        }
+        assertEquals("CHARACTER 124", raised(0, () -> grammar.parse("1".repeat(124) + PAIR)));
+        assertEquals(TOO_LONG, raised(0, () -> grammar.parse("1".repeat(125) + PAIR)));
+    }
+
+    /** A range that cuts a pair holds one half, which is three bytes, and the pair is four. */
+    @Test
+    void aRangeCountsItsOwnBytesAlone() {
+        NumberGrammar four = all().minLength(4).maxLength(4).build();
+        String buffer = "€" + PAIR + "€";
+        assertEquals("CHARACTER 0", raised(1, () -> four.parse(buffer, 1, 3)));
+        assertEquals("MIN_LENGTH", raised(1, () -> four.parse(buffer, 1, 2)));
+        assertEquals("MIN_LENGTH", raised(2, () -> four.parse(buffer, 2, 3)));
+        assertEquals(TOO_LONG, raised(0, () -> four.parse(buffer, 0, 2)));
+        assertEquals(TOO_LONG, raised(2, () -> four.parse(buffer, 2, 4)));
+        assertEquals(TOO_LONG, raised(1, () -> four.parse(buffer, 1, 4)));
+    }
+
+    /** The rule, with no shortcut: each code point's bytes, a lone surrogate being a code point of three. */
+    private static int bytes(String text) {
+        return text.codePoints().map(c -> c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x1_0000 ? 3 : 4).sum();
+    }
+
+    /** Texts of every width of character, whole and as a range, under lengths about their own. */
+    @Test
+    void everyTextIsHeldToItsUtf8Bytes() {
+        String[] pieces = {"1", "1", "1", "x", "é", "€", PAIR, "\uD835", "\uDFD8"};
+        Random random = new Random(21);
+        for (int i = 0; i < 20_000; i++) {
+            StringBuilder written = new StringBuilder();
+            for (int n = 1 + random.nextInt(12); n > 0; n--) {
+                written.append(pieces[random.nextInt(i % 4 == 0 ? 3 : pieces.length)]);
+            }
+            String text = written.toString();
+            int bytes = bytes(text);
+            int max = Math.max(1, bytes + random.nextInt(-3, 4));
+            int min = Math.clamp(bytes + random.nextInt(-3, 4), 0, max);
+            NumberGrammar grammar = all().minLength(min).maxLength(max).build();
+            int other = 0;
+            while (other < text.length() && text.charAt(other) == '1') {
+                other++;
+            }
+            String expected = bytes < min ? "MIN_LENGTH" : bytes > max ? TOO_LONG
+                    : other < text.length() ? "CHARACTER " + other : "read " + text;
+            String of = Quoting.quote(text) + ", " + bytes + " bytes, min " + min + ", max " + max;
+            NumberParser parser = integral(grammar);
+            assertEquals(expected, raised(0, () -> parser.parseBigInteger(text)), of);
+            // beside each end, the other half of a pair the text may begin or end with half of
+            String buffer = "\uD835" + text + "\uDFD8";
+            assertEquals(expected, told(null, (RefusingRead<BigInteger>) r -> parser.parseBigInteger(buffer, 1,
+                    1 + text.length(), r)), of);
+            assertEquals(expected.startsWith("read"), grammar.isValid(buffer, 1, 1 + text.length()), of);
+        }
     }
 
     /** A text of {@code length} that says how much of it was read. */
@@ -217,18 +272,22 @@ class LengthLimitTest {
     }
 
     @Test
-    void noCharacterOfATextIsReadToRefuseItsLength() {
+    void noCharacterIsReadOfATextOfMoreThanTheLimit() {
         for (int length : new int[] {129, 1 << 20, Integer.MAX_VALUE}) {
-            assertNoCharacterRead(NumberGrammar.JSON, length, TOO_LONG);
+            Watched text = new Watched(length, "1");
+            assertNothingQuiet(NumberGrammar.JSON, text, 0, length);
+            refused(NumberGrammar.JSON, text, 0, length).forEach((read, answer) -> assertEquals(TOO_LONG, answer, read));
+            assertEquals(0, text.read, () -> "of " + length + " characters");
         }
-        assertNoCharacterRead(all().minLength(3).build(), 2, "MIN_LENGTH");
     }
 
-    private static void assertNoCharacterRead(NumberGrammar grammar, int length, String refusal) {
-        Watched text = new Watched(length, "1");
-        assertNothingQuiet(grammar, text, 0, length);
-        refused(grammar, text, 0, length).forEach((read, answer) -> assertEquals(refusal, answer, read));
-        assertEquals(0, text.read, () -> "of " + length + " characters");
+    /** 127 characters and 254 bytes: two characters tell, and the scan reads the first alone, more than once. */
+    @Test
+    void aTextIsCountedNoFurtherThanTheLimit() {
+        Watched text = new Watched(127, "é");
+        NumberParser parser = integral(NumberGrammar.JSON);
+        assertEquals(TOO_LONG, told(-1L, r -> parser.parseLong(text, 0, 127, r)));
+        assertTrue(text.read < 10, () -> text.read + " characters read");
     }
 
     @Test
@@ -325,7 +384,7 @@ class LengthLimitTest {
                 for (int end : ends) {
                     for (int n = Math.max(1, end - 1); n <= end + 1; n++) {
                         String digits = "1".repeat(n);
-                        String of = n + " characters, min " + min + ", max " + max;
+                        String of = n + " bytes, min " + min + ", max " + max;
                         String refusal = n < min ? "MIN_LENGTH" : n > max ? "MAX_LENGTH" : null;
                         assertEquals(refusal == null, grammar.isValid(digits), of);
                         assertEquals(refusal == null ? "read " + digits : refusal,
@@ -382,10 +441,23 @@ class LengthLimitTest {
     }
 
     @Test
-    void aRefusalNamesTheOption() {
-        assertEquals("\"" + "1".repeat(40) + "...\" is longer than maxLength, as written or in the digits of its value",
-                assertThrows(NumberConstraintException.class, () -> NumberGrammar.JSON.parse("1".repeat(129)))
-                        .getMessage());
+    void aRefusalStatesTheLimitInForce() {
+        NumberGrammar grammar = NumberGrammar.builder().minLength(5).maxLength(40).build();
+        NumberParser parser = integral(grammar);
+        assertMessage("\"1234\" is shorter than minLength, 5 UTF-8 bytes", () -> grammar.parse("1234"));
+        assertMessage("\"é1\" is shorter than minLength, 5 UTF-8 bytes", () -> parser.parseLong("é1"));
+        assertMessage("\"" + "1".repeat(40) + "...\" is longer than maxLength, 40 UTF-8 bytes",
+                () -> grammar.parse("1".repeat(41)));
+        assertMessage("\"" + "€".repeat(14) + "\" is longer than maxLength, 40 UTF-8 bytes",
+                () -> parser.parseDouble("€".repeat(14)));
+        assertMessage("\"12e39\" is an integer of more digits than maxLength, 40",
+                () -> parser.parseBigInteger("12e39"));
+        assertMessage("\"1e128\" is an integer of more digits than maxLength, 128", () -> integral(NumberGrammar.JSON)
+                .parseBigInteger("[1e128]", 1, 6, NumberRefusal.throwing()));
+    }
+
+    private static void assertMessage(String message, Supplier<Object> read) {
+        assertEquals(message, assertThrows(NumberConstraintException.class, read::get).getMessage());
     }
 
     /** A caller's function of {@code syntax} alone is not asked of a text past the limit: it is thrown, as a bound is. */
@@ -395,6 +467,11 @@ class LengthLimitTest {
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
                 () -> integral(NumberGrammar.JSON).parseLong("1".repeat(129), 0, 129, lambda));
         assertEquals(Constraint.MAX_LENGTH, e.constraint());
+        NumberRefusal<BigInteger> other = (text, begin, end, reason, index) -> null;
+        assertMessage("\"1e128\" is longer than maxLength, as written or in the digits of its value",
+                () -> integral(NumberGrammar.JSON).parseBigInteger("1e128", 0, 5, other));
+        NumberGrammar two = NumberGrammar.builder().minLength(2).build();
+        assertMessage("\"1\" is shorter than minLength", () -> integral(two).parseBigInteger("1", 0, 1, other));
     }
 
     // ── The longest texts there are ─────────────────────────────────────
@@ -472,8 +549,8 @@ class LengthLimitTest {
                 .map(cells -> cells[2].strip() + " to " + cells[3].strip()).toList();
         String stated = limit + " to " + String.format(Locale.ROOT, "%,d", NumberGrammar.GREATEST_MAX_LENGTH);
         assertEquals(List.of(stated, stated), defaults);
-        assertTrue(readme.contains("A text of more than " + limit + " characters is refused for its length"));
-        assertTrue(readme.contains("to " + limit + " characters unless"));
+        assertTrue(readme.contains("A text of more than " + limit + " UTF-8 bytes is refused for its length"));
+        assertTrue(readme.contains("to " + limit + " UTF-8 bytes unless"));
     }
 
     /** The README's examples, as they stand there. */

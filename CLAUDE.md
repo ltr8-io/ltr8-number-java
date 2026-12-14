@@ -165,12 +165,16 @@ Each is easy to break silently; the test that holds it is named.
   and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
-- **A text's length is judged first, and every read but `scan` has a limit**, 128 characters until a
-  caller gives another, of 1,024 at most, in the JSON grammar too. The length is `length()`, or
-  `end - begin` of a range, and no character is read to judge it. The refusal is the constraint
-  `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no index.
-  `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
+- **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
+  UTF-8 bytes until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal is
+  the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no
+  index. `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
   `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states.
+- **A number pays one comparison for its length, and only a refused text is counted.** A number is
+  all ASCII, so its characters are its bytes; a text the scan refuses is counted then, a lone surrogate
+  as three, to tell which refusal comes first. A text of more characters than the limit is refused
+  with none read. A rule that admitted a character past ASCII would have to count before it answers
+  (`LengthLimitTest`, `everyTextIsHeldToItsUtf8Bytes`, against the count written out).
 - **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
   need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).

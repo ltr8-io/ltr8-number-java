@@ -238,8 +238,10 @@ public final class NumberParser {
             if (integral == null) {
                 return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
             }
-            Constraint broken = digits(integral) > grammar.maxLength ? Constraint.MAX_LENGTH
-                    : constraints == null ? null : constraints.judge(integral);
+            if (digits(integral) > grammar.maxLength) {
+                return grammar.refuseLength(refusal, text, begin, end, Constraint.MAX_LENGTH);
+            }
+            Constraint broken = constraints == null ? null : constraints.judge(integral);
             return broken == null ? integral.toBigInteger() : refusal.constraint(text, begin, end, broken);
         }
         if (m == OVERFLOW || !negative && m == Long.MIN_VALUE) {
@@ -321,7 +323,7 @@ public final class NumberParser {
     private int scan(CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
         Objects.checkFromToIndex(begin, end, length(text));
         Objects.requireNonNull(refusal, "refusal");
-        return grammar.refusesLength(begin, end) ? NumberGrammar.LENGTH
+        return grammar.refusesLength(text, begin, end) ? NumberGrammar.LENGTH
                 : NumberScanner.refusal(NumberScanner.number(text, begin, end, grammar), end);
     }
 

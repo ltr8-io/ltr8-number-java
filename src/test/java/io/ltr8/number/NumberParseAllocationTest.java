@@ -206,7 +206,7 @@ class NumberParseAllocationTest {
     @Test
     void refusedForItsLength() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refused for its length, a held sentinel");
-        for (String text : List.of(TOO_LONG, "x".repeat(100_000))) {
+        for (String text : List.of(TOO_LONG, "x".repeat(100_000), "€".repeat(43))) {
             int end = text.length();
             String of = " of " + end + " chars";
             ledger.none("parseLong" + of, () -> longSink = PARSER.parseLong(text, 0, end, LONG_SENTINEL));

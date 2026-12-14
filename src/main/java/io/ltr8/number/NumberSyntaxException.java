@@ -8,7 +8,7 @@ package io.ltr8.number;
  *
  * <p>An index counts from the start of the sequence given, so where a range of it was read the index is into the
  * caller's own buffer. Every character of the text before it is ASCII, so its offset into the text is the same counted
- * in UTF-16 units, in code points or in UTF-8 octets.
+ * in UTF-16 units, in code points or in UTF-8 bytes.
  */
 public final class NumberSyntaxException extends IllegalArgumentException {
 

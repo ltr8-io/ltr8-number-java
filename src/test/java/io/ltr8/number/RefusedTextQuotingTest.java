@@ -39,8 +39,8 @@ class RefusedTextQuotingTest {
         }
         String message = assertThrows(NumberConstraintException.class, () -> ALL_ON.parse("a".repeat(1 << 20)))
                 .getMessage();
-        assertEquals("\"" + "a".repeat(Quoting.BOUND) + "...\" is longer than maxLength, as written or in the digits of "
-                + "its value", message);
+        assertEquals("\"" + "a".repeat(Quoting.BOUND) + "...\" is longer than maxLength, "
+                + "1024 UTF-8 bytes", message);
     }
 
     @Test
