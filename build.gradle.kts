@@ -43,6 +43,8 @@ tasks.withType<Test> {
     // The conformance reader reads these as it runs, so a run is stale once the pin or the suite fetched has moved.
     inputs.file("SUITE_PIN").withPropertyName("suitePin").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(fileTree(".suite")).withPropertyName("suite").withPathSensitivity(PathSensitivity.RELATIVE)
+    // LengthLimitTest holds the README to the limit the library has.
+    inputs.file("README.md").withPropertyName("readme").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // What a parse allocates is measured in the interpreter, which allocates exactly what the bytecode does. Compiled code

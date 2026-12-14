@@ -119,8 +119,8 @@ class NumberParserTest {
     // ── The oracle ──────────────────────────────────────────────────────
 
     /**
-     * What {@code target}'s read of {@code text} must answer, from its form; empty where the oracle declines to
-     * compute it, an integer of more than {@link #LARGEST_EXPONENT} digits.
+     * What {@code target}'s read of {@code text} must answer, from its form; empty for a {@code BigInteger} of more than
+     * {@link #MOST_DIGITS} digits, which is refused for them: {@link LengthLimitTest} holds that.
      */
     static Optional<Outcome> expected(NumberParser parser, Target target, String text) {
         Optional<NumberForm> form = parser.grammar().tryParse(text);
@@ -140,8 +140,8 @@ class NumberParserTest {
         };
     }
 
-    /** The largest exponent the oracle multiplies out: past it, an integer costs seconds to build. */
-    private static final int LARGEST_EXPONENT = 10_000;
+    /** The limit of the grammars of {@link TestGrammars}, on a text and on the digits of an integer. */
+    private static final int MOST_DIGITS = 1_024;
 
     private static Optional<Outcome> decimal(NumberParser parser, NumberForm.FloatForm f, Target target, String text,
             boolean negative) {
@@ -156,6 +156,9 @@ class NumberParserTest {
             boolean zero = f.integerPart().orElse("0").replaceAll("[0_]", "").isEmpty()
                     && f.fractionDigits().orElse("0").replaceAll("[0_]", "").isEmpty();
             boolean shrinks = f.exponent().orElseThrow().sign().equals(Optional.of(NumberForm.Sign.MINUS));
+            if (target == Target.BIG_INTEGER && parser.allowIntegralDecimals() && !zero && !shrinks) {
+                return Optional.empty();
+            }
             return Optional.of(switch (target) {
                 case BIG_DECIMAL -> Outcome.refused(Reason.RANGE, 0);
                 case DOUBLE -> zero || shrinks ? Outcome.of(negative ? -0.0 : 0.0) : Outcome.refused(Reason.RANGE, 0);
@@ -174,7 +177,7 @@ class NumberParserTest {
                 || value.signum() != 0 && value.stripTrailingZeros().scale() > 0) {
             return Optional.of(Outcome.refused(Reason.DECIMAL, marker));
         }
-        if (value.signum() != 0 && value.precision() - value.scale() > LARGEST_EXPONENT) {
+        if (value.signum() != 0 && value.precision() - value.scale() > MOST_DIGITS) {
             return target == Target.LONG ? Optional.of(Outcome.refused(Reason.RANGE, 0)) : Optional.empty();
         }
         return Optional.of(integer(value.toBigIntegerExact(), target, negative));
@@ -207,7 +210,7 @@ class NumberParserTest {
         return -1;
     }
 
-    private static void assertReads(NumberParser parser, String text) {
+    static void assertReads(NumberParser parser, String text) {
         for (Target target : Target.values()) {
             Optional<Outcome> expected = expected(parser, target, text);
             if (expected.isEmpty()) {
@@ -423,7 +426,6 @@ class NumberParserTest {
         assertRefused(INTEGRAL, Target.LONG, "1e99999999999", Reason.RANGE, 0);
         assertEquals(BigInteger.TEN.pow(40), INTEGRAL.parseBigInteger("1e40"));
         assertEquals(BigInteger.TEN.pow(40).negate(), INTEGRAL.parseBigInteger("-0.0001e44"));
-        assertRefused(INTEGRAL, Target.BIG_INTEGER, "1e99999999999", Reason.RANGE, 0);
     }
 
     @Test

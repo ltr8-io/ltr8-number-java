@@ -3,12 +3,13 @@
 A Java library, `io.ltr8.number`, that reads a number's text in full and gives its exact value: RFC 8259's `number`,
 and the forms other standards define. Its runtime dependencies are of the ltr8 family alone, and it has none.
 
-`NumberGrammar` reads a text against a grammar of five switches, whole or as a range of a larger `CharSequence`, to the
-forms as written (`NumberForm`, `RationalForm`, `ComplexForm`), a hex float or a binary32, or a scan's end;
-`NumberForms` reads a form to its exact value; `NumberParser` reads a text straight to a `long`, `double`, `BigInteger`
-or `BigDecimal` under bounds and a step; `Rational` and `Complex` are the exact values the JDK lacks. The library is
-written and confirmed first within the TSON implementations for Java and TypeScript, and imported here from the Java
-one. What it answers is settled at the hub.
+`NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
+range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
+`ComplexForm`), a hex float or a binary32, or a scan's end; `NumberForms` reads a form to its exact
+value; `NumberParser` reads a text straight to a `long`, `double`, `BigInteger` or `BigDecimal`
+under bounds and a step; `Rational` and `Complex` are the exact values the JDK lacks. The library is
+written and confirmed first within the TSON implementations for Java and TypeScript, and imported
+here from the Java one. What it answers is settled at the hub.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this repository keeps no list
 of its own.
@@ -164,30 +165,41 @@ Each is easy to break silently; the test that holds it is named.
   and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
+- **A text's length is judged first, and every read but `scan` has a limit**, 128 characters until a
+  caller gives another, of 1,024 at most, in the JSON grammar too. The length is `length()`, or
+  `end - begin` of a range, and no character is read to judge it. The refusal is the constraint
+  `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no index.
+  `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
+  `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states.
+- **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
+  need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
+  `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
 - **Only a published standard gets a named grammar.** `NumberGrammar.JSON`, every switch off, is RFC 8259 §6's
-  `number` exactly (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
+  `number` exactly, within the limit on a text's length, which is the library's
+  (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
   switch only adds texts: a text two grammars both read is read to one form (`NumberGrammarSwitchesTest`).
 - **A form is the text as written; a value is the number's.** `NumberGrammar` and `NumberForm` convert nothing; the
   value read from a form makes `255` and `0xFF`, `2/4` and `1/2` equal (`NumberGrammarTest`, `RationalTest`), and every
   typed read agrees with its form's value under every grammar (`NumberParserTest`).
-- **A refusal is a reason and an index into the caller's sequence**, a range's counted from the start of the caller's
-  buffer; the message, which quotes the text escaped and cut, is this port's own (`NumberSyntaxExceptionTest`,
+- **A refusal of a text the grammar or the target cannot take is a reason and an index into the
+  caller's sequence**, a range's counted from the start of the caller's buffer; the message, which
+  quotes the text escaped and cut, is this port's own (`NumberSyntaxExceptionTest`,
   `RefusedTextQuotingTest`, and every case of `HubVectorsTest`, read whole and as a range).
 - **A binary32 is rounded once, from the exact value**, never through a `double`; a hex float's value past the finite
   range is an infinity, never a refusal (`HexFloatAndBinary32Test`).
 - **A constraint judges the exact value the text writes**, whatever the read's target, so the four reads of one text
-  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`). The one
-  exception is the hub's: `parseBigInteger`'s `RANGE`, the library's limit and not the integer's, comes after the
-  constraints, so `1e99999999999` under a `max` of `10` is `MAX`, and `RANGE` only where no constraint refuses it
-  (`aBigIntegersRangeComesAfterItsConstraints`).
-- **No exponent is multiplied out before a bound can refuse it**: a `double` or `BigDecimal` read never multiplies one,
-  and a bound refuses `1e100000000` before a `BigInteger` is built (`NumberConstraintsTest`,
-  `aBoundRefusesAHostileExponentBeforeItIsMultipliedOut`).
-- **A refusal answered without raising allocates nothing where no conversion comes before it**: of a text that is no
-  number of the grammar, a special value, a decimal where integral decimals are not allowed, and, in `parseLong`, an
-  integer past a `long` or refused by a bound. Any other costs the conversion it follows, and `RANGE` from
-  `parseBigInteger` or `parseBigDecimal` an exception of the JDK's, which the read catches
-  (`NumberParseAllocationTest`).
+  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`).
+- **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
+  multiplies none, a constraint none past what its own size settles, 10^3402 at most, and the limit
+  refuses `1e100000000` before a `BigInteger` is built. A parser's bounds and step have at most 1,024 digits and an exponent of 8,192
+  either way
+  (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`;
+  `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
+- **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
+  text whose length an option refuses, a text that is no number of the grammar, a special value, a
+  decimal where integral decimals are not allowed, and, in `parseLong`, an integer past a `long` or
+  refused by a bound. Any other costs the conversion it follows, and `RANGE` from `parseBigDecimal` an
+  exception of the JDK's, which the read catches (`NumberParseAllocationTest`).
 - **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
   for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
   each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a

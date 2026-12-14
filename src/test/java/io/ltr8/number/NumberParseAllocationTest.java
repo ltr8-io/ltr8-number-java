@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -134,13 +135,9 @@ class NumberParseAllocationTest {
             .min(new BigDecimal(DECIMAL)).build();
     private static final NumberParser BELOW_INTEGER = NumberParser.builder(NumberGrammar.JSON).max(BigDecimal.ONE)
             .build();
-    /**
-     * The digits of {@link #DECIMAL} as an integer, built by the calls a {@code double} read makes where no
-     * {@code double} settles the verdict: its digits copied without the point, then the integer they name, negated.
-     */
-    private static BigInteger decimalUnscaled() {
-        return new BigInteger(new String(new char[] {'1', '2', '2', '4', '1', '9', '4', '1', '5', '5', 0}, 0, 10))
-                .negate();
+    /** The exact value of a decimal's {@code digits} and {@code exponent}, by the calls a read makes to settle one. */
+    private static BigDecimal exact(String digits, int exponent) {
+        return new BigDecimal(digits.toCharArray()).scaleByPowerOfTen(exponent);
     }
 
     /** A parser's constraints, each judged on a value it admits, and a refusal by one. */
@@ -162,13 +159,11 @@ class NumberParseAllocationTest {
         BigDecimal bound = new BigDecimal(DECIMAL);
         ledger.sameAs("parseDouble, at a bound's double", () -> doubleSink = AT_A_BOUND.parseDouble(DECIMAL), () -> {
             doubleSink = Double.parseDouble(DECIMAL);
-            BigInteger exact = decimalUnscaled();
-            longSink = new BigDecimal(exact).precision();
-            longSink = exact.compareTo(bound.unscaledValue().multiply(BigInteger.TEN.pow(0)));
+            longSink = exact(DECIMAL, 0).compareTo(bound);
         });
         ledger.sameAs("parseDouble, multipleOf 1e-7", () -> doubleSink = FRACTION_STEPPED.parseDouble(DECIMAL), () -> {
             doubleSink = Double.parseDouble(DECIMAL);
-            sink = decimalUnscaled().multiply(BigInteger.TEN.pow(0)).remainder(BigInteger.ONE);
+            sink = exact(DECIMAL, 0).unscaledValue().multiply(BigInteger.TEN.pow(0)).remainder(BigInteger.ONE);
         });
         ledger.noneBeyond("parseBigInteger \"" + INTEGER + "\", bounds", () -> sink = BOUNDED.parseBigInteger(INTEGER),
                 () -> sink = BigInteger.valueOf(1234567890123L));
@@ -205,14 +200,40 @@ class NumberParseAllocationTest {
                 () -> sink = INTEGRAL.parseBigDecimal(INTEGER, 0, INTEGER.length(), BIG_DECIMAL_SENTINEL));
     }
 
+    private static final String TOO_LONG = "1".repeat(129);
+
+    /** A text past the limit on its length costs nothing to refuse, however long it is. */
+    @Test
+    void refusedForItsLength() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refused for its length, a held sentinel");
+        for (String text : List.of(TOO_LONG, "x".repeat(100_000))) {
+            int end = text.length();
+            String of = " of " + end + " chars";
+            ledger.none("parseLong" + of, () -> longSink = PARSER.parseLong(text, 0, end, LONG_SENTINEL));
+            ledger.none("parseDouble" + of, () -> doubleSink = PARSER.parseDouble(text, 0, end, DOUBLE_SENTINEL));
+            ledger.none("parseBigInteger" + of, () -> sink = PARSER.parseBigInteger(text, 0, end, BIG_INTEGER_SENTINEL));
+            ledger.none("parseBigDecimal" + of, () -> sink = PARSER.parseBigDecimal(text, 0, end, BIG_DECIMAL_SENTINEL));
+            ledger.none("parseHexFloat" + of,
+                    () -> doubleSink = NumberGrammar.JSON.parseHexFloat(text, 0, end, DOUBLE_SENTINEL));
+            ledger.none("parseBinary32" + of,
+                    () -> floatSink = NumberGrammar.JSON.parseBinary32(text, 0, end, FLOAT_SENTINEL));
+            ledger.none("tryParse" + of, () -> sink = NumberGrammar.JSON.tryParse(text));
+            ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
+        }
+        ledger.throwsAtMost("parse refused for its length", NumberConstraintException.class,
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 3_910);
+    }
+
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
     @Test
     void refusedAfterConversion() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refused after conversion, a held sentinel");
         ledger.sameAs("parseLong \"1.5\", integral decimals",
-                () -> longSink = INTEGRAL.parseLong("1.5", 0, 3, LONG_SENTINEL), () -> sink = new char[3]);
+                () -> longSink = INTEGRAL.parseLong("1.5", 0, 3, LONG_SENTINEL),
+                () -> sink = exact("1.5", 0).stripTrailingZeros());
         ledger.sameAs("parseLong \"1e19\", integral decimals",
-                () -> longSink = INTEGRAL.parseLong("1e19", 0, 4, LONG_SENTINEL), () -> sink = new char[4]);
+                () -> longSink = INTEGRAL.parseLong("1e19", 0, 4, LONG_SENTINEL),
+                () -> sink = exact("1", 19).stripTrailingZeros());
         ledger.sameAs("parseDouble \"1e400\"", () -> doubleSink = PARSER.parseDouble("1e400", 0, 5, DOUBLE_SENTINEL),
                 () -> doubleSink = Double.parseDouble("1e400"));
         ledger.sameAs("parseDouble \"2.5\", max 1",
@@ -221,9 +242,8 @@ class NumberParseAllocationTest {
         ledger.sameAs("parseDouble \"2.5\", multipleOf 3",
                 () -> doubleSink = STEPPED.parseDouble("2.5", 0, 3, DOUBLE_SENTINEL), () -> {
                     doubleSink = Double.parseDouble("2.5");
-                    BigInteger exact = new BigInteger(new String(new char[] {'2', '5', 0}, 0, 2));
                     // 2.5 is 25 * 10^-1, so it is the step that is scaled.
-                    sink = exact.remainder(THREE.multiply(BigInteger.TEN.pow(1)));
+                    sink = exact("2.5", 0).unscaledValue().remainder(THREE.multiply(BigInteger.TEN.pow(1)));
                 });
         ledger.sameAs("parseBigDecimal \"2.5\", max 1",
                 () -> sink = BELOW_INTEGER.parseBigDecimal("2.5", 0, 3, BIG_DECIMAL_SENTINEL),
@@ -231,8 +251,9 @@ class NumberParseAllocationTest {
         // The JDK's exception, which the read catches, so a ceiling.
         ledger.catchesAtMost("parseBigDecimal \"1e2147483649\"",
                 () -> sink = PARSER.parseBigDecimal("1e2147483649", 0, 12, BIG_DECIMAL_SENTINEL), 3_590);
-        ledger.catchesAtMost("parseBigInteger \"1e99999999999\", integral decimals",
-                () -> sink = UNBOUNDED_INTEGRAL.parseBigInteger("1e99999999999", 0, 13, BIG_INTEGER_SENTINEL), 3_690);
+        ledger.sameAs("parseBigInteger \"1e99999999999\", integral decimals",
+                () -> sink = UNBOUNDED_INTEGRAL.parseBigInteger("1e99999999999", 0, 13, BIG_INTEGER_SENTINEL),
+                () -> sink = exact("1", 999_999_999).stripTrailingZeros());
     }
 
     private static final String HEX_FLOAT = "-0x1.91eb851eb851fp1";
