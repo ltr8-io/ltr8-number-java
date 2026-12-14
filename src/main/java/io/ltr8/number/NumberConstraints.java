@@ -7,9 +7,9 @@ import java.math.RoundingMode;
 
 /**
  * A {@link NumberParser}'s bounds and {@code multipleOf}, which judge the exact value a text names whatever the read's
- * target, so that the four reads of one text agree on every verdict. Prepared once, so that a {@code long} judges in
- * {@code long} arithmetic and a {@code double} in {@code double} comparisons, falling back to the text's exact value
- * only where those cannot tell.
+ * target, so that the reads of one text agree on every verdict. Prepared once, so that a {@code long} judges in
+ * {@code long} arithmetic and a {@code double} or a {@code float} in comparisons of its own type, falling back to the
+ * text's exact value only where those cannot tell.
  */
 final class NumberConstraints {
 
@@ -38,9 +38,15 @@ final class NumberConstraints {
     /** The integer whose multiples are the integer multiples of {@code multipleOf}, or 0 where no {@code long} holds it. */
     private final long longStep;
 
-    /** Each bound rounded to the nearest {@code double}, as a {@code double} read rounds its text. */
+    /** Each bound rounded to the nearest {@code double} and {@code float}, as a read to either rounds its text. */
     private final double lowerDouble;
     private final double upperDouble;
+    private final float lowerFloat;
+    private final float upperFloat;
+
+    /** Every option but a zero is 10^-{@code leastPlaces} or more in magnitude, and every one is below 2^{@code topBits}. */
+    private final int leastPlaces;
+    private final int topBits;
 
     private NumberConstraints(BigDecimal lower, boolean lowerExclusive, BigDecimal upper, boolean upperExclusive,
             BigDecimal multipleOf) {
@@ -58,6 +64,10 @@ final class NumberConstraints {
         this.greatestLong = greatest.max(LEAST_LONG).min(GREATEST_LONG).longValue();
         this.lowerDouble = lower == null ? Double.NEGATIVE_INFINITY : lower.doubleValue();
         this.upperDouble = upper == null ? Double.POSITIVE_INFINITY : upper.doubleValue();
+        this.lowerFloat = lower == null ? Float.NEGATIVE_INFINITY : lower.floatValue();
+        this.upperFloat = upper == null ? Float.POSITIVE_INFINITY : upper.floatValue();
+        this.leastPlaces = Math.max(places(lower), Math.max(places(upper), places(multipleOf)));
+        this.topBits = bits(Math.max(integerDigits(lower), Math.max(integerDigits(upper), integerDigits(multipleOf))));
         if (multipleOf == null) {
             this.step = null;
             this.stepScale = 0;
@@ -137,6 +147,19 @@ final class NumberConstraints {
         }
     }
 
+    private static int places(BigDecimal option) {
+        return option == null ? 0 : Math.max(0, option.scale());
+    }
+
+    private static int integerDigits(BigDecimal option) {
+        return option == null ? 0 : Math.max(0, option.precision() - option.scale());
+    }
+
+    /** A power of two that 10^{@code digits} is not above: 2^10 is above 10^3. */
+    private static int bits(int digits) {
+        return (10 * digits + 2) / 3;
+    }
+
     /** The first constraint {@code value} breaks, or null; in {@code long} arithmetic. */
     Constraint judge(long value) {
         if (value < leastLong || lowerAboveLongs) {
@@ -152,30 +175,66 @@ final class NumberConstraints {
     }
 
     /**
-     * Whether a {@code double} read's verdict needs its text's exact value: it is finite and {@code multipleOf} is
-     * set, which no {@code double} comparison answers, or it is a bound's nearest {@code double}, which a text on
-     * either side of the bound rounds to.
+     * Whether the verdict on a text of a finite number, whose nearest {@code double} is {@code value}, needs its exact
+     * value: {@code multipleOf} is set, which no {@code double} comparison answers, or {@code value} is a bound's own
+     * nearest {@code double}, which a text on either side of the bound rounds to. That may be an infinity, of a text and
+     * a bound that are both past the largest {@code double}.
      */
     boolean settlesExactly(double value) {
-        return Double.isFinite(value) && (step != null || lower != null && value == lowerDouble
-                || upper != null && value == upperDouble);
+        return settlesExactly(value, lowerDouble, upperDouble);
+    }
+
+    /** {@link #settlesExactly(double)} of the text's nearest {@code float}. */
+    boolean settlesExactly(float value) {
+        return settlesExactly(value, lowerFloat, upperFloat);
+    }
+
+    private boolean settlesExactly(double value, double nearestLower, double nearestUpper) {
+        return step != null || lower != null && value == nearestLower || upper != null && value == nearestUpper;
     }
 
     /**
-     * The first constraint a {@code double} breaks, or null, where it does not {@link #settlesExactly settle exactly}.
-     * Rounding to the nearest {@code double} keeps order, so a text whose {@code double} lies to one side of a bound's
-     * own lies to that side of the bound. NaN lies within no bound. An infinity lies beyond every bound on its side and
-     * within every other, which is asked of the infinity itself: a bound past the largest {@code double} rounds to one,
-     * and the two compare equal. Neither is a multiple.
+     * The first constraint a special value breaks, or a number of this nearest {@code double} that does not
+     * {@link #settlesExactly(double) settle exactly}, or null. Rounding to the nearest {@code double} keeps order, so a
+     * text whose {@code double} lies to one side of a bound's own lies to that side of the bound. NaN lies within no
+     * bound. An infinity lies beyond every bound on its side and within every other, which is asked of the infinity
+     * itself: a bound past the largest {@code double} rounds to one, and the two compare equal. Neither is a multiple.
      */
     Constraint judge(double value) {
-        if (lower != null && !(value > lowerDouble || value == Double.POSITIVE_INFINITY)) {
+        return judge(value, lowerDouble, upperDouble);
+    }
+
+    /** {@link #judge(double)} of a special value or the text's nearest {@code float}. */
+    Constraint judge(float value) {
+        return judge(value, lowerFloat, upperFloat);
+    }
+
+    private Constraint judge(double value, double nearestLower, double nearestUpper) {
+        if (lower != null && !(value > nearestLower || value == Double.POSITIVE_INFINITY)) {
             return lowerConstraint;
         }
-        if (upper != null && !(value < upperDouble || value == Double.NEGATIVE_INFINITY)) {
+        if (upper != null && !(value < nearestUpper || value == Double.NEGATIVE_INFINITY)) {
             return upperConstraint;
         }
         return step != null ? Constraint.MULTIPLE_OF : null;
+    }
+
+    /**
+     * The first constraint {@code digits * 2^exponent} breaks, or null. No power of two is multiplied out past what the
+     * options' own size settles, so an exponent costs nothing: a value nearer zero than every option but zero is answered
+     * as another is, and so is one greater than them all, which keeps twos enough for the step to divide.
+     */
+    Constraint judge(BigInteger digits, int exponent) {
+        // Not at 2^-bits itself, which a negative power of two has the bit length of: -1 has none.
+        if (digits.bitLength() + exponent < -bits(leastPlaces)) {
+            return judge(BigDecimal.valueOf(digits.signum(), leastPlaces + 1));
+        }
+        if (exponent < 0) {
+            return judge(new BigDecimal(digits.multiply(BigInteger.valueOf(5).pow(-exponent)), -exponent));
+        }
+        // A step of decimal places may have more twos than its value has bits: 2^100 * 10^-30 is 1.26.
+        int twos = Math.max(topBits, step == null ? 0 : step.bitLength());
+        return judge(new BigDecimal(digits.shiftLeft(Math.min(exponent, twos))));
     }
 
     /** The first constraint {@code value} breaks, or null. */

@@ -4,17 +4,16 @@ import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
 
 /**
- * Answers a read's refusal, given as arguments and not as an exception: what a ranged read of {@link NumberParser}, and
- * {@link NumberGrammar#parseHexFloat} and {@link NumberGrammar#parseBinary32} of a range, call in place of throwing, so
- * that the caller decides what a refusal is. Each method returns the read's result or throws: the caller's own
- * exception, or a value standing for the refused one. What it returns is not judged again.
+ * Answers a read's refusal, given as arguments and not as an exception: what a ranged read of {@link NumberParser}
+ * calls in place of throwing, so that the caller decides what a refusal is. Each method returns the read's result or
+ * throws: the caller's own exception, or a value standing for the refused one. What it returns is not judged again.
  *
  * <p>Each method receives the sequence and the range the read was given, so a function capturing nothing serves every
- * call, and calling it allocates nothing. The sequence must not be retained past the call. A {@code long} or
- * {@code double} read unboxes what it returns: a {@code Long} or {@code Double} held in a field costs nothing, and a
- * literal is boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). {@link #constraint} throws
- * what the whole-text reads throw unless it is overridden. Every grammar has a limit on a text's length, so a caller
- * that must not be thrown at overrides it, whether or not the parser has a bound.
+ * call, and calling it allocates nothing. The sequence must not be retained past the call. A {@code long},
+ * {@code double} or {@code float} read unboxes what it returns: a box held in a field costs nothing, and a literal is
+ * boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). {@link #constraint} throws what the
+ * whole-text reads throw unless it is overridden. Every grammar has a limit on a text's length, so a caller that must
+ * not be thrown at overrides it, whether or not the parser has a bound.
  *
  * <p>Besides what the function allocates, a refusal costs what the read allocated before it refused. That is nothing
  * for a text of a length the grammar refuses or no number of it, for a special value, for a decimal where integral

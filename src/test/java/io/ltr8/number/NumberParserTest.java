@@ -16,11 +16,12 @@ import org.junit.jupiter.api.Test;
 /**
  * Each typed read against the value {@link NumberForms} reads the same text's form to, narrowed exactly: equal where
  * the target holds it, and refused, for the reason and at the index stated, where it does not. Over every grammar and
- * both settings of the option, fuzzed, and at the boundaries by hand.
+ * both settings of the two options, fuzzed, and at the boundaries by hand. {@link FloatReadsTest} has the reads of a
+ * {@code hex-float}, which has no form.
  */
 class NumberParserTest {
 
-    enum Target { LONG, DOUBLE, BIG_INTEGER, BIG_DECIMAL }
+    enum Target { LONG, DOUBLE, FLOAT, BIG_INTEGER, BIG_DECIMAL }
 
     /** A read's answer: its value, or the reason and index it was refused for. */
     record Outcome(Object value, Reason reason, int index) {
@@ -35,8 +36,9 @@ class NumberParserTest {
     }
 
     private static final NumberParser ALL_ON = NumberParser.builder(TestGrammars.ALL_ON).build();
+    /** Both options on, which no read asks both of. */
     private static final NumberParser INTEGRAL = NumberParser.builder(TestGrammars.ALL_ON)
-            .allowIntegralDecimals(true).build();
+            .allowIntegralDecimals(true).refuseOverflow(true).build();
     private static final NumberParser JSON = NumberParser.builder(NumberGrammar.JSON).build();
 
     /** The answer a refusal function records, in place of an exception. */
@@ -66,6 +68,7 @@ class NumberParserTest {
 
     private static final Long LONG_SENTINEL = Long.MIN_VALUE + 7;
     private static final Double DOUBLE_SENTINEL = -7.25;
+    private static final Float FLOAT_SENTINEL = -7.25f;
 
     /** {@code target}'s read of {@code [begin, end)}, through a refusal function that records and does not throw. */
     static Outcome read(NumberParser parser, Target target, CharSequence text, int begin, int end) {
@@ -80,6 +83,11 @@ class NumberParserTest {
             case DOUBLE -> {
                 Recorder<Double> r = new Recorder<>(DOUBLE_SENTINEL);
                 value = parser.parseDouble(text, begin, end, r);
+                recorder = r;
+            }
+            case FLOAT -> {
+                Recorder<Float> r = new Recorder<>(FLOAT_SENTINEL);
+                value = parser.parseBinary32(text, begin, end, r);
                 recorder = r;
             }
             case BIG_INTEGER -> {
@@ -108,6 +116,7 @@ class NumberParserTest {
             return Outcome.of(switch (target) {
                 case LONG -> parser.parseLong(text);
                 case DOUBLE -> parser.parseDouble(text);
+                case FLOAT -> parser.parseBinary32(text);
                 case BIG_INTEGER -> parser.parseBigInteger(text);
                 case BIG_DECIMAL -> parser.parseBigDecimal(text);
             });
@@ -131,12 +140,16 @@ class NumberParserTest {
         }
         boolean negative = text.startsWith("-");
         return switch (form.get()) {
-            case NumberForm.SpecialValueForm special -> Optional.of(target != Target.DOUBLE
-                    ? Outcome.refused(Reason.SPECIAL_VALUE, 0)
-                    : Outcome.of(special.kind() == NumberForm.SpecialValueForm.Kind.NAN ? Double.NaN
-                            : negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY));
-            case NumberForm.IntegerForm f -> Optional.of(integer(NumberForms.toBigInteger(f), target, negative));
-            case NumberForm.BasedIntegerForm f -> Optional.of(integer(NumberForms.toBigInteger(f), target, negative));
+            case NumberForm.SpecialValueForm special -> {
+                double value = special.kind() == NumberForm.SpecialValueForm.Kind.NAN ? Double.NaN
+                        : negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+                yield Optional.of(target == Target.DOUBLE ? Outcome.of(value)
+                        : target == Target.FLOAT ? Outcome.of((float) value) : Outcome.refused(Reason.SPECIAL_VALUE, 0));
+            }
+            case NumberForm.IntegerForm f ->
+                    Optional.of(integer(parser, NumberForms.toBigInteger(f), target, negative));
+            case NumberForm.BasedIntegerForm f ->
+                    Optional.of(integer(parser, NumberForms.toBigInteger(f), target, negative));
             case NumberForm.FloatForm f -> decimal(parser, f, target, text, negative);
         };
     }
@@ -184,9 +197,10 @@ class NumberParserTest {
                 return shrinks ? Optional.empty() : Optional.of(Outcome.of(BigDecimal.ZERO));
             }
             return Optional.of(switch (target) {
-                case DOUBLE -> zero || shrinks ? Outcome.of(negative ? -0.0 : 0.0) : Outcome.refused(Reason.RANGE, 0);
+                case DOUBLE -> dbl(parser, zero || shrinks ? 0 : Double.POSITIVE_INFINITY, negative);
+                case FLOAT -> flt(parser, zero || shrinks ? 0 : Float.POSITIVE_INFINITY, negative);
                 default -> !parser.allowIntegralDecimals() ? Outcome.refused(Reason.DECIMAL, marker)
-                        : zero ? integer(BigInteger.ZERO, target, negative)
+                        : zero ? integer(parser, BigInteger.ZERO, target, negative)
                         : shrinks ? Outcome.refused(Reason.DECIMAL, marker) : Outcome.refused(Reason.RANGE, 0);
             });
         }
@@ -194,7 +208,10 @@ class NumberParserTest {
             return asRead(value, MOST_DIGITS).map(Outcome::of);
         }
         if (target == Target.DOUBLE) {
-            return Optional.of(dbl(value.doubleValue(), negative));
+            return Optional.of(dbl(parser, value.abs().doubleValue(), negative));
+        }
+        if (target == Target.FLOAT) {
+            return Optional.of(flt(parser, value.abs().floatValue(), negative));
         }
         if (!parser.allowIntegralDecimals()
                 || value.signum() != 0 && value.stripTrailingZeros().scale() > 0) {
@@ -203,25 +220,29 @@ class NumberParserTest {
         if (value.signum() != 0 && value.precision() - value.scale() > MOST_DIGITS) {
             return target == Target.LONG ? Optional.of(Outcome.refused(Reason.RANGE, 0)) : Optional.empty();
         }
-        return Optional.of(integer(value.toBigIntegerExact(), target, negative));
+        return Optional.of(integer(parser, value.toBigIntegerExact(), target, negative));
     }
 
-    private static Outcome integer(BigInteger value, Target target, boolean negative) {
+    private static Outcome integer(NumberParser parser, BigInteger value, Target target, boolean negative) {
         return switch (target) {
             case LONG -> value.bitLength() < Long.SIZE ? Outcome.of(value.longValue())
                     : Outcome.refused(Reason.RANGE, 0);
             case BIG_INTEGER -> Outcome.of(value);
             case BIG_DECIMAL -> Outcome.of(new BigDecimal(value));
-            case DOUBLE -> dbl(new BigDecimal(value).doubleValue(), negative);
+            case DOUBLE -> dbl(parser, new BigDecimal(value).abs().doubleValue(), negative);
+            case FLOAT -> flt(parser, new BigDecimal(value).abs().floatValue(), negative);
         };
     }
 
     /** A {@code double} keeps the sign written on a zero, which the exact value has lost. */
-    private static Outcome dbl(double value, boolean negative) {
-        if (Double.isInfinite(value)) {
-            return Outcome.refused(Reason.RANGE, 0);
-        }
-        return Outcome.of(value == 0 ? (negative ? -0.0 : 0.0) : value);
+    private static Outcome dbl(NumberParser parser, double magnitude, boolean negative) {
+        return Double.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.refused(Reason.RANGE, 0)
+                : Outcome.of(negative ? -magnitude : magnitude);
+    }
+
+    private static Outcome flt(NumberParser parser, float magnitude, boolean negative) {
+        return Float.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.refused(Reason.RANGE, 0)
+                : Outcome.of(negative ? -magnitude : magnitude);
     }
 
     private static int firstOf(String text, String characters) {
@@ -240,7 +261,8 @@ class NumberParserTest {
                 continue;
             }
             String context = target + " \"" + text + "\" under " + TestGrammars.describe(parser.grammar())
-                    + ", integral decimals " + parser.allowIntegralDecimals();
+                    + ", integral decimals " + parser.allowIntegralDecimals() + ", overflow refused "
+                    + parser.refuseOverflow();
             for (Placements at : Placements.of(text)) {
                 if (at.measuresIndex()) {
                     assertEquals(expected.get(), read(parser, target, at.sequence(), at.begin(), at.end()),
@@ -309,7 +331,8 @@ class NumberParserTest {
         List<String> texts = fuzzed(2_000);
         for (NumberGrammar grammar : TestGrammars.all()) {
             NumberParser strict = NumberParser.builder(grammar).build();
-            NumberParser integral = NumberParser.builder(grammar).allowIntegralDecimals(true).build();
+            NumberParser integral = NumberParser.builder(grammar).allowIntegralDecimals(true).refuseOverflow(true)
+                    .build();
             for (String text : texts) {
                 assertReads(strict, text);
                 assertReads(integral, text);
@@ -395,14 +418,14 @@ class NumberParserTest {
     }
 
     @Test
-    void aDoubleReadRefusesOnlyWhatRoundsToAnInfinity() {
+    void aDoubleReadAnswersTheNearest() {
         assertEquals(1e308, ALL_ON.parseDouble("1e308"));
-        assertRefused(ALL_ON, Target.DOUBLE, "1e309", Reason.RANGE, 0);
-        assertRefused(ALL_ON, Target.DOUBLE, "-1e309", Reason.RANGE, 0);
+        assertEquals(Double.POSITIVE_INFINITY, ALL_ON.parseDouble("1e309"));
+        assertEquals(Double.NEGATIVE_INFINITY, ALL_ON.parseDouble("-1e309"));
         assertEquals(Double.MAX_VALUE, ALL_ON.parseDouble("1.7976931348623157e308"));
         assertEquals(Double.MAX_VALUE, ALL_ON.parseDouble("1.7976931348623158e308"));
-        assertRefused(ALL_ON, Target.DOUBLE, "1.7976931348623159e308", Reason.RANGE, 0);
-        assertRefused(ALL_ON, Target.DOUBLE, "1" + "0".repeat(400), Reason.RANGE, 0);
+        assertEquals(Double.POSITIVE_INFINITY, ALL_ON.parseDouble("1.7976931348623159e308"));
+        assertEquals(Double.POSITIVE_INFINITY, ALL_ON.parseDouble("1" + "0".repeat(400)));
         assertEquals(Double.MIN_VALUE, ALL_ON.parseDouble("4.9e-324"));
         assertEquals(0.0, ALL_ON.parseDouble("2e-324"));
         assertEquals(-0.0, ALL_ON.parseDouble("-2e-324"));

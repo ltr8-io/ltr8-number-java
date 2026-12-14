@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
  * A parser's bounds and {@code multipleOf} against an oracle of {@link BigDecimal} arithmetic on the exact value
  * {@link NumberForms} reads the same text's form to: every read of a text the target holds is refused with the first
  * constraint that value breaks, whatever the target, and otherwise answers what the same read answers with no
- * constraint. Fuzzed across the four reads, both forms of each, and at the boundaries by hand.
+ * constraint. Fuzzed across the reads of a {@code number}, both forms of each, and at the boundaries by hand.
  */
 class NumberConstraintsTest {
 
@@ -57,8 +57,9 @@ class NumberConstraintsTest {
             return text == null ? null : new BigDecimal(text);
         }
 
-        NumberParser parser(NumberGrammar grammar, boolean integralDecimals) {
-            NumberParser.Builder builder = NumberParser.builder(grammar).allowIntegralDecimals(integralDecimals);
+        /** Both of the parser's other options are {@code on}, or neither: no read asks both. */
+        NumberParser parser(NumberGrammar grammar, boolean on) {
+            NumberParser.Builder builder = NumberParser.builder(grammar).allowIntegralDecimals(on).refuseOverflow(on);
             if (min != null) {
                 builder.min(min);
             }
@@ -139,7 +140,9 @@ class NumberConstraintsTest {
             Options.of(null, null, null, "-1.7976931348623159e308", null),
             Options.of("-1e400", null, "1e400", null, null),
             Options.of(null, "-1.7976931348623159e308", null, "1.7976931348623159e308", null),
-            Options.of("1e400", null, null, null, "1e3"));
+            Options.of("1e400", null, null, null, "1e3"),
+            Options.of("3.40282356e38", null, null, null, null),
+            Options.of(null, "-3.40282357e38", null, "3.40282357e38", null));
 
     /** The answer of {@code target}'s read under {@code options}, from the oracle; empty where it declines. */
     private static Optional<Verdict> expected(Options options, NumberParser parser, Target target, String text) {
@@ -153,7 +156,7 @@ class NumberConstraintsTest {
         }
         Constraint broken;
         switch (parser.grammar().parse(text)) {
-            case NumberForm.SpecialValueForm special -> broken = options.broken((Double) outcome.value());
+            case NumberForm.SpecialValueForm special -> broken = options.broken(((Number) outcome.value()).doubleValue());
             case NumberForm.FloatForm form -> {
                 BigDecimal value = NumberParserTest.exactly(form).orElse(null);
                 if (value == null) {
@@ -218,6 +221,11 @@ class NumberConstraintsTest {
                 value = parser.parseDouble(text, begin, end, r);
                 recorder = r;
             }
+            case FLOAT -> {
+                Recorder<Float> r = new Recorder<>(text, begin, end, 7.0f);
+                value = parser.parseBinary32(text, begin, end, r);
+                recorder = r;
+            }
             case BIG_INTEGER -> {
                 Recorder<BigInteger> r = new Recorder<>(text, begin, end, null);
                 value = parser.parseBigInteger(text, begin, end, r);
@@ -238,6 +246,7 @@ class NumberConstraintsTest {
             return Verdict.of(switch (target) {
                 case LONG -> parser.parseLong(text);
                 case DOUBLE -> parser.parseDouble(text);
+                case FLOAT -> parser.parseBinary32(text);
                 case BIG_INTEGER -> parser.parseBigInteger(text);
                 case BIG_DECIMAL -> parser.parseBigDecimal(text);
             });
@@ -253,12 +262,12 @@ class NumberConstraintsTest {
     @Test
     void everyReadJudgesTheExactValueTheTextWrites() {
         List<String> texts = new ArrayList<>(NumberParserTest.fuzzed(4_000));
-        texts.addAll(aboutTheEdgeOfTheDoubles());
+        texts.addAll(aboutTheEdgesOfTheFloats());
         for (NumberGrammar grammar : List.of(TestGrammars.ALL_ON, TestGrammars.JSON)) {
             for (Options options : OPTIONS) {
                 int[] admittedAndBroken = new int[2];
-                for (boolean integral : new boolean[] {false, true}) {
-                    NumberParser parser = options.parser(grammar, integral);
+                for (boolean on : new boolean[] {false, true}) {
+                    NumberParser parser = options.parser(grammar, on);
                     for (String text : texts) {
                         assertJudges(options, parser, text, admittedAndBroken);
                     }
@@ -269,12 +278,14 @@ class NumberConstraintsTest {
         }
     }
 
-    /** Values at the largest {@code double} and past it, which the fuzzed texts seldom reach, and the infinities. */
-    private static List<String> aboutTheEdgeOfTheDoubles() {
+    /** Values at the largest {@code double} and {@code float} and past each, which few fuzzed texts are. */
+    private static List<String> aboutTheEdgesOfTheFloats() {
         List<String> texts = new ArrayList<>(List.of(".inf", "-.inf"));
         for (String sign : List.of("", "-")) {
             for (int digit = 1; digit <= 9; digit++) {
                 texts.add(sign + "1.797693134862315" + digit + "e308");
+                texts.add(sign + "3.4028235" + digit + "e38");
+                texts.add(sign + "3.402823" + digit + "e38");
                 texts.add(sign + digit + "e400");
                 texts.add(sign + digit + "e399");
             }
@@ -283,8 +294,8 @@ class NumberConstraintsTest {
     }
 
     /**
-     * Texts that round to a bound's own {@code double}, on either side of the bound and on it, where a {@code double}
-     * comparison cannot tell and the text's exact value settles the verdict.
+     * Texts that round to a bound's own {@code double} or {@code float}, on either side of the bound and on it, where a
+     * comparison of the two cannot tell and the text's exact value settles the verdict.
      */
     @Test
     void aTextRoundingToABoundsDoubleIsJudgedOnItsExactValue() {
@@ -319,7 +330,7 @@ class NumberConstraintsTest {
                 continue;
             }
             String context = target + " \"" + text + "\" under " + options + ", integral decimals "
-                    + parser.allowIntegralDecimals();
+                    + parser.allowIntegralDecimals() + ", overflow refused " + parser.refuseOverflow();
             assertEquals(expected.get(), read(parser, target, buffer, 1, buffer.length() - 1), context);
             assertEquals(expected.get(), readThrowing(parser, target, text), () -> context + ", throwing");
             if (expected.get().constraint() != null) {
@@ -403,7 +414,7 @@ class NumberConstraintsTest {
         NumberParser pastDoubles = all().max(d("1e400")).build();
         assertAdmitted(pastDoubles, "1e308", Target.DOUBLE, Target.BIG_INTEGER, Target.BIG_DECIMAL);
         assertAdmitted(pastDoubles, "1e399", Target.BIG_DECIMAL);
-        assertBroken(pastDoubles, "1e401", Constraint.MAX, Target.BIG_DECIMAL);
+        assertBroken(pastDoubles, "1e401", Constraint.MAX, Target.DOUBLE, Target.FLOAT, Target.BIG_DECIMAL);
         assertBroken(pastDoubles, ".inf", Constraint.MAX, Target.DOUBLE);
         assertBroken(all().min(d("1e400")).build(), "1e308", Constraint.MIN, Target.DOUBLE, Target.BIG_INTEGER,
                 Target.BIG_DECIMAL);
@@ -552,7 +563,12 @@ class NumberConstraintsTest {
         NumberParser bounded = strict().min(d("10")).max(d("20")).build();
         assertEquals(Verdict.refused(Reason.DECIMAL, 1), readThrowing(bounded, Target.LONG, "1.5"));
         assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(bounded, Target.LONG, "9223372036854775808"));
-        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(bounded, Target.DOUBLE, "1e400"));
+        assertBroken(bounded, "1e400", Constraint.MAX, Target.DOUBLE, Target.FLOAT);
+        NumberParser refusing = strict().min(d("10")).max(d("20")).multipleOf(d("3")).refuseOverflow(true).build();
+        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(refusing, Target.DOUBLE, "1e400"));
+        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(refusing, Target.FLOAT, "-1e40"));
+        assertBroken(refusing, "1e40", Constraint.MAX, Target.DOUBLE);
+        assertBroken(refusing, ".inf", Constraint.MAX, Target.DOUBLE, Target.FLOAT);
         assertEquals(Verdict.refused(Reason.CHARACTER, 1), readThrowing(bounded, Target.LONG, "1x"));
     }
 
