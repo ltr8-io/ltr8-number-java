@@ -165,12 +165,16 @@ Each is easy to break silently; the test that holds it is named.
   and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
-- **A text's length is judged first, and every read but `scan` has a limit**, 128 characters until a
-  caller gives another, of 1,024 at most, in the JSON grammar too. The length is `length()`, or
-  `end - begin` of a range, and no character is read to judge it. The refusal is the constraint
-  `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no index.
-  `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
+- **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
+  UTF-8 bytes until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal is
+  the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no
+  index. `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
   `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states.
+- **A text's length is asked before its scan, as two questions**: `Utf8Length.isShorterThan` and
+  `isLongerThan`. Neither is made from the other, and neither answers a number. Each reads no more of the
+  text than tells: at 128 bytes, none of a number of 42 characters or fewer, and none of a text of more
+  characters than the limit (`Utf8LengthTest`, against the count written out; `LengthLimitTest`, through
+  every read).
 - **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
   need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).

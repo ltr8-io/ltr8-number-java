@@ -44,7 +44,8 @@ public interface NumberRefusal<T> {
      * breaks the option.
      *
      * @return the read's result
-     * @throws NumberConstraintException unless overridden, as the whole-text reads throw it
+     * @throws NumberConstraintException unless overridden, as the whole-text reads throw it, but that its message names
+     *         the option on a length without its figure, which this method is not given
      */
     default T constraint(CharSequence text, int begin, int end, Constraint constraint) {
         throw new NumberConstraintException(constraint, text, begin, end);
