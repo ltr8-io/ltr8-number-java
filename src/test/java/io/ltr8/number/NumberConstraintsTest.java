@@ -579,6 +579,20 @@ class NumberConstraintsTest {
         });
     }
 
+    /** Each exponent is a small one where 32 bits or 64 of it are kept: 1, 0 and 3. */
+    @Test
+    void anExponentLongerThanAnIntIsNotWrapped() {
+        NumberParser integral = all().allowIntegralDecimals(true).build();
+        NumberParser above = all().allowIntegralDecimals(true).exclusiveMin(d("1e-400")).build();
+        for (String exponent : List.of("4294967297", "4294967296", "18446744073709551619")) {
+            assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(integral, Target.LONG, "1e" + exponent));
+            assertBroken(integral, "1e" + exponent, Constraint.MAX_LENGTH, Target.BIG_INTEGER);
+            assertEquals(Verdict.refused(Reason.DECIMAL, 4),
+                    readThrowing(integral, Target.BIG_INTEGER, "1000e-" + exponent));
+            assertBroken(above, "1e-" + exponent, Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+        }
+    }
+
     /** A step of 1,024 twos, and one of as many fives as fit: every power of ten up to it counts, and none past it. */
     @Test
     void aStepOfTwosOrFivesIsHeldToThePowerOfTenItNeeds() {

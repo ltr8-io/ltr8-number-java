@@ -400,20 +400,21 @@ the caller's. `./gradlew parseAllocation` runs it, and `test` runs it.
 A read scans its text against the grammar first and converts it second, so it costs the scan more than the JDK's own
 call, which judges less: `Long.parseLong` takes `+1` and `007`, and `Double.parseDouble` takes `1.`, `NaN` and a
 trailing `d`. Nanoseconds a call, median of 15 timed runs, each reading 4,096 texts 300 times (interquartile range in
-brackets), each read in a JVM of its own, JDK 25.0.2, Apple M3 Max, JIT warmed, under `NumberGrammar.JSON`:
+brackets), each read in a JVM of its own and of five such JVMs the middle one, JDK 25.0.2, Apple M3 Max, JIT warmed,
+under `NumberGrammar.JSON`:
 
 | Texts | The JDK | ltr8-number |
 |---|---|---|
-| integers of 1 to 19 digits | `Long.parseLong` 27.4 (27.1-28.1) | `parseLong` 37.8 (37.4-38.4) |
-| the same | `new BigInteger(String)` 50.7 (50.3-51.5) | `parseBigInteger` 38.5 (38.5-38.6) |
-| integers of 30 and 31 digits | `new BigInteger(String)` 76.7 (76.0-77.9) | `parseBigInteger` 196.6 (195.0-198.2) |
-| decimals as JSON writes them: `412.07`, `-122.4194155`, `1.2345E-7` | `Double.parseDouble` 103.2 (103.0-104.1) | `parseDouble` 120.7 (120.0-121.2); a range of a buffer 127.2 (126.9-128.6) |
-| the same | `new BigDecimal(String)` 34.5 (34.1-35.0) | `parseBigDecimal` 61.8 (60.6-62.4) |
-| the integers of the first row, the scan alone | | `NumberGrammar.isValid` 17.2 (17.2-17.2) |
+| integers of 1 to 19 digits | `Long.parseLong` 9.3 (9.2-9.3) | `parseLong` 22.9 (22.3-23.4) |
+| the same | `new BigInteger(String)` 36.4 (34.8-42.3) | `parseBigInteger` 22.5 (21.7-23.2) |
+| integers of 30 and 31 digits | `new BigInteger(String)` 125.2 (124.5-125.5) | `parseBigInteger` 149.8 (148.4-150.3) |
+| decimals as JSON writes them: `412.07`, `-122.4194155`, `1.2345E-7` | `Double.parseDouble` 33.3 (32.7-35.1) | `parseDouble` 51.5 (51.4-53.6); a range of a buffer 56.6 (55.8-57.5) |
+| the same | `new BigDecimal(String)` 16.9 (16.6-19.1) | `parseBigDecimal` 39.4 (39.1-40.4) |
+| the integers of the first row, the scan alone | | `NumberGrammar.isValid` 6.2 (6.2-6.2) |
 
 A `long` read and a `BigInteger` read of a value a `long` holds accumulate the digits themselves, so they cost the
-scan and one pass; the others cost the scan and the JDK's call. A wide `BigInteger` costs more than the two measured
-apart, as does `NumberGrammar.isValid` followed by `new BigInteger` written by hand (181 ns).
+scan and one pass; the others cost the scan and the JDK's call. For the wide integers, `NumberGrammar.isValid` followed
+by `new BigInteger`, written by hand, takes 127.7.
 
 The harness is not part of the build, and no test asserts a time.
 
