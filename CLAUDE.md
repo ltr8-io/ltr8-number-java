@@ -170,11 +170,11 @@ Each is easy to break silently; the test that holds it is named.
   the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no
   index. `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
   `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states.
-- **A number pays one comparison for its length, and only a refused text is counted.** A number is
-  all ASCII, so its characters are its bytes; a text the scan refuses is counted then, a lone surrogate
-  as three, to tell which refusal comes first. A text of more characters than the limit is refused
-  with none read. A rule that admitted a character past ASCII would have to count before it answers
-  (`LengthLimitTest`, `everyTextIsHeldToItsUtf8Bytes`, against the count written out).
+- **A text's length is asked before its scan, as two questions**: `Utf8Length.isShorterThan` and
+  `isLongerThan`. Neither is made from the other, and neither answers a number. Each reads no more of the
+  text than tells: at 128 bytes, none of a number of 42 characters or fewer, and none of a text of more
+  characters than the limit (`Utf8LengthTest`, against the count written out; `LengthLimitTest`, through
+  every read).
 - **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
   need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
