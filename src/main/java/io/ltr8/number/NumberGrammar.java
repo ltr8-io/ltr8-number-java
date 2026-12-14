@@ -377,10 +377,11 @@ public final class NumberGrammar {
                 return refuse(refusal, text, begin, end, Math.max(asNumber, asHexFloat));
             }
         }
-        boolean negative = text.charAt(begin) == '-';
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = NumberParser.digitsBegin(text, begin);
         if (NumberParser.isSpecial(text, s)) {
-            return text.charAt(s + 1) == 'n' ? Float.NaN : negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
+            return NumberScanner.charAt(text, s + 1) == 'n' ? Float.NaN
+                    : negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
         }
         int radix = asNumber == NumberScanner.MATCH ? NumberParser.radix(text, s, end, this) : 10;
         if (radix == 10) {

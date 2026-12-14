@@ -17,7 +17,7 @@ final class Utf8Length {
     static boolean isLongerThan(CharSequence text, int from, int to, int maxBytes) {
         int spare = maxBytes - (to - from);
         for (int i = from; spare >= 0 && spare < 2L * (to - i); i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c >= 0x800) {
                 spare -= 2;
                 if (isPair(text, i, to, c)) {
@@ -34,7 +34,7 @@ final class Utf8Length {
     static boolean isShorterThan(CharSequence text, int from, int to, int minBytes) {
         int missing = minBytes - (to - from);
         for (int i = from; missing > 0 && missing <= 2L * (to - i); i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c >= 0x800) {
                 missing -= 2;
                 if (isPair(text, i, to, c)) {
@@ -48,6 +48,6 @@ final class Utf8Length {
     }
 
     private static boolean isPair(CharSequence text, int i, int to, char c) {
-        return Character.isHighSurrogate(c) && i + 1 < to && Character.isLowSurrogate(text.charAt(i + 1));
+        return Character.isHighSurrogate(c) && i + 1 < to && Character.isLowSurrogate(NumberScanner.charAt(text, i + 1));
     }
 }
