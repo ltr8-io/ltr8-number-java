@@ -15,11 +15,11 @@ final class TestGrammars {
             .allowSeparators(true)
             .allowRadixPrefixes(true)
             .allowSpecialValues(true)
-            .unlimitedTextLength()
+            .unlimitedLength()
             .build();
 
     /** {@link NumberGrammar#JSON} but for its limit. */
-    static final NumberGrammar JSON = NumberGrammar.builder().unlimitedTextLength().build();
+    static final NumberGrammar JSON = NumberGrammar.builder().unlimitedLength().build();
 
     private TestGrammars() {
     }
@@ -34,7 +34,7 @@ final class TestGrammars {
                     .allowSeparators((g & 4) != 0)
                     .allowRadixPrefixes((g & 8) != 0)
                     .allowSpecialValues((g & 16) != 0)
-                    .unlimitedTextLength()
+                    .unlimitedLength()
                     .build());
         }
         return all;

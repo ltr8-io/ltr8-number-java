@@ -19,9 +19,10 @@ import java.util.Optional;
  * a decimal read as an integer unless {@link Builder#allowIntegralDecimals} admits it and its value is integral.
  * Ordinary rounding to the nearest {@code double}, to zero included, is accepted.
  *
- * <p>A text longer than the grammar's {@link NumberGrammar.Builder#maxTextLength maxTextLength} is refused for its length
- * by every read, before anything else of it is judged, with {@link NumberConstraintException.Constraint#MAX_TEXT_LENGTH}.
- * {@link #parseBigInteger} refuses so too a decimal it would read as an integer of more digits than that.
+ * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others are
+ * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} refuses with
+ * {@link NumberConstraintException.Constraint#MAX_LENGTH} too a decimal it would read as an integer of more digits than
+ * {@code maxLength} says.
  *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
@@ -101,7 +102,7 @@ public final class NumberParser {
      * The {@code long} {@code text} names.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or names no {@code long}
-     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
+     * @throws NumberConstraintException if an option refuses its length or its value
      */
     public long parseLong(CharSequence text) {
         return parseLong(text, 0, length(text), NumberRefusal.throwing());
@@ -115,7 +116,7 @@ public final class NumberParser {
     public long parseLong(CharSequence text, int begin, int end, NumberRefusal<Long> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return NumberGrammar.refuse(refusal, text, begin, end, refused);
+            return grammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
@@ -149,7 +150,7 @@ public final class NumberParser {
      * The {@code double} nearest the value {@code text} names.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity
-     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
+     * @throws NumberConstraintException if an option refuses its length or its value
      */
     public double parseDouble(CharSequence text) {
         return parseDouble(text, 0, length(text), NumberRefusal.throwing());
@@ -164,7 +165,7 @@ public final class NumberParser {
     public double parseDouble(CharSequence text, int begin, int end, NumberRefusal<Double> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return NumberGrammar.refuse(refusal, text, begin, end, refused);
+            return grammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
@@ -211,7 +212,7 @@ public final class NumberParser {
      * The {@link BigInteger} {@code text} names.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or names no integer
-     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
+     * @throws NumberConstraintException if an option refuses its length or its value
      */
     public BigInteger parseBigInteger(CharSequence text) {
         return parseBigInteger(text, 0, length(text), NumberRefusal.throwing());
@@ -225,7 +226,7 @@ public final class NumberParser {
     public BigInteger parseBigInteger(CharSequence text, int begin, int end, NumberRefusal<BigInteger> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return NumberGrammar.refuse(refusal, text, begin, end, refused);
+            return grammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
@@ -267,7 +268,7 @@ public final class NumberParser {
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or a special value, or its scale is beyond an
      *         {@code int}
-     * @throws NumberConstraintException if it is longer than the grammar's limit, or an option refuses its value
+     * @throws NumberConstraintException if an option refuses its length or its value
      */
     public BigDecimal parseBigDecimal(CharSequence text) {
         return parseBigDecimal(text, 0, length(text), NumberRefusal.throwing());
@@ -282,7 +283,7 @@ public final class NumberParser {
     public BigDecimal parseBigDecimal(CharSequence text, int begin, int end, NumberRefusal<BigDecimal> refusal) {
         int refused = scan(text, begin, end, refusal);
         if (refused != NumberScanner.MATCH) {
-            return NumberGrammar.refuse(refusal, text, begin, end, refused);
+            return grammar.refuse(refusal, text, begin, end, refused);
         }
         boolean negative = text.charAt(begin) == '-';
         int s = digitsBegin(text, begin);
@@ -331,12 +332,12 @@ public final class NumberParser {
 
     /**
      * The index the grammar's {@code number} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or
-     * {@link NumberGrammar#TOO_LONG}.
+     * {@link NumberGrammar#LENGTH}.
      */
     private int scan(CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
         Objects.checkFromToIndex(begin, end, length(text));
         Objects.requireNonNull(refusal, "refusal");
-        return grammar.isTooLong(text, begin, end) ? NumberGrammar.TOO_LONG
+        return grammar.refusesLength(begin, end) ? NumberGrammar.LENGTH
                 : NumberScanner.refusal(NumberScanner.number(text, begin, end, grammar), end);
     }
 
@@ -472,10 +473,10 @@ public final class NumberParser {
     /**
      * The integer the decimal {@code [s, end)} names, signed, or what it is refused for: {@link Reason#DECIMAL} where
      * integral decimals are not allowed or its value has a fraction; then, for a {@code long}, {@link Reason#RANGE} where
-     * it has more than 19 digits; and for a {@link BigInteger}, {@link Constraint#MAX_TEXT_LENGTH} where it has more than
-     * the grammar's limit, the {@link Constraint} its value breaks, and {@link Reason#RANGE} where no {@code BigInteger}
-     * holds it. Each is judged on the digits with the point moved by the exponent, and before any zero the exponent adds
-     * is written out, so that an exponent costs nothing until its value is answered.
+     * it has more than 19 digits; and for a {@link BigInteger}, {@link Constraint#MAX_LENGTH} where it has more than
+     * the grammar's {@code maxLength}, the {@link Constraint} its value breaks, and {@link Reason#RANGE} where no
+     * {@code BigInteger} holds it. Each is judged on the digits with the point moved by the exponent, and before any zero
+     * the exponent adds is written out, so that an exponent costs nothing until its value is answered.
      */
     private Object integral(CharSequence text, int s, int end, boolean negative, boolean toLong) {
         if (end - s > LongText.LONG) {
@@ -515,8 +516,8 @@ public final class NumberParser {
         if (last >= point) {
             return Reason.DECIMAL;
         }
-        if (point - first > (toLong ? 19 : grammar.maxTextLength)) {
-            return toLong ? Reason.RANGE : Constraint.MAX_TEXT_LENGTH;
+        if (point - first > (toLong ? 19 : grammar.maxDigits)) {
+            return toLong ? Reason.RANGE : Constraint.MAX_LENGTH;
         }
         String written = new String(digits, first, last + 1 - first);
         BigInteger significant = new BigInteger(written);
@@ -542,8 +543,8 @@ public final class NumberParser {
             if (!integralDecimals || digits.power() < 0) {
                 return Reason.DECIMAL;
             }
-            if (digits.integerDigits() > (toLong ? 19 : grammar.maxTextLength)) {
-                return toLong ? Reason.RANGE : Constraint.MAX_TEXT_LENGTH;
+            if (digits.integerDigits() > (toLong ? 19 : grammar.maxDigits)) {
+                return toLong ? Reason.RANGE : Constraint.MAX_LENGTH;
             }
         }
         Constraint broken = toLong || constraints == null ? null : constraints.judge(digits, negative);
@@ -640,7 +641,7 @@ public final class NumberParser {
          * Whether a {@code long} or {@link BigInteger} read takes a decimal whose value is an integer, {@code 1.0}
          * or {@code 1e3}, refusing {@code 1.5} still. Off, every decimal is refused as an integer, whatever its value.
          * The integer a {@code BigInteger} read answers has no more digits than the grammar's
-         * {@link NumberGrammar.Builder#maxTextLength maxTextLength}.
+         * {@link NumberGrammar.Builder#maxLength maxLength}.
          */
         public Builder allowIntegralDecimals(boolean allow) {
             integralDecimals = allow;

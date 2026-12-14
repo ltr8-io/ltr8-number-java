@@ -489,7 +489,7 @@ public final class HubSuite {
             faults.add(where + ": options are refused exactly in a case of no input, octets or value");
         }
         if (options != null) {
-            limits(options, format, refused != null && refused.options(), where, faults);
+            limits(options, format, where, faults);
         }
         String written = object.containsKey("written") ? text(object.get("written"), where + ": its written", faults)
                 : null;
@@ -522,23 +522,16 @@ public final class HubSuite {
         return new Marked(c, List.copyOf(marks));
     }
 
-    /**
-     * Holds each limit a case sets to what one takes: an integer, or {@link #UNLIMITED}. One below 1 makes no parser, so
-     * the case that holds it refuses its options.
-     */
-    private static void limits(Map<String, Object> options, Format format, boolean refusesOptions, String where,
-                               List<String> faults) {
+    /** Holds each limit a case sets to what one takes: an integer, or {@link #UNLIMITED}. */
+    private static void limits(Map<String, Object> options, Format format, String where, List<String> faults) {
         for (String option : new TreeSet<>(options.keySet())) {
             Object limit = options.get(option);
             if (!format.limits().contains(option) || UNLIMITED.equals(limit)) {
                 continue;
             }
-            if (!(limit instanceof BigInteger n)) {
+            if (!(limit instanceof BigInteger)) {
                 faults.add(where + ": its " + option + " is " + describe(limit) + ", neither an integer nor \""
                         + UNLIMITED + "\"");
-            } else if (n.signum() <= 0 && !refusesOptions) {
-                faults.add(where + ": its " + option + " is " + n + ", with which no parser is made, and it does not"
-                        + " refuse its options");
             }
         }
     }

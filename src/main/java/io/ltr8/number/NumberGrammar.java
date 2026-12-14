@@ -8,9 +8,9 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 /**
- * A number grammar: five switches over one ABNF, each off by default, a limit on a text's length, and the entry points
- * that read a text in full against it. From {@link #builder()}, or {@link #JSON}. Immutable, and safe to share between
- * threads.
+ * A number grammar: five switches over one ABNF, each off by default, three options on a text's length, and the entry
+ * points that read a text in full against it. From {@link #builder()}, or {@link #JSON}. Immutable, and safe to share
+ * between threads.
  *
  * <pre>
  * number          = special-value / based-integer / float / integer
@@ -59,27 +59,27 @@ import java.util.OptionalDouble;
  * makes {@code 3e} no number rather than a broken float. A {@code parse} refuses with the first character no text of
  * the production continues with, or the end where the text stops short ({@link NumberSyntaxException}).
  *
- * <p><b>A text of more than {@value #DEFAULT_MAX_TEXT_LENGTH} characters is refused for its length</b> by every entry
- * point but {@code scan}, unless {@link Builder#maxTextLength} sets another limit or {@link Builder#unlimitedTextLength}
- * takes it away. The limit is this library's own and no standard's. It counts every character of the text, or of the range
- * read, each a code point, and it is judged before any other thing: a text past it is refused with a
- * {@link NumberConstraintException} naming {@link NumberConstraintException.Constraint#MAX_TEXT_LENGTH}, whether or not
- * it is a number, and never with a {@link NumberSyntaxException}. It limits the text and not the value: {@code 1e999} is
- * five characters.
+ * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} characters is refused for its length</b> by every entry point but
+ * {@code scan}, unless {@link Builder#maxLength} sets another limit or {@link Builder#unlimitedLength} takes it away. The
+ * limit is this library's own and no standard's. It is of the text's {@link CharSequence#length() length}, or of the
+ * range's, and is judged before a character is read: a text past it is refused with a {@link NumberConstraintException}
+ * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
+ * {@link NumberSyntaxException}. {@link Builder#minLength} and {@link Builder#length} refuse a text in the same way, where
+ * a caller sets them. Each limits the text and not the value: {@code 1e999} is five characters.
  *
  * <p>Text is read in place, by index, from any {@link CharSequence}, whole or as a range {@code [begin, end)}. It must
  * not change during a call, and nothing retains it after the call returns.
  */
 public final class NumberGrammar {
 
-    /** {@link Builder#maxTextLength}'s default. */
-    static final int DEFAULT_MAX_TEXT_LENGTH = 128;
+    /** {@link Builder#maxLength}'s default. */
+    static final int DEFAULT_MAX_LENGTH = 128;
 
-    /** What {@link #refusal} answers for a text longer than the limit. */
-    static final int TOO_LONG = -2;
+    /** What {@link #refusal} answers for a text whose length an option refuses. */
+    static final int LENGTH = -2;
 
     /**
-     * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_TEXT_LENGTH} characters or fewer: every switch off
+     * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} characters or fewer: every switch off
      * and the default limit. {@link #builder()} builds the same grammar under another limit.
      */
     public static final NumberGrammar JSON = builder().build();
@@ -89,8 +89,14 @@ public final class NumberGrammar {
     final boolean separators;
     final boolean radixPrefixes;
     final boolean specialValues;
-    /** {@link Long#MAX_VALUE} where there is none, which no text and no exponent's digits reach. */
-    final long maxTextLength;
+    /** The most digits of an integer read from a decimal: {@link Long#MAX_VALUE}, which none reaches, for no limit. */
+    final long maxDigits;
+    private final int minLength;
+    /** {@link Long#MAX_VALUE} where no {@code maxLength} is held on the text. */
+    private final long maxLength;
+    /** The lengths the three options admit together. */
+    private final int shortest;
+    private final long longest;
 
     private NumberGrammar(Builder builder) {
         this.plusSign = builder.plusSign;
@@ -98,10 +104,22 @@ public final class NumberGrammar {
         this.separators = builder.separators;
         this.radixPrefixes = builder.radixPrefixes;
         this.specialValues = builder.specialValues;
-        this.maxTextLength = builder.maxTextLength;
+        this.minLength = builder.minLength == null ? 0 : builder.minLength;
+        long given = builder.unlimited ? Long.MAX_VALUE : builder.maxLength == null ? 0 : builder.maxLength;
+        if (builder.length == null) {
+            this.maxLength = given == 0 ? DEFAULT_MAX_LENGTH : given;
+            this.maxDigits = maxLength;
+            this.shortest = minLength;
+            this.longest = maxLength;
+        } else {
+            this.maxLength = given == 0 ? Long.MAX_VALUE : given;
+            this.maxDigits = given == 0 ? Math.max(DEFAULT_MAX_LENGTH, builder.length) : given;
+            this.shortest = builder.length;
+            this.longest = builder.length;
+        }
     }
 
-    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_TEXT_LENGTH} characters. */
+    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} characters. */
     public static Builder builder() {
         return new Builder();
     }
@@ -111,7 +129,7 @@ public final class NumberGrammar {
      *
      * @throws NumberSyntaxException if it is none, with {@link NumberSyntaxException.Reason#CHARACTER} or
      *         {@link NumberSyntaxException.Reason#END}
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      */
     public NumberForm parse(CharSequence text) {
         return parse(text, 0, length(text));
@@ -121,7 +139,7 @@ public final class NumberGrammar {
      * The {@code number} {@code [begin, end)} of {@code text} is.
      *
      * @throws NumberSyntaxException if it is none
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public NumberForm parse(CharSequence text, int begin, int end) {
@@ -129,23 +147,23 @@ public final class NumberGrammar {
         return NumberScanner.numberForm(text, begin, end, this);
     }
 
-    /** The {@code number} {@code text} is, or empty where it is none or is longer than the limit. */
+    /** The {@code number} {@code text} is, or empty where it is none or its length is refused. */
     public Optional<NumberForm> tryParse(CharSequence text) {
         return tryParse(text, 0, length(text));
     }
 
-    /** The {@code number} {@code [begin, end)} of {@code text} is, or empty where it is none or is longer than the limit. */
+    /** The {@code number} {@code [begin, end)} of {@code text} is, or empty where it is none or its length is refused. */
     public Optional<NumberForm> tryParse(CharSequence text, int begin, int end) {
         return refusal(Rule.NUMBER, text, begin, end) == NumberScanner.MATCH
                 ? Optional.of(NumberScanner.numberForm(text, begin, end, this)) : Optional.empty();
     }
 
-    /** Whether {@code text} is a {@code number} no longer than the limit. */
+    /** Whether {@code text} is a {@code number} of a length the options admit. */
     public boolean isValid(CharSequence text) {
         return isValid(text, 0, length(text));
     }
 
-    /** Whether {@code [begin, end)} of {@code text} is a {@code number} no longer than the limit. */
+    /** Whether {@code [begin, end)} of {@code text} is a {@code number} of a length the options admit. */
     public boolean isValid(CharSequence text, int begin, int end) {
         return refusal(Rule.NUMBER, text, begin, end) == NumberScanner.MATCH;
     }
@@ -157,7 +175,7 @@ public final class NumberGrammar {
      * {@code number} continues with, {@code end} included. The read commits as {@link #parse} does, so {@code 1.x} is
      * refused at {@code x}, not read as {@code 1}.
      *
-     * <p>The limit on a text's length is not held here: a scan builds nothing, and its time is linear in what it reads.
+     * <p>No option on a text's length is held here: a scan builds nothing, and its time is linear in what it reads.
      * So it tells whether a text refused for its length has a {@code number}'s form.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
@@ -171,7 +189,7 @@ public final class NumberGrammar {
      * The {@code rational} {@code text} is.
      *
      * @throws NumberSyntaxException if it is none
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      */
     public RationalForm parseRational(CharSequence text) {
         return parseRational(text, 0, length(text));
@@ -181,7 +199,7 @@ public final class NumberGrammar {
      * The {@code rational} {@code [begin, end)} of {@code text} is.
      *
      * @throws NumberSyntaxException if it is none
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public RationalForm parseRational(CharSequence text, int begin, int end) {
@@ -189,25 +207,25 @@ public final class NumberGrammar {
         return NumberScanner.rationalForm(text, begin, end, this);
     }
 
-    /** The {@code rational} {@code text} is, or empty where it is none or is longer than the limit. */
+    /** The {@code rational} {@code text} is, or empty where it is none or its length is refused. */
     public Optional<RationalForm> tryParseRational(CharSequence text) {
         return tryParseRational(text, 0, length(text));
     }
 
     /**
-     * The {@code rational} {@code [begin, end)} of {@code text} is, or empty where it is none or is longer than the limit.
+     * The {@code rational} {@code [begin, end)} of {@code text} is, or empty where it is none or its length is refused.
      */
     public Optional<RationalForm> tryParseRational(CharSequence text, int begin, int end) {
         return refusal(Rule.RATIONAL, text, begin, end) == NumberScanner.MATCH
                 ? Optional.of(NumberScanner.rationalForm(text, begin, end, this)) : Optional.empty();
     }
 
-    /** Whether {@code text} is a {@code rational} no longer than the limit. */
+    /** Whether {@code text} is a {@code rational} of a length the options admit. */
     public boolean isRational(CharSequence text) {
         return isRational(text, 0, length(text));
     }
 
-    /** Whether {@code [begin, end)} of {@code text} is a {@code rational} no longer than the limit. */
+    /** Whether {@code [begin, end)} of {@code text} is a {@code rational} of a length the options admit. */
     public boolean isRational(CharSequence text, int begin, int end) {
         return refusal(Rule.RATIONAL, text, begin, end) == NumberScanner.MATCH;
     }
@@ -216,7 +234,7 @@ public final class NumberGrammar {
      * The {@code complex} {@code text} is.
      *
      * @throws NumberSyntaxException if it is none
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      */
     public ComplexForm parseComplex(CharSequence text) {
         return parseComplex(text, 0, length(text));
@@ -226,7 +244,7 @@ public final class NumberGrammar {
      * The {@code complex} {@code [begin, end)} of {@code text} is.
      *
      * @throws NumberSyntaxException if it is none
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public ComplexForm parseComplex(CharSequence text, int begin, int end) {
@@ -234,35 +252,35 @@ public final class NumberGrammar {
         return NumberScanner.complexForm(text, begin, end, this);
     }
 
-    /** The {@code complex} {@code text} is, or empty where it is none or is longer than the limit. */
+    /** The {@code complex} {@code text} is, or empty where it is none or its length is refused. */
     public Optional<ComplexForm> tryParseComplex(CharSequence text) {
         return tryParseComplex(text, 0, length(text));
     }
 
     /**
-     * The {@code complex} {@code [begin, end)} of {@code text} is, or empty where it is none or is longer than the limit.
+     * The {@code complex} {@code [begin, end)} of {@code text} is, or empty where it is none or its length is refused.
      */
     public Optional<ComplexForm> tryParseComplex(CharSequence text, int begin, int end) {
         return refusal(Rule.COMPLEX, text, begin, end) == NumberScanner.MATCH
                 ? Optional.of(NumberScanner.complexForm(text, begin, end, this)) : Optional.empty();
     }
 
-    /** Whether {@code text} is a {@code complex} no longer than the limit. */
+    /** Whether {@code text} is a {@code complex} of a length the options admit. */
     public boolean isComplex(CharSequence text) {
         return isComplex(text, 0, length(text));
     }
 
-    /** Whether {@code [begin, end)} of {@code text} is a {@code complex} no longer than the limit. */
+    /** Whether {@code [begin, end)} of {@code text} is a {@code complex} of a length the options admit. */
     public boolean isComplex(CharSequence text, int begin, int end) {
         return refusal(Rule.COMPLEX, text, begin, end) == NumberScanner.MATCH;
     }
 
-    /** Whether {@code text} is a {@code hex-float} no longer than the limit. */
+    /** Whether {@code text} is a {@code hex-float} of a length the options admit. */
     public boolean isHexFloat(CharSequence text) {
         return isHexFloat(text, 0, length(text));
     }
 
-    /** Whether {@code [begin, end)} of {@code text} is a {@code hex-float} no longer than the limit. */
+    /** Whether {@code [begin, end)} of {@code text} is a {@code hex-float} of a length the options admit. */
     public boolean isHexFloat(CharSequence text, int begin, int end) {
         return refusal(Rule.HEX_FLOAT, text, begin, end) == NumberScanner.MATCH;
     }
@@ -274,7 +292,7 @@ public final class NumberGrammar {
      *
      * @throws NumberSyntaxException if it is none, with {@link NumberSyntaxException.Reason#CHARACTER} or
      *         {@link NumberSyntaxException.Reason#END}
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      */
     public double parseHexFloat(CharSequence text) {
         return parseHexFloat(text, 0, length(text), NumberRefusal.throwing());
@@ -284,7 +302,7 @@ public final class NumberGrammar {
      * As {@link #parseHexFloat(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws NumberSyntaxException if it is no {@code hex-float}
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public double parseHexFloat(CharSequence text, int begin, int end) {
@@ -293,7 +311,8 @@ public final class NumberGrammar {
 
     /**
      * As {@link #parseHexFloat(CharSequence)}, of {@code [begin, end)} of {@code text}, and otherwise what
-     * {@code refusal} answers; its {@code constraint} is called for a text longer than the limit and for nothing else.
+     * {@code refusal} answers; its {@code constraint} is called for a text whose length an option refuses and for
+     * nothing else.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
@@ -318,7 +337,7 @@ public final class NumberGrammar {
 
     /**
      * The {@code double} the {@code hex-float} {@code text} names, as {@link #parseHexFloat} reads it, or empty where it
-     * is none or is longer than the limit.
+     * is none or its length is refused.
      */
     public OptionalDouble tryParseHexFloat(CharSequence text) {
         return tryParseHexFloat(text, 0, length(text));
@@ -337,7 +356,7 @@ public final class NumberGrammar {
      * zero, each of the text's sign.
      *
      * @throws NumberSyntaxException if it is neither, at the end of the longer prefix either production begins with
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      */
     public float parseBinary32(CharSequence text) {
         return parseBinary32(text, 0, length(text), NumberRefusal.throwing());
@@ -347,7 +366,7 @@ public final class NumberGrammar {
      * As {@link #parseBinary32(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws NumberSyntaxException if it is neither a {@code number} nor a {@code hex-float}
-     * @throws NumberConstraintException if it is longer than the limit
+     * @throws NumberConstraintException if an option refuses its length
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public float parseBinary32(CharSequence text, int begin, int end) {
@@ -356,15 +375,16 @@ public final class NumberGrammar {
 
     /**
      * As {@link #parseBinary32(CharSequence)}, of {@code [begin, end)} of {@code text}, and otherwise what
-     * {@code refusal} answers; its {@code constraint} is called for a text longer than the limit and for nothing else.
+     * {@code refusal} answers; its {@code constraint} is called for a text whose length an option refuses and for
+     * nothing else.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public float parseBinary32(CharSequence text, int begin, int end, NumberRefusal<Float> refusal) {
         Objects.requireNonNull(refusal, "refusal");
         int asNumber = refusal(Rule.NUMBER, text, begin, end);
-        if (asNumber == TOO_LONG) {
-            return refuse(refusal, text, begin, end, TOO_LONG);
+        if (asNumber == LENGTH) {
+            return refuse(refusal, text, begin, end, LENGTH);
         }
         if (asNumber != NumberScanner.MATCH) {
             int asHexFloat = refusal(Rule.HEX_FLOAT, text, begin, end);
@@ -399,13 +419,13 @@ public final class NumberGrammar {
     }
 
     /**
-     * The index {@code rule} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or {@link #TOO_LONG}, which
+     * The index {@code rule} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or {@link #LENGTH}, which
      * is judged before a character is read for the form.
      */
     private int refusal(Rule rule, CharSequence text, int begin, int end) {
         Objects.checkFromToIndex(begin, end, length(text));
-        if (isTooLong(text, begin, end)) {
-            return TOO_LONG;
+        if (refusesLength(begin, end)) {
+            return LENGTH;
         }
         int result = switch (rule) {
             case NUMBER -> NumberScanner.number(text, begin, end, this);
@@ -416,20 +436,18 @@ public final class NumberGrammar {
         return NumberScanner.refusal(result, end);
     }
 
-    /**
-     * Whether {@code [begin, end)} has more characters than the limit. A character is one {@code char} or two, so its code
-     * points are counted only where the number of {@code char}s leaves it open, and no more than twice the limit is read.
-     */
-    boolean isTooLong(CharSequence text, int begin, int end) {
-        long chars = end - begin;
-        return chars > maxTextLength
-                && (chars > 2 * maxTextLength || Character.codePointCount(text, begin, end) > maxTextLength);
+    /** Whether an option refuses the length of {@code [begin, end)}, no character of which is read to tell. */
+    boolean refusesLength(int begin, int end) {
+        int length = end - begin;
+        return length > longest || length < shortest;
     }
 
-    /** What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #TOO_LONG} or an index. */
-    static <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
-        if (refused == TOO_LONG) {
-            return refusal.constraint(text, begin, end, Constraint.MAX_TEXT_LENGTH);
+    /** What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #LENGTH} or an index. */
+    <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
+        if (refused == LENGTH) {
+            int length = end - begin;
+            return refusal.constraint(text, begin, end, length < minLength ? Constraint.MIN_LENGTH
+                    : length > maxLength ? Constraint.MAX_LENGTH : Constraint.LENGTH);
         }
         return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
     }
@@ -442,8 +460,8 @@ public final class NumberGrammar {
     }
 
     /**
-     * The options of a {@link NumberGrammar}: its switches, each off until given, and its limit on a text's length,
-     * {@value #DEFAULT_MAX_TEXT_LENGTH} until given. An option given twice is the second.
+     * The options of a {@link NumberGrammar}: its switches, each off until given, and its options on a
+     * text's length, of which {@code maxLength} alone has a default. An option given twice is the second.
      */
     public static final class Builder {
 
@@ -452,7 +470,10 @@ public final class NumberGrammar {
         private boolean separators;
         private boolean radixPrefixes;
         private boolean specialValues;
-        private long maxTextLength = DEFAULT_MAX_TEXT_LENGTH;
+        private Integer minLength;
+        private Integer maxLength;
+        private Integer length;
+        private boolean unlimited;
 
         private Builder() {
         }
@@ -488,40 +509,88 @@ public final class NumberGrammar {
         }
 
         /**
-         * The most characters a text may have, or a range of one, each a code point: signs, points, separators, prefixes
-         * and letters are counted, and both parts of a {@code rational} or a {@code complex}. It is
-         * {@value #DEFAULT_MAX_TEXT_LENGTH} until given. {@link NumberGrammar#scan} is not held to it.
-         *
-         * <p>{@link NumberParser#parseBigInteger} holds it on its value's digits too, where a decimal is read as an
-         * integer, since a few characters write many: under the default, {@code 1e127} is read and {@code 1e128} is
-         * refused. To limit the size of a value, set the parser's {@code max}.
+         * The fewest characters a text may have: none is refused for being short until it is given. It counts as
+         * {@link #maxLength} does, and 0 admits every length. One above {@value #DEFAULT_MAX_LENGTH} is above
+         * {@code maxLength}'s default, so a caller that sets it sets {@code maxLength} too.
          */
-        public Builder maxTextLength(int characters) {
-            maxTextLength = characters;
+        public Builder minLength(int characters) {
+            minLength = characters;
             return this;
         }
 
         /**
-         * Takes away the limit on a text's length, and on the digits of a {@code BigInteger} read from a decimal. What a
-         * text then costs is the caller's to bound: a {@code BigInteger} or {@code BigDecimal} of many digits takes a time
-         * that grows with their square, and a decimal read as a {@code BigInteger} writes out every zero its exponent adds.
+         * The most characters a text may have: the {@link CharSequence#length() length} of the text, or {@code end - begin}
+         * where a range is read. Signs, points, separators, prefixes and letters are counted, and both parts of a
+         * {@code rational} or a {@code complex}. Until it is given it is {@value #DEFAULT_MAX_LENGTH}, and where a
+         * {@link #length} is given in its place, none. {@link NumberGrammar#scan} is not held to it.
+         *
+         * <p>{@link NumberParser#parseBigInteger} holds it on its value's digits too, where a decimal is read as an
+         * integer, since a few characters write many: under the default, {@code 1e127} is read and {@code 1e128} is
+         * refused. Where a {@link #length} is given and no {@code maxLength}, those digits are held to
+         * {@value #DEFAULT_MAX_LENGTH} or to the {@code length}, whichever is more. To limit the size of a value, set the
+         * parser's {@code max}.
          */
-        public Builder unlimitedTextLength() {
-            maxTextLength = Long.MAX_VALUE;
+        public Builder maxLength(int characters) {
+            maxLength = characters;
+            unlimited = false;
+            return this;
+        }
+
+        /**
+         * Takes away {@link #maxLength}, and with it the limit on the digits of a {@code BigInteger} read from a decimal.
+         * What a text then costs is the caller's to bound: a {@code BigInteger} or {@code BigDecimal} of many digits takes
+         * a time that grows with their square, and a decimal read as a {@code BigInteger} writes out every zero its
+         * exponent adds.
+         */
+        public Builder unlimitedLength() {
+            maxLength = null;
+            unlimited = true;
+            return this;
+        }
+
+        /**
+         * The exact number of characters a text has, counted as {@link #maxLength} counts them. It replaces
+         * {@code maxLength}'s default: a text of any other length is refused for this option.
+         */
+        public Builder length(int characters) {
+            length = characters;
             return this;
         }
 
         /**
          * The grammar of these options.
          *
-         * @throws IllegalArgumentException where {@code maxTextLength} is below 1
+         * @throws IllegalArgumentException naming the options, where they admit no number: {@code minLength} is negative,
+         *         {@code maxLength} or {@code length} is below 1, {@code minLength} is above {@code maxLength}, its
+         *         default among them where no {@code length} is given, or {@code length} is below {@code minLength} or
+         *         above a {@code maxLength} given
          */
         public NumberGrammar build() {
-            if (maxTextLength < 1) {
-                throw new IllegalArgumentException("maxTextLength " + maxTextLength + " is below 1, and admits no text; "
-                        + "unlimitedTextLength() sets no limit");
+            if (minLength != null && minLength < 0) {
+                throw new IllegalArgumentException("minLength is " + minLength + ", and no length is negative");
+            }
+            admitsANumber("maxLength", maxLength);
+            inOrder("minLength", minLength, "maxLength", maxLength);
+            admitsANumber("length", length);
+            inOrder("minLength", minLength, "length", length);
+            inOrder("length", length, "maxLength", maxLength);
+            if (maxLength == null && !unlimited && length == null) {
+                inOrder("minLength", minLength, "the default maxLength", DEFAULT_MAX_LENGTH);
             }
             return new NumberGrammar(this);
+        }
+
+        private static void admitsANumber(String option, Integer value) {
+            if (value != null && value < 1) {
+                throw new IllegalArgumentException(option + " is " + value + ", and no number has fewer characters than 1");
+            }
+        }
+
+        private static void inOrder(String lesser, Integer least, String greater, Integer most) {
+            if (least != null && most != null && least > most) {
+                throw new IllegalArgumentException(lesser + " " + least + " is above " + greater + " " + most
+                        + ", so the grammar would admit nothing");
+            }
         }
     }
 }

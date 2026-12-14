@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -32,15 +33,18 @@ class HubVectorsTest {
 
     private static final Set<String> SWITCHES = Set.of("allow_plus_sign", "allow_leading_point", "allow_separators",
             "allow_radix_prefixes", "allow_special_values");
-    private static final String LIMIT = "max_text_length";
-    private static final Set<String> LIMITS = Set.of(LIMIT);
-    private static final Set<String> GRAMMAR = union(SWITCHES, LIMITS);
+    private static final Set<String> LENGTHS = Set.of("min_length", "max_length", "length");
+    private static final Set<String> LIMITS = Set.of("max_length");
+    private static final Set<String> GRAMMAR = union(SWITCHES, LENGTHS);
     private static final Set<String> BOUNDS = Set.of("min", "exclusive_min", "max", "exclusive_max", "multiple_of");
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
     private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
             "SPECIAL_VALUE", true, "RANGE", true);
-    private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LIMITS, LIMITS);
-    /** Every format that reads a text is refused for its length, {@code scan} apart, which takes the limit and has none. */
+    private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LENGTHS, LIMITS);
+    /**
+     * Every format that reads a text is refused for its length, {@code scan} apart, which takes the options and is held to
+     * none.
+     */
     private static final Map<String, Format> FORMATS = Map.ofEntries(
             Map.entry("number", SYNTACTIC),
             Map.entry("scan", new Format(GRAMMAR, SYNTAX, Set.of(), LIMITS)),
@@ -64,7 +68,7 @@ class HubVectorsTest {
     private static Format typed(boolean integral) {
         Set<String> options = union(GRAMMAR, BOUNDS);
         return new Format(integral ? union(options, Set.of("allow_integral_decimals")) : options, TYPED,
-                union(BOUNDS, LIMITS), LIMITS);
+                union(BOUNDS, LENGTHS), LIMITS);
     }
 
     private static Set<String> union(Set<String> one, Set<String> other) {
@@ -94,11 +98,12 @@ class HubVectorsTest {
                 .allowSeparators(on(c, "allow_separators"))
                 .allowRadixPrefixes(on(c, "allow_radix_prefixes"))
                 .allowSpecialValues(on(c, "allow_special_values"));
-        Object limit = c.option(LIMIT);
-        if (HubSuite.UNLIMITED.equals(limit)) {
-            builder.unlimitedTextLength();
-        } else if (limit != null) {
-            builder.maxTextLength(HubSuite.integer(limit));
+        length(c, "min_length", builder::minLength);
+        length(c, "length", builder::length);
+        if (HubSuite.UNLIMITED.equals(c.option("max_length"))) {
+            builder.unlimitedLength();
+        } else {
+            length(c, "max_length", builder::maxLength);
         }
         boolean refusesOptions = c.refused() != null && c.refused().options();
         NumberGrammar grammar;
@@ -281,6 +286,12 @@ class HubVectorsTest {
         };
         for (Read read : reads) {
             judge(c, read, HubVectorsTest::typedValue, differences);
+        }
+    }
+
+    private static void length(Case c, String option, IntFunction<NumberGrammar.Builder> set) {
+        if (c.option(option) != null) {
+            set.apply(HubSuite.integer(c.option(option)));
         }
     }
 

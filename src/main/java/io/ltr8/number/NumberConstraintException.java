@@ -2,11 +2,11 @@ package io.ltr8.number;
 
 /**
  * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#constraint} unless a
- * caller overrides it, when an option refuses what was read: the grammar's {@code maxTextLength} a text, whatever it
- * holds, and a parser's other options the value of a number its target holds. It is a different type from
- * {@link NumberSyntaxException} so that a text longer than the limit, or a value outside the options, is told apart from
- * a text the read cannot take. It has no index. {@link #constraint()} names the option; the message is for reading, and
- * may change.
+ * caller overrides it, when an option refuses what was read: the grammar's {@code minLength}, {@code maxLength} and
+ * {@code length} a text, whatever it holds, and a parser's other options the value of a number its target holds. It is a
+ * different type from {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options,
+ * is told apart from a text the read cannot take. It has no index. {@link #constraint()} names the option; the message is
+ * for reading, and may change.
  */
 public final class NumberConstraintException extends IllegalArgumentException {
 
@@ -15,12 +15,18 @@ public final class NumberConstraintException extends IllegalArgumentException {
     /** The option that refused the text or its value, in the order a read judges them. */
     public enum Constraint {
 
+        /** The text has fewer characters than the grammar's {@code minLength}. It may be no number. */
+        MIN_LENGTH,
+
         /**
-         * The text has more characters than the grammar's {@code maxTextLength}, and nothing more is said of it: it may
-         * be no number. Or, in a {@code BigInteger} read that takes integral decimals, the integer its exponent writes
+         * The text has more characters than the grammar's {@code maxLength}, and nothing more is said of it: it may be no
+         * number. Or, in a {@code BigInteger} read that takes integral decimals, the integer its exponent writes
          * has more digits than that.
          */
-        MAX_TEXT_LENGTH,
+        MAX_LENGTH,
+
+        /** The text has not as many characters as the grammar's {@code length}. It may be no number. */
+        LENGTH,
 
         /** The value is less than {@code min}. */
         MIN,
@@ -42,7 +48,9 @@ public final class NumberConstraintException extends IllegalArgumentException {
 
     NumberConstraintException(Constraint constraint, CharSequence text, int begin, int end) {
         super(Quoting.quote(text, begin, end) + " " + switch (constraint) {
-            case MAX_TEXT_LENGTH -> "is longer than maxTextLength, as written or in the digits of its value";
+            case MIN_LENGTH -> "is shorter than minLength";
+            case MAX_LENGTH -> "is longer than maxLength, as written or in the digits of its value";
+            case LENGTH -> "is not as long as length says";
             case MIN -> "is less than min";
             case EXCLUSIVE_MIN -> "is not greater than exclusiveMin";
             case MAX -> "is greater than max";

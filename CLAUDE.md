@@ -166,12 +166,13 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
 - **A text's length is judged first, and every read but `scan` has a limit**, 128 characters until a
-  caller gives another or takes it away, in the JSON grammar too. It counts code points, of the
-  range where a range is read, and reads no character of a text whose `char`s settle it. The refusal
-  is the constraint `MAX_TEXT_LENGTH` through every read, never a syntax refusal, and has no index.
-  `parseBigInteger` holds it on the digits of an integer read from a decimal, after `DECIMAL` and
-  before the bounds. `LengthLimitTest` holds it, and the figure the README states; the suite holds
-  the texts at the limit.
+  caller gives another or takes it away, in the JSON grammar too. The length is `length()`, or
+  `end - begin` of a range, and no character is read to judge it. `minLength`, `maxLength` and
+  `length` are judged in that order. The refusal is the constraint of the first broken through every
+  read, never a syntax refusal, and has no index. A `length` replaces the default and nothing raises
+  it. `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
+  `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states; the
+  suite holds the texts at the limit.
 - **The JDK's own error is let through no read, whatever the limit.** An integer no `BigInteger`
   holds is `RANGE`, judged from its digits, its prefix and its exponent before it is built, and at
   the same value on every JDK. A text of more than 2,000 characters is read by `LongText`, which
@@ -202,9 +203,9 @@ Each is easy to break silently; the test that holds it is named.
   (`NumberConstraintsTest`, `aBoundRefusesAHostileExponentBeforeItIsMultipliedOut`; `LengthLimitTest`,
   `anIntegerNoBigIntegerHoldsIsRefusedBeforeItIsBuilt`).
 - **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
-  text longer than the limit, a text that is no number of the grammar, a special value, a decimal
-  where integral decimals are not allowed, and, in `parseLong`, an integer past a `long` or refused
-  by a bound. Any other costs the conversion it follows, and `RANGE` from `parseBigDecimal` an
+  text whose length an option refuses, a text that is no number of the grammar, a special value, a
+  decimal where integral decimals are not allowed, and, in `parseLong`, an integer past a `long` or
+  refused by a bound. Any other costs the conversion it follows, and `RANGE` from `parseBigDecimal` an
   exception of the JDK's, which the read catches (`NumberParseAllocationTest`).
 - **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
   for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside

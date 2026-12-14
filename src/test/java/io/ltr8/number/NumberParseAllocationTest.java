@@ -209,14 +209,12 @@ class NumberParseAllocationTest {
     }
 
     private static final String TOO_LONG = "1".repeat(129);
-    /** 129 characters of two {@code char}s each, and as many refused only once each is counted. */
-    private static final String TOO_LONG_IN_PAIRS = "\uD835\uDFD8".repeat(129);
 
-    /** A text past the limit on its length costs nothing to refuse, counted in {@code char}s or in code points. */
+    /** A text past the limit on its length costs nothing to refuse, however long it is. */
     @Test
     void refusedForItsLength() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refused for its length, a held sentinel");
-        for (String text : List.of(TOO_LONG, TOO_LONG_IN_PAIRS)) {
+        for (String text : List.of(TOO_LONG, "x".repeat(100_000))) {
             int end = text.length();
             String of = " of " + end + " chars";
             ledger.none("parseLong" + of, () -> longSink = PARSER.parseLong(text, 0, end, LONG_SENTINEL));
