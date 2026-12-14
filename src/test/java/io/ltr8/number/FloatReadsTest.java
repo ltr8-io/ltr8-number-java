@@ -405,6 +405,27 @@ class FloatReadsTest {
         assertEquals("-Infinity", verdict(plain::parseDouble, "-1e999"));
     }
 
+    /** An option whose value has few bits, beside an exponent of many: a bound of one digit, and a step of 100 twos. */
+    @Test
+    void aVastHexFloatIsAboveABoundOfOneDigitAndHoldsEveryTwoOfAStep() {
+        assertHex(bounds().max(new BigDecimal("9")), "0x1p5000", "MAX");
+        assertHex(bounds().min(new BigDecimal("9")), "0x1p5000", "Infinity");
+        BigDecimal twos = new BigDecimal(BigInteger.TWO.pow(100), 30);
+        assertHex(bounds().multipleOf(twos), "0x1p5000", "Infinity");
+        assertHex(bounds().multipleOf(twos.multiply(BigDecimal.valueOf(3))), "0x1p5000", "MULTIPLE_OF");
+    }
+
+    /** Through a {@code double}, the bound's own {@code float} would be 1, and the text's is the one above. */
+    @Test
+    void aBoundIsRoundedToAFloatOnce() {
+        BigDecimal bound = new BigDecimal("1.0000000596046447753906251");
+        for (String[] text : new String[][] {{"1.00000005960464477539062505", "MIN", "1.0000001"},
+                {"1.00000005960464477539062515", "1.0000001", "MAX"}}) {
+            assertEquals(text[1], verdict(bounds().min(bound).build()::parseBinary32, text[0]));
+            assertEquals(text[2], verdict(bounds().max(bound).build()::parseBinary32, text[0]));
+        }
+    }
+
     /** A negative power of two is one bit shorter than the positive, and is judged as itself. */
     @Test
     void aNegativePowerOfTwoIsJudgedOnItsOwnValue() {

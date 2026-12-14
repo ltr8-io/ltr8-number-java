@@ -222,22 +222,19 @@ final class NumberConstraints {
     /**
      * The first constraint {@code digits * 2^exponent} breaks, or null. No power of two is multiplied out past what the
      * options' own size settles, so an exponent costs nothing: a value nearer zero than every option but zero is answered
-     * as another is, and so is one greater than them all, which keeps twos enough for {@code step} to divide.
+     * as another is, and so is one greater than them all, which keeps twos enough for the step to divide.
      */
-    Constraint judge(BigInteger digits, long exponent) {
-        if (digits.signum() == 0) {
-            return judge(BigDecimal.ZERO);
-        }
+    Constraint judge(BigInteger digits, int exponent) {
         // Not at 2^-bits itself, which a negative power of two has the bit length of: -1 has none.
         if (digits.bitLength() + exponent < -bits(leastPlaces)) {
             return judge(BigDecimal.valueOf(digits.signum(), leastPlaces + 1));
         }
         if (exponent < 0) {
-            int places = (int) -exponent;
-            return judge(new BigDecimal(digits.multiply(BigInteger.valueOf(5).pow(places)), places));
+            return judge(new BigDecimal(digits.multiply(BigInteger.valueOf(5).pow(-exponent)), -exponent));
         }
-        int twos = Math.max(topBits + 1, step == null ? 0 : step.bitLength() - stepScale);
-        return judge(new BigDecimal(digits.shiftLeft((int) Math.min(exponent, twos))));
+        // A step of decimal places may have more twos than its value has bits: 2^100 * 10^-30 is 1.26.
+        int twos = Math.max(topBits, step == null ? 0 : step.bitLength());
+        return judge(new BigDecimal(digits.shiftLeft(Math.min(exponent, twos))));
     }
 
     /** The first constraint {@code value} breaks, or null. */

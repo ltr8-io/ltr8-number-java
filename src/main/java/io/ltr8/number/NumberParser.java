@@ -622,7 +622,7 @@ public final class NumberParser {
         }
         BigInteger value = new BigInteger(new String(digits, 0, n), 16);
         return constraints.judge(NumberScanner.charAt(text, begin) == '-' ? value.negate() : value,
-                exponent(text, i, end) - 4L * fraction);
+                exponent(text, i, end) - 4 * fraction);
     }
 
     /** The decimal {@code [begin, end)}, whatever its exponent: one past {@link #exponent}'s is read as that. */
