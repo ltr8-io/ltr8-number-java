@@ -374,7 +374,7 @@ class LengthLimitTest {
     }
 
     @Test
-    void aBoundIsNotLimitedAndRaisesNoLimit() {
+    void aBoundsLengthRaisesNoLimitOfTheText() {
         BigDecimal bound = new BigDecimal("1".repeat(1_024));
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON).min(bound).build();
         assertEquals(TOO_LONG, raised(0, () -> parser.parseBigInteger("1".repeat(1_024))));

@@ -13,8 +13,8 @@ import io.ltr8.number.NumberSyntaxException.Reason;
  * call, and calling it allocates nothing. The sequence must not be retained past the call. A {@code long} or
  * {@code double} read unboxes what it returns: a {@code Long} or {@code Double} held in a field costs nothing, and a
  * literal is boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). {@link #constraint} throws
- * what the whole-text reads throw unless it is overridden. A grammar has a limit on a text's length unless it is taken
- * away, so a caller that must not be thrown at overrides it, whether or not the parser has a bound.
+ * what the whole-text reads throw unless it is overridden. Every grammar has a limit on a text's length, so a caller
+ * that must not be thrown at overrides it, whether or not the parser has a bound.
  *
  * <p>Besides what the function allocates, a refusal costs what the read allocated before it refused. That is nothing for
  * a text of a length the grammar refuses or no number of it, for a special value, for a decimal where integral

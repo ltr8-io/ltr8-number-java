@@ -289,8 +289,8 @@ read refuses every value under them. Each option has at most 1,024 digits, and a
 
 **What protects a reader of untrusted text** is the limit on the text's length, which every read has.
 Within it, no read multiplies an exponent out past the limit's own number of digits: `parseBigInteger`
-refuses such an integer, a `double` or `BigDecimal` read multiplies none out, and a constraint none past
-its own digits. So `1e100000000` costs what `1e1` does.
+refuses such an integer, and a `double` or `BigDecimal` read multiplies none out. A step multiplies by a
+power of ten that its own size bounds, 10^3402 at most. So `1e100000000` costs what `1e1` does.
 
 ### The caller's refusal
 
