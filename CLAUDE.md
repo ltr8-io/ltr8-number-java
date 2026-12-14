@@ -166,10 +166,11 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
 - **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
-  UTF-8 bytes until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal is
-  the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has no
-  index. `parseBigInteger` holds `maxLength` on the digits of an integer read from a decimal, after
-  `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README states.
+  UTF-8 bytes until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
+  is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has
+  no index. `parseBigInteger` and `parseBigDecimal` hold `maxLength` on the digits of a decimal's
+  value written out, after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the
+  figure the README states.
 - **A text's length is asked before its scan, as two questions**: `Utf8Length.isShorterThan` and
   `isLongerThan`. Neither is made from the other, and neither answers a number. Each reads no more of the
   text than tells: at 128 bytes, none of a number of 42 characters or fewer, and none of a text of more
@@ -195,18 +196,18 @@ Each is easy to break silently; the test that holds it is named.
   agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`).
 - **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
   multiplies none, a constraint none past what its own size settles, 10^3402 at most, and the limit
-  refuses `1e100000000` before a `BigInteger` is built. A parser's bounds and step have at most 1,024 digits and an exponent of 8,192
-  either way
-  (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`;
-  `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
+  refuses `1e100000000` before a `BigInteger` or a `BigDecimal` is built. A parser's bounds and step
+  have at most 1,024 digits and an exponent of 8,192 either way (`NumberConstraintsTest`,
+  `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`,
+  `theDigitsFollowTheLimitTheGrammarIsGiven`).
 - **A character of a text is read by `NumberScanner.charAt`**, never by the sequence's own method,
   which is an interface call in a program that passes sequences of several types, and several times as
   slow for a `String` (`CharacterReadTest`, over the sources).
 - **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
   text whose length an option refuses, a text that is no number of the grammar, a special value, a
-  decimal where integral decimals are not allowed, and, in `parseLong`, an integer past a `long` or
-  refused by a bound. Any other costs the conversion it follows, and `RANGE` from `parseBigDecimal` an
-  exception of the JDK's, which the read catches (`NumberParseAllocationTest`).
+  decimal where integral decimals are not allowed, one of more digits than `parseBigDecimal` takes,
+  and, in `parseLong`, an integer past a `long` or refused by a bound. Any other costs the
+  conversion it follows (`NumberParseAllocationTest`).
 - **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
   for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
   each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a

@@ -386,9 +386,17 @@ class HubVectorsTest {
                     form.put("exponent", e.digits());
                     sign(form, "exponent_sign", e.sign());
                 });
-                BigDecimal value = NumberForms.toBigDecimal(f);
-                form.put("unscaled", value.unscaledValue().toString());
-                form.put("scale", BigInteger.valueOf(value.scale()));
+                // The form's own digits and places: its value keeps no power of ten of a zero, and has a limit.
+                String fraction = f.fractionDigits().orElse("");
+                BigInteger unscaled = new BigInteger((f.integerPart().orElse("") + fraction).replace("_", ""));
+                form.put("unscaled", (f.sign().equals(Optional.of(NumberForm.Sign.MINUS)) ? unscaled.negate()
+                        : unscaled).toString());
+                BigInteger exponent = f.exponent().map(e -> new BigInteger(e.digits().replace("_", "")))
+                        .orElse(BigInteger.ZERO);
+                boolean shrinks = f.exponent().flatMap(NumberForm.ExponentPart::sign)
+                        .equals(Optional.of(NumberForm.Sign.MINUS));
+                form.put("scale", BigInteger.valueOf(fraction.replace("_", "").length())
+                        .add(shrinks ? exponent : exponent.negate()));
             }
             case NumberForm.SpecialValueForm f -> {
                 sign(form, "sign", f.sign());
