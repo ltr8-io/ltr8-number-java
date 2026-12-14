@@ -94,9 +94,9 @@ public final class NumberGrammar {
     private final int minLength;
     /** {@link Long#MAX_VALUE} where no {@code maxLength} is held on the text. */
     private final long maxLength;
-    /** The lengths the three options admit together. */
+    /** The shortest length the three options admit together, and how many more characters the longest has. */
     private final int shortest;
-    private final long longest;
+    private final int spread;
 
     private NumberGrammar(Builder builder) {
         this.plusSign = builder.plusSign;
@@ -110,12 +110,12 @@ public final class NumberGrammar {
             this.maxLength = given == 0 ? DEFAULT_MAX_LENGTH : given;
             this.maxDigits = maxLength;
             this.shortest = minLength;
-            this.longest = maxLength;
+            this.spread = (int) Math.min(maxLength, Integer.MAX_VALUE) - minLength;
         } else {
             this.maxLength = given == 0 ? Long.MAX_VALUE : given;
             this.maxDigits = given == 0 ? Math.max(DEFAULT_MAX_LENGTH, builder.length) : given;
             this.shortest = builder.length;
-            this.longest = builder.length;
+            this.spread = 0;
         }
     }
 
@@ -436,10 +436,12 @@ public final class NumberGrammar {
         return NumberScanner.refusal(result, end);
     }
 
-    /** Whether an option refuses the length of {@code [begin, end)}, no character of which is read to tell. */
+    /**
+     * Whether an option refuses the length of {@code [begin, end)}, no character of which is read to tell. A length below
+     * the shortest is, unsigned, above every spread, so the two ends are one comparison: every read makes it.
+     */
     boolean refusesLength(int begin, int end) {
-        int length = end - begin;
-        return length > longest || length < shortest;
+        return Integer.compareUnsigned(end - begin - shortest, spread) > 0;
     }
 
     /** What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #LENGTH} or an index. */
