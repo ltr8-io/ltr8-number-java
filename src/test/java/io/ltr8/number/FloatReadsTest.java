@@ -408,8 +408,9 @@ class FloatReadsTest {
     /** An option whose value has few bits, beside an exponent of many: a bound of one digit, and a step of 100 twos. */
     @Test
     void aVastHexFloatIsAboveABoundOfOneDigitAndHoldsEveryTwoOfAStep() {
-        assertHex(bounds().max(new BigDecimal("9")), "0x1p5000", "MAX");
-        assertHex(bounds().min(new BigDecimal("9")), "0x1p5000", "Infinity");
+        // The step has the exact value asked for, where the bound alone is told from the infinity.
+        assertHex(bounds().max(new BigDecimal("9")).multipleOf(BigDecimal.ONE), "0x1p5000", "MAX");
+        assertHex(bounds().min(new BigDecimal("9")).multipleOf(BigDecimal.ONE), "0x1p5000", "Infinity");
         BigDecimal twos = new BigDecimal(BigInteger.TWO.pow(100), 30);
         assertHex(bounds().multipleOf(twos), "0x1p5000", "Infinity");
         assertHex(bounds().multipleOf(twos.multiply(BigDecimal.valueOf(3))), "0x1p5000", "MULTIPLE_OF");
