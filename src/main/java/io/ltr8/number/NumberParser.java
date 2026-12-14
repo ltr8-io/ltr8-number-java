@@ -35,9 +35,9 @@ import java.util.Optional;
  * {@link NumberConstraintException.Constraint} it breaks. Each judges the exact value the text writes, whatever the
  * read's target, so the reads of a text agree on every verdict: a {@code double} read admits {@code 0.1} under
  * {@code max} {@code 0.1}, and {@code 0.3} as a multiple of {@code 0.1}, though neither {@code double} is exactly
- * that. So a {@code max} past the greatest {@code double} still admits an infinity: {@code 1e350} is within
- * {@code 1e400}. {@code .nan} breaks every bound, {@code .inf} every upper bound and {@code -.inf} every lower, and none
- * is a multiple.
+ * that. So a {@code max} at or past the point from which a value rounds to an infinity still admits one: {@code 1e350}
+ * is within {@code 1e400}. {@code .nan} breaks every bound, {@code .inf} every upper bound and {@code -.inf} every
+ * lower, and none is a multiple.
  *
  * <p>The ranged read takes the caller's {@link NumberRefusal}, which answers a refusal in place of the library's
  * exception; {@link NumberRefusal#throwing()} is the one the whole-text reads use. Text is read in place, by index, and
@@ -723,10 +723,11 @@ public final class NumberParser {
         }
 
         /**
-         * Whether a read to a {@code double} or a {@code float} refuses a finite text that rounds to an infinity, with
-         * {@link NumberSyntaxException.Reason#RANGE}. Off, {@code 1e999} is read as an infinity. A text that rounds to a
-         * zero and a special value are no overflow, and no other read changes. It is judged before the bounds and the
-         * step, and no {@code max} past the greatest value of the target stands for it.
+         * Whether a read to a {@code double} or a {@code float} refuses a finite value that rounds to an infinity, with
+         * {@link NumberSyntaxException.Reason#RANGE}. Off, {@code 1e999} is read as an infinity. A value does from the
+         * point halfway between the greatest finite one and the next power of two. One that rounds to a zero and a
+         * special value are no overflow, and no other read changes. It is judged before the bounds and the step, and a
+         * {@code max} at or past that point does not stand for it.
          */
         public Builder refuseOverflow(boolean refuse) {
             overflowRefused = refuse;

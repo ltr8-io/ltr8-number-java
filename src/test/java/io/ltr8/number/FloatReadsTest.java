@@ -265,7 +265,11 @@ class FloatReadsTest {
                         case 2 -> BigInteger.valueOf(375 * (1 + random.nextInt(9)));
                         default -> new BigInteger(1 + random.nextInt(300), random);
                     };
-                    int fraction = random.nextInt(3) == 0 ? 1 + random.nextInt(8) : 0;
+                    int fraction = switch (random.nextInt(6)) {
+                        case 0, 1 -> 1 + random.nextInt(8);
+                        case 2 -> 40 + random.nextInt(60);
+                        default -> 0;
+                    };
                     int exponent = switch (random.nextInt(4)) {
                         case 0 -> random.nextInt(-8, 9);
                         case 1 -> random.nextInt(-160, 160);
@@ -427,6 +431,22 @@ class FloatReadsTest {
         }
     }
 
+    /** 60 digits after the point: every one of them moves it, whether it is a zero or the value's last digit. */
+    @Test
+    void everyDigitOfALongFractionIsCounted() {
+        String eight = "0x0." + "0".repeat(59) + "8p240";
+        assertHex(bounds().min(new BigDecimal("8")).max(new BigDecimal("8")), eight, "8.0");
+        assertHex(bounds().exclusiveMin(new BigDecimal("8")), eight, "EXCLUSIVE_MIN");
+        assertHex(bounds().multipleOf(new BigDecimal("8")), eight, "8.0");
+        assertHex(bounds().multipleOf(new BigDecimal("16")), eight, "MULTIPLE_OF");
+        String odd = "0x1." + "0".repeat(59) + "1p240";
+        BigDecimal even = new BigDecimal(BigInteger.TWO.pow(240));
+        NumberParser.Builder within = bounds().min(even).max(even.add(BigDecimal.ONE)).multipleOf(BigDecimal.ONE);
+        assertEquals(0x1p240, within.build().parseHexFloat(odd));
+        assertEquals("MAX", verdict(bounds().max(even).build()::parseHexFloat, odd));
+        assertEquals("MULTIPLE_OF", verdict(bounds().multipleOf(BigDecimal.TWO).build()::parseHexFloat, odd));
+    }
+
     /** A negative power of two is one bit shorter than the positive, and is judged as itself. */
     @Test
     void aNegativePowerOfTwoIsJudgedOnItsOwnValue() {
@@ -437,9 +457,14 @@ class FloatReadsTest {
         }
     }
 
-    /** The README's sentence of a {@code max}, which takes no infinity's place. */
+    /** The README's sentence of a {@code max}, which takes the option's place only below the point halfway. */
     @Test
-    void aMaxPastTheGreatestFloatStillAdmitsAnInfinity() {
+    void aMaxAtOrPastThePointHalfwayStillAdmitsAnInfinity() {
+        BigDecimal halfway = new BigDecimal(HALFWAY_FLOAT);
+        NumberParser at = bounds().max(halfway).build();
+        assertEquals(Float.POSITIVE_INFINITY, at.parseBinary32(HALFWAY_FLOAT));
+        assertEquals("MAX", verdict(bounds().max(halfway.subtract(BigDecimal.ONE)).build()::parseBinary32, HALFWAY_FLOAT));
+        assertEquals("MAX", verdict(bounds().max(new BigDecimal("3.4028235e38")).build()::parseBinary32, "3.4028236e38"));
         NumberParser wide = NumberParser.builder(TestGrammars.ALL_ON).max(new BigDecimal("1e400")).build();
         assertEquals(Double.POSITIVE_INFINITY, wide.parseDouble("1e350"));
         assertEquals(Float.POSITIVE_INFINITY, wide.parseBinary32("1e350"));

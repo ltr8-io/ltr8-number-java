@@ -160,7 +160,7 @@ the grammar requires.
 | `END` | the text ends before its form is complete: an empty text, `-`, `1.`, `1e+`, `0x` | the end, one past the last character |
 | `DECIMAL` | a decimal, with a point or an exponent, read as an integer (below) | the point, or the `e` where there is none |
 | `SPECIAL_VALUE` | `.nan` or an infinity read to a target that has none | the number's first character |
-| `RANGE` | an integer past a `long`, or, with `refuseOverflow`, a float past the target's greatest (below) | the number's first character |
+| `RANGE` | an integer past a `long`, or, with `refuseOverflow`, a finite value that a read to a float rounds to an infinity (below) | the number's first character |
 
 A grammar's entry points refuse with the first two; the last three are a `NumberParser`'s, which refuses a value
 its options exclude with a `NumberConstraintException` instead (below). `1e` is refused at its
@@ -286,9 +286,9 @@ and 2^128 - 2^103 for a `float`. It is judged after the text's form and before t
 overflow, and no option refuses a text that rounds to a zero.
 
 **No wider float is read.** The library reads to a binary64 and to a binary32, and to no other format of IEEE 754. A
-binary128 and a binary256, `float128` and `float256`, are not supported. That is a decision on what the library is for.
-Both are rare in data interchange, and call for handling of the caller's own. None of the languages that the library is
-written in, or is next to be, has a stable built-in type for either: Java, TypeScript, Rust, Go and Python.
+binary128 and a binary256, `float128` and `float256`, are not supported. That is a decision on what the library is
+for. Both are rare in data interchange, and call for handling of the caller's own. None of the languages that the
+library is written in has a stable built-in type for either.
 
 In place of them, the form of a number holds its text whole, whatever its exponent. Its exact decimal does not cover
 the range: it has at most 1,024 digits written out, where a binary128 goes to about 1.19e4932.
@@ -311,9 +311,11 @@ agree on every verdict, and a value is a multiple where the division is exact (`
 | `parseBigDecimal` | the value, whatever its scale: `5.00` equals a bound of `5` |
 | `parseDouble`, and the other three to a float alike | the text's value, not the `double` it rounds to: `0.1` is admitted under `max` `0.1` and is a multiple of `0.1`, though the `double` nearest `0.1` is above it and no multiple of it; `0.10000000000000001`, which rounds to the same `double`, is refused under that `max`. So a value admitted under an exclusive bound may round onto it: `1e-400` under `exclusiveMin` `0` reads as `0.0`. `.nan` breaks every bound and is no multiple; `.inf` meets every lower bound and breaks every upper, `-.inf` the reverse, and neither is a multiple. |
 
-**A `max` past the greatest float still admits an infinity**, since `1e350` is within a `max` of `1e400` and reads as
-one, while `.inf` breaks that `max`. A bound holds its own side alone: under a `max` of `10`, `-1e999` reads as an
-infinity. `refuseOverflow` refuses both.
+**A `max` at or past the point halfway still admits an infinity**, the point from which a value rounds to one (above):
+`1e350` is within a `max` of `1e400` and reads as a `double`'s infinity, while `.inf` breaks that `max`. A lower one
+admits none on its own side: `parseBinary32` refuses `3.4028236e38` under a `max` of `3.4028235e38`, as `MAX`. A bound
+holds its own side alone: under a `max` of `10`, `-1e999` reads as an infinity. `refuseOverflow` refuses every finite
+value that rounds to an infinity, on either side.
 
 `build()` throws an `IllegalArgumentException` naming the options where they cannot hold together: `min` and
 `exclusiveMin` both set, or `max` and `exclusiveMax`; a `multipleOf` that is not greater than zero; and options that
@@ -324,10 +326,11 @@ read refuses every value under them. Each option has at most 1,024 digits, and a
 
 **What protects a reader of untrusted text** is the limit on the text's length, which every read
 has. Within it, no read multiplies an exponent out past the limit's own number of digits, and none
-answers a `BigDecimal` whose exponent a caller's own sum would. A step multiplies by a power of ten
-that its own size bounds, 10^3402 at most, and a hex float's power of two is written out no further
-than the bounds and the step reach. So `1e100000000` costs what `1e1` does, and `0x1p100000000` what
-`0x1p1` does.
+answers a `BigDecimal` whose exponent a caller's own sum would. Under a step, a decimal is
+multiplied by a power of ten that the step's own size bounds, 10^3402 at most. A hex float is
+written out no further than its own digits and the options reach: to fewer than 31,400 decimal
+places, and to so many only where an option has 8,192 of its own. So `1e100000000` costs what `1e1`
+does, and `0x1p100000000` what `0x1p1` does.
 
 ### The caller's refusal
 

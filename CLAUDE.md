@@ -198,12 +198,13 @@ Each is easy to break silently; the test that holds it is named.
   agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
   `FloatReadsTest` for a hex float).
 - **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
-  multiplies none, a constraint none past what its own size settles, 10^3402 at most, or for a hex
-  float a power of two that the bounds' and the step's own size bounds (`FloatReadsTest`,
-  `aHexFloatsExponentIsNotMultipliedOutToJudgeIt`), and the limit refuses `1e100000000` before a
-  `BigInteger` or a `BigDecimal` is built. A parser's bounds and step have at most 1,024 digits and
-  an exponent of 8,192 either way (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt`
-  and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
+  multiplies none, and a constraint none past what its own size settles. That is 10^3402 at most for
+  a decimal, and for a hex float fewer than 31,400 decimal places, as many as its digits and the
+  options' places have bits (`FloatReadsTest`, `aHexFloatsExponentIsNotMultipliedOutToJudgeIt`). The
+  limit refuses `1e100000000` before a `BigInteger` or a `BigDecimal` is built. A parser's bounds
+  and step have at most 1,024 digits and an exponent of 8,192 either way (`NumberConstraintsTest`,
+  `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`,
+  `theDigitsFollowTheLimitTheGrammarIsGiven`).
 - **A character of a text is read by `NumberScanner.charAt`**, never by the sequence's own method,
   which is an interface call in a program that passes sequences of several types, and several times as
   slow for a `String` (`CharacterReadTest`, over the sources).
