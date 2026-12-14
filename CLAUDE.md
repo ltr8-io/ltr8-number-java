@@ -65,7 +65,9 @@ reader is written to. `scripts/fetch-suite.sh` fetches it, from the sibling `../
 and otherwise from GitHub, replaces a `.suite/` at another commit and leaves one at the pin alone. CI runs it before
 the build. Without `.suite/`, or with `.suite/PIN` other than `SUITE_PIN`, the reader fails and says to run the
 script; it never skips. `.suite/` is ignored by git and is in no jar. `HubVectorsTest` judges each case through every
-entry point. Moving the pin is a change of its own, and the report gives the count of cases run.
+entry point. It skips the cases of octets that are no UTF-8, which no `CharSequence` holds and the hub's
+`docs/differences.md` declares. Moving the pin is a change of its own, and the report gives the count of cases run and
+of those skipped, which `HubVectorsTest` asserts.
 
 That count is not in the build's output, as Gradle does not show what a test prints. The suite's last test prints it,
 and it is kept in the test's result: `grep "cases run" build/test-results/test/*HubVectorsTest.xml`.

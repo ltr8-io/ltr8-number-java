@@ -479,7 +479,7 @@ commit, and otherwise from GitHub. Without it the tests fail, saying to run the 
 Every port of the project answers the same questions, and the same version number means the same answers in each, but
 for the [differences the hub lists](https://github.com/ltr8-io/ltr8-number/blob/main/docs/differences.md). The hub
 keeps the project's conformance suite, texts and the answers every port must give, and this library passes every case
-of it at the hub commit its file `SUITE_PIN` names.
+of it at the hub commit its file `SUITE_PIN` names, but those of octets that are no UTF-8, which it does not read.
 
 A problem with this library, or with the project, is reported at the hub's
 [issues](https://github.com/ltr8-io/ltr8-number/issues), whichever port it concerns. Pull requests are not accepted

@@ -4,6 +4,7 @@ import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import io.ltr8.vectors.HubSuite;
 import io.ltr8.vectors.HubSuite.Case;
+import io.ltr8.vectors.HubSuite.Counts;
 import io.ltr8.vectors.HubSuite.Format;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -39,14 +40,14 @@ class HubVectorsTest {
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
     private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
             "SPECIAL_VALUE", true, "RANGE", true);
-    private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LENGTHS, LIMITS);
+    private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LENGTHS, LIMITS).writingNothing();
     /**
      * Every format that reads a text is refused for its length, {@code scan} apart, which takes the options and is held to
      * none.
      */
     private static final Map<String, Format> FORMATS = Map.ofEntries(
             Map.entry("number", SYNTACTIC),
-            Map.entry("scan", new Format(GRAMMAR, SYNTAX, Set.of(), LIMITS)),
+            Map.entry("scan", new Format(GRAMMAR, SYNTAX, Set.of(), LIMITS).writingNothing()),
             Map.entry("rational", SYNTACTIC),
             Map.entry("complex", SYNTACTIC),
             Map.entry("int64", typed("allow_integral_decimals")),
@@ -67,7 +68,8 @@ class HubVectorsTest {
     private static final String AFTER = "5e";
 
     private static Format typed(String... own) {
-        return new Format(union(union(GRAMMAR, BOUNDS), Set.of(own)), TYPED, union(BOUNDS, LENGTHS), LIMITS);
+        return new Format(union(union(GRAMMAR, BOUNDS), Set.of(own)), TYPED, union(BOUNDS, LENGTHS), LIMITS)
+                .writingNothing();
     }
 
     private static Set<String> union(Set<String> one, Set<String> other) {
@@ -76,9 +78,15 @@ class HubVectorsTest {
         return Set.copyOf(union);
     }
 
+    /** The capability this port lacks, as the hub's {@code docs/differences.md} declares it: it reads characters. */
+    private static final Set<String> LACKS = Set.of("octets");
+
+    /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
+    private static final Counts COUNTS = new Counts(7108, Map.of("octets", 725));
+
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
-        return HubSuite.tests("ltr8-number", FORMATS, Set.of(), HubVectorsTest::judge);
+        return HubSuite.tests("ltr8-number", FORMATS, LACKS, COUNTS, HubVectorsTest::judge);
     }
 
     private static List<String> judge(Case c) {
