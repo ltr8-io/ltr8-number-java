@@ -190,8 +190,9 @@ Each is easy to break silently; the test that holds it is named.
 - **A constraint judges the exact value the text writes**, whatever the read's target, so the four reads of one text
   agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`).
 - **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
-  multiplies none, a constraint none past its own digits, and the limit refuses `1e100000000` before a `BigInteger` is built. A
-  parser's bounds and step have at most 1,024 digits and an exponent of 8,192 either way
+  multiplies none, a constraint none past its own digits, and the limit refuses `1e100000000` before a
+  `BigInteger` is built. A parser's bounds and step have at most 1,024 digits and an exponent of 8,192
+  either way
   (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`;
   `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
 - **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
