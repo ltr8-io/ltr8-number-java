@@ -82,7 +82,7 @@ class HubVectorsTest {
     private static final Set<String> LACKS = Set.of("octets");
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(7108, Map.of("octets", 725));
+    private static final Counts COUNTS = new Counts(7126, Map.of("octets", 725));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
