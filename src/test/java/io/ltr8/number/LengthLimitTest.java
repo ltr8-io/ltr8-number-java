@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Random;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -94,20 +93,22 @@ class LengthLimitTest {
         answers.put("parse", raised(b, () -> g.parse(t, b, e)));
         answers.put("parseRational", raised(b, () -> g.parseRational(t, b, e)));
         answers.put("parseComplex", raised(b, () -> g.parseComplex(t, b, e)));
-        answers.put("parseHexFloat", raised(b, () -> g.parseHexFloat(t, b, e)));
-        answers.put("parseBinary32", raised(b, () -> g.parseBinary32(t, b, e)));
         answers.put("parseLong", raised(b, () -> p.parseLong(t, b, e, NumberRefusal.throwing())));
         answers.put("parseDouble", raised(b, () -> p.parseDouble(t, b, e, NumberRefusal.throwing())));
+        answers.put("parseBinary32", raised(b, () -> p.parseBinary32(t, b, e, NumberRefusal.throwing())));
+        answers.put("parseHexFloat", raised(b, () -> p.parseHexFloat(t, b, e, NumberRefusal.throwing())));
+        answers.put("parseHexFloat32", raised(b, () -> p.parseHexFloat32(t, b, e, NumberRefusal.throwing())));
         answers.put("parseBigInteger", raised(b, () -> p.parseBigInteger(t, b, e, NumberRefusal.throwing())));
         answers.put("parseBigDecimal", raised(b, () -> p.parseBigDecimal(t, b, e, NumberRefusal.throwing())));
         if (b == 0 && e == t.length()) {
             answers.put("parse, whole", raised(0, () -> g.parse(t)));
             answers.put("parseRational, whole", raised(0, () -> g.parseRational(t)));
             answers.put("parseComplex, whole", raised(0, () -> g.parseComplex(t)));
-            answers.put("parseHexFloat, whole", raised(0, () -> g.parseHexFloat(t)));
-            answers.put("parseBinary32, whole", raised(0, () -> g.parseBinary32(t)));
             answers.put("parseLong, whole", raised(0, () -> p.parseLong(t)));
             answers.put("parseDouble, whole", raised(0, () -> p.parseDouble(t)));
+            answers.put("parseBinary32, whole", raised(0, () -> p.parseBinary32(t)));
+            answers.put("parseHexFloat, whole", raised(0, () -> p.parseHexFloat(t)));
+            answers.put("parseHexFloat32, whole", raised(0, () -> p.parseHexFloat32(t)));
             answers.put("parseBigInteger, whole", raised(0, () -> p.parseBigInteger(t)));
             answers.put("parseBigDecimal, whole", raised(0, () -> p.parseBigDecimal(t)));
         }
@@ -119,8 +120,9 @@ class LengthLimitTest {
     private static Map<String, String> refused(NumberGrammar g, CharSequence t, int b, int e) {
         NumberParser p = integral(g);
         return new LinkedHashMap<>(Map.of(
-                "parseHexFloat, refusal", told(Double.NaN, r -> g.parseHexFloat(t, b, e, r)),
-                "parseBinary32, refusal", told(Float.NaN, r -> g.parseBinary32(t, b, e, r)),
+                "parseHexFloat, refusal", told(Double.NaN, r -> p.parseHexFloat(t, b, e, r)),
+                "parseHexFloat32, refusal", told(Float.NaN, r -> p.parseHexFloat32(t, b, e, r)),
+                "parseBinary32, refusal", told(Float.NaN, r -> p.parseBinary32(t, b, e, r)),
                 "parseLong, refusal", told(-1L, r -> p.parseLong(t, b, e, r)),
                 "parseDouble, refusal", told(Double.NaN, r -> p.parseDouble(t, b, e, r)),
                 "parseBigInteger, refusal", told(null, (RefusingRead<BigInteger>) r -> p.parseBigInteger(t, b, e, r)),
@@ -129,14 +131,13 @@ class LengthLimitTest {
     }
 
     private static void assertNothingQuiet(NumberGrammar g, CharSequence t, int b, int e) {
-        assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty()),
-                List.of(g.tryParse(t, b, e), g.tryParseRational(t, b, e), g.tryParseComplex(t, b, e),
-                        g.tryParseHexFloat(t, b, e)));
+        assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty()),
+                List.of(g.tryParse(t, b, e), g.tryParseRational(t, b, e), g.tryParseComplex(t, b, e)));
         assertEquals(List.of(false, false, false, false),
                 List.of(g.isValid(t, b, e), g.isRational(t, b, e), g.isComplex(t, b, e), g.isHexFloat(t, b, e)));
         if (b == 0 && e == t.length()) {
-            assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty()),
-                    List.of(g.tryParse(t), g.tryParseRational(t), g.tryParseComplex(t), g.tryParseHexFloat(t)));
+            assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty()),
+                    List.of(g.tryParse(t), g.tryParseRational(t), g.tryParseComplex(t)));
             assertEquals(List.of(false, false, false, false),
                     List.of(g.isValid(t), g.isRational(t), g.isComplex(t), g.isHexFloat(t)));
         }
@@ -587,7 +588,7 @@ class LengthLimitTest {
                 BigDecimal exact = new BigDecimal(decimal);
                 assertEquals(exact, parser.parseBigDecimal(decimal));
                 assertEquals(exact.doubleValue(), parser.parseDouble(decimal));
-                assertEquals(exact.floatValue(), TestGrammars.ALL_ON.parseBinary32(decimal));
+                assertEquals(exact.floatValue(), parser.parseBinary32(decimal));
                 String zeros = "0".repeat(RANDOM.nextInt(1_000));
                 String integral = "7" + "0".repeat(1_023 - zeros.length() - 5) + "." + zeros;
                 assertEquals(new BigDecimal(integral).toBigIntegerExact(), parser.parseBigInteger(integral));
@@ -598,6 +599,7 @@ class LengthLimitTest {
     /** A hex float of 1,024 characters at the exponents a double's end at, and at an {@code int}'s, by its exact value. */
     @Test
     void theLongestHexFloatsAreReadExactly() {
+        NumberParser parser = integral(TestGrammars.ALL_ON);
         for (int i = 0; i < 400; i++) {
             int whole = RANDOM.nextInt(1_000);
             String point = digits(whole + 1, 16) + "." + digits(1_004 - whole, 16);
@@ -609,16 +611,16 @@ class LengthLimitTest {
                     : digits.divide(new BigDecimal(BigInteger.TWO.pow(-binary)));
             String text = "0x" + point + "p" + exponent;
             assertTrue(text.length() <= 1_024, () -> text.length() + " characters");
-            assertEquals(exact.doubleValue(), TestGrammars.ALL_ON.parseHexFloat(text), text);
-            assertEquals(exact.floatValue(), TestGrammars.ALL_ON.parseBinary32(text), text);
+            assertEquals(exact.doubleValue(), parser.parseHexFloat(text), text);
+            assertEquals(exact.floatValue(), parser.parseHexFloat32(text), text);
         }
         String tiny = "0x0." + "0".repeat(1_000) + "1p";
         String large = "0x1" + "0".repeat(1_000) + "p-";
         for (String exponent : List.of("2147483647", "2147483648", "2147487647", "99999999999")) {
-            assertEquals(Double.POSITIVE_INFINITY, TestGrammars.ALL_ON.parseHexFloat(tiny + exponent));
-            assertEquals(0.0, TestGrammars.ALL_ON.parseHexFloat(large + exponent));
-            assertEquals(Float.POSITIVE_INFINITY, TestGrammars.ALL_ON.parseBinary32(tiny + exponent));
-            assertEquals(0.0f, TestGrammars.ALL_ON.parseBinary32(large + exponent));
+            assertEquals(Double.POSITIVE_INFINITY, parser.parseHexFloat(tiny + exponent));
+            assertEquals(0.0, parser.parseHexFloat(large + exponent));
+            assertEquals(Float.POSITIVE_INFINITY, parser.parseHexFloat32(tiny + exponent));
+            assertEquals(0.0f, parser.parseHexFloat32(large + exponent));
         }
     }
 

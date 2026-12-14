@@ -80,6 +80,6 @@ class NumberSyntaxExceptionTest {
         assertEquals("\".inf\" is a special value, which the target does not hold",
                 refusal(() -> NumberParser.builder(ALL_ON).build().parseLong(".inf")).getMessage());
         assertEquals("\"1e400\" is outside the range the target holds",
-                refusal(() -> NumberParser.builder(ALL_ON).build().parseDouble("1e400")).getMessage());
+                refusal(() -> NumberParser.builder(ALL_ON).refuseOverflow(true).build().parseDouble("1e400")).getMessage());
     }
 }

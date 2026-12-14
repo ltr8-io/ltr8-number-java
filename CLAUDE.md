@@ -5,11 +5,11 @@ and the forms other standards define. Its runtime dependencies are of the ltr8 f
 
 `NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
 range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
-`ComplexForm`), a hex float or a binary32, or a scan's end; `NumberForms` reads a form to its exact
-value; `NumberParser` reads a text straight to a `long`, `double`, `BigInteger` or `BigDecimal`
-under bounds and a step; `Rational` and `Complex` are the exact values the JDK lacks. The library is
-written and confirmed first within the TSON implementations for Java and TypeScript, and imported
-here from the Java one. What it answers is settled at the hub.
+`ComplexForm`), or a scan's end; `NumberForms` reads a form to its exact value; `NumberParser` reads
+a text straight to a `long`, `double`, `float`, `BigInteger` or `BigDecimal`, and a hex float to a
+`double` or a `float`, under bounds and a step; `Rational` and `Complex` are the exact values the
+JDK lacks. The library is written and confirmed first within the TSON implementations for Java and
+TypeScript, and imported here from the Java one. What it answers is settled at the hub.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this repository keeps no list
 of its own.
@@ -190,16 +190,20 @@ Each is easy to break silently; the test that holds it is named.
   caller's sequence**, a range's counted from the start of the caller's buffer; the message, which
   quotes the text escaped and cut, is this port's own (`NumberSyntaxExceptionTest`,
   `RefusedTextQuotingTest`, and every case of `HubVectorsTest`, read whole and as a range).
-- **A binary32 is rounded once, from the exact value**, never through a `double`; a hex float's value past the finite
-  range is an infinity, never a refusal (`HexFloatAndBinary32Test`).
-- **A constraint judges the exact value the text writes**, whatever the read's target, so the four reads of one text
-  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`).
+- **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
+  a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
+  form and before the bounds, and never a special value or a zero (`FloatReadsTest`).
+- **A read of a `number` takes no hex float**, and a hex float is read by its own two reads (`FloatReadsTest`).
+- **A constraint judges the exact value the text writes**, whatever the read's target, so the reads of one text
+  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
+  `FloatReadsTest` for a hex float).
 - **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
-  multiplies none, a constraint none past what its own size settles, 10^3402 at most, and the limit
-  refuses `1e100000000` before a `BigInteger` or a `BigDecimal` is built. A parser's bounds and step
-  have at most 1,024 digits and an exponent of 8,192 either way (`NumberConstraintsTest`,
-  `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`,
-  `theDigitsFollowTheLimitTheGrammarIsGiven`).
+  multiplies none, a constraint none past what its own size settles, 10^3402 at most, or for a hex
+  float a power of two that the bounds' and the step's own size bounds (`FloatReadsTest`,
+  `aHexFloatsExponentIsNotMultipliedOutToJudgeIt`), and the limit refuses `1e100000000` before a
+  `BigInteger` or a `BigDecimal` is built. A parser's bounds and step have at most 1,024 digits and
+  an exponent of 8,192 either way (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt`
+  and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
 - **A character of a text is read by `NumberScanner.charAt`**, never by the sequence's own method,
   which is an interface call in a program that passes sequences of several types, and several times as
   slow for a `String` (`CharacterReadTest`, over the sources).

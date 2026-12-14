@@ -16,7 +16,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -50,25 +49,25 @@ class HubVectorsTest {
             Map.entry("scan", new Format(GRAMMAR, SYNTAX, Set.of(), LIMITS)),
             Map.entry("rational", SYNTACTIC),
             Map.entry("complex", SYNTACTIC),
-            Map.entry("hex-float", SYNTACTIC),
-            Map.entry("binary32", SYNTACTIC),
-            Map.entry("int64", typed(true)),
-            Map.entry("integer", typed(true)),
-            Map.entry("binary64", typed(false)),
-            Map.entry("decimal", typed(false)),
+            Map.entry("int64", typed("allow_integral_decimals")),
+            Map.entry("integer", typed("allow_integral_decimals")),
+            Map.entry("binary64", typed("refuse_overflow")),
+            Map.entry("binary32", typed("refuse_overflow")),
+            Map.entry("hex-float", typed("refuse_overflow")),
+            Map.entry("hex-float32", typed("refuse_overflow")),
+            Map.entry("decimal", typed()),
             Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())));
 
-    private static final Set<String> TYPED_FORMATS = Set.of("int64", "integer", "binary64", "decimal");
+    private static final Set<String> TYPED_FORMATS = Set.of("int64", "integer", "binary64", "binary32", "hex-float",
+            "hex-float32", "decimal");
 
     // Text about a range, so that a refusal's index is seen to count from the start of the caller's buffer, and a
     // read is seen to stop at the range's end: neither is a character any number continues with.
     private static final String BEFORE = "x9.";
     private static final String AFTER = "5e";
 
-    private static Format typed(boolean integral) {
-        Set<String> options = union(GRAMMAR, BOUNDS);
-        return new Format(integral ? union(options, Set.of("allow_integral_decimals")) : options, TYPED,
-                union(BOUNDS, LENGTHS), LIMITS);
+    private static Format typed(String... own) {
+        return new Format(union(union(GRAMMAR, BOUNDS), Set.of(own)), TYPED, union(BOUNDS, LENGTHS), LIMITS);
     }
 
     private static Set<String> union(Set<String> one, Set<String> other) {
@@ -135,53 +134,39 @@ class HubVectorsTest {
                     new Read("parseComplex(String, from, to)", () -> grammar.parseComplex(buffer, from, to), from)),
                     List.of(grammar.tryParseComplex(text), grammar.tryParseComplex(buffer, from, to)),
                     List.of(grammar.isComplex(text), grammar.isComplex(buffer, from, to)));
-            case "hex-float" -> grammarReads(c, differences, HubVectorsTest::binary64Bits, List.of(
-                    new Read("parseHexFloat(String)", () -> grammar.parseHexFloat(text), 0),
-                    new Read("parseHexFloat(CharBuffer)", () -> grammar.parseHexFloat(CharBuffer.wrap(text)), 0),
-                    new Read("parseHexFloat(String, from, to)", () -> grammar.parseHexFloat(buffer, from, to), from),
-                    new Read("parseHexFloat(String, from, to, refusal)",
-                            () -> grammar.parseHexFloat(buffer, from, to, recorder()), from)),
-                    List.of(boxed(grammar.tryParseHexFloat(text)), boxed(grammar.tryParseHexFloat(buffer, from, to))),
-                    List.of(grammar.isHexFloat(text), grammar.isHexFloat(CharBuffer.wrap(text)),
-                            grammar.isHexFloat(buffer, from, to)));
-            case "binary32" -> grammarReads(c, differences, HubVectorsTest::binary32Bits, List.of(
-                    new Read("parseBinary32(String)", () -> grammar.parseBinary32(text), 0),
-                    new Read("parseBinary32(CharBuffer)", () -> grammar.parseBinary32(CharBuffer.wrap(text)), 0),
-                    new Read("parseBinary32(String, from, to)", () -> grammar.parseBinary32(buffer, from, to), from),
-                    new Read("parseBinary32(String, from, to, refusal)",
-                            () -> grammar.parseBinary32(buffer, from, to, recorder()), from)),
-                    List.of(), List.of());
             case "scan" -> {
                 scan(c, "scan(String)", grammar.scan(text, 0, text.length()), 0, differences);
                 scan(c, "scan(CharBuffer, from, to)", grammar.scan(CharBuffer.wrap(buffer), from, to), from,
                         differences);
             }
-            default -> typedReads(c, grammar, text, buffer, from, to, differences);
+            default -> {
+                typedReads(c, grammar, text, buffer, from, to, differences);
+                if (c.format().startsWith("hex-float") && !refusesOptions) {
+                    for (boolean answered : List.of(grammar.isHexFloat(text),
+                            grammar.isHexFloat(CharBuffer.wrap(text)), grammar.isHexFloat(buffer, from, to))) {
+                        same("isHexFloat", answered, hasItsForm(c), differences);
+                    }
+                }
+            }
         }
         return differences;
-    }
-
-    private static Object binary64Bits(Object value) {
-        return String.format("%016x", Double.doubleToRawLongBits((Double) value));
-    }
-
-    private static Object binary32Bits(Object value) {
-        return String.format("%08x", Float.floatToRawIntBits((Float) value));
-    }
-
-    private static Optional<Double> boxed(OptionalDouble value) {
-        return value.isPresent() ? Optional.of(value.getAsDouble()) : Optional.empty();
     }
 
     private static boolean on(Case c, String option) {
         return Boolean.TRUE.equals(c.option(option));
     }
 
+    /** Whether the case's text has its format's form and a length admitted, a refusal of its value being none of either. */
+    private static boolean hasItsForm(Case c) {
+        return c.accepted() != null || "RANGE".equals(c.refused().reason())
+                || c.refused().constraint() != null && BOUNDS.contains(c.refused().constraint());
+    }
+
     /** One raising entry point, whose index counts from {@code offset}. */
     private record Read(String name, Supplier<Object> call, int offset) {
     }
 
-    /** What a {@link NumberRefusal} answered, thrown so that one read stands for all four types. */
+    /** What a {@link NumberRefusal} answered, thrown so that one read stands for every type. */
     private static final class Answered extends RuntimeException {
         private static final long serialVersionUID = 1L;
         final Reason reason;
@@ -230,7 +215,9 @@ class HubVectorsTest {
 
     private static void typedReads(Case c, NumberGrammar grammar, String text, String buffer, int from, int to,
                                    List<String> differences) {
-        NumberParser.Builder builder = NumberParser.builder(grammar).allowIntegralDecimals(on(c, "allow_integral_decimals"));
+        NumberParser.Builder builder = NumberParser.builder(grammar)
+                .allowIntegralDecimals(on(c, "allow_integral_decimals"))
+                .refuseOverflow(on(c, "refuse_overflow"));
         bound(c, "min", builder::min);
         bound(c, "exclusive_min", builder::exclusiveMin);
         bound(c, "max", builder::max);
@@ -264,6 +251,27 @@ class HubVectorsTest {
                             () -> parser.parseDouble(buffer, from, to, NumberRefusal.throwing()), from),
                     new Read("parseDouble(String, from, to, refusal)",
                             () -> parser.parseDouble(buffer, from, to, recorder()), from));
+            case "binary32" -> List.of(
+                    new Read("parseBinary32(String)", () -> parser.parseBinary32(text), 0),
+                    new Read("parseBinary32(CharBuffer)", () -> parser.parseBinary32(CharBuffer.wrap(text)), 0),
+                    new Read("parseBinary32(String, from, to, throwing)",
+                            () -> parser.parseBinary32(buffer, from, to, NumberRefusal.throwing()), from),
+                    new Read("parseBinary32(String, from, to, refusal)",
+                            () -> parser.parseBinary32(buffer, from, to, recorder()), from));
+            case "hex-float" -> List.of(
+                    new Read("parseHexFloat(String)", () -> parser.parseHexFloat(text), 0),
+                    new Read("parseHexFloat(CharBuffer)", () -> parser.parseHexFloat(CharBuffer.wrap(text)), 0),
+                    new Read("parseHexFloat(String, from, to, throwing)",
+                            () -> parser.parseHexFloat(buffer, from, to, NumberRefusal.throwing()), from),
+                    new Read("parseHexFloat(String, from, to, refusal)",
+                            () -> parser.parseHexFloat(buffer, from, to, recorder()), from));
+            case "hex-float32" -> List.of(
+                    new Read("parseHexFloat32(String)", () -> parser.parseHexFloat32(text), 0),
+                    new Read("parseHexFloat32(CharBuffer)", () -> parser.parseHexFloat32(CharBuffer.wrap(text)), 0),
+                    new Read("parseHexFloat32(String, from, to, throwing)",
+                            () -> parser.parseHexFloat32(buffer, from, to, NumberRefusal.throwing()), from),
+                    new Read("parseHexFloat32(String, from, to, refusal)",
+                            () -> parser.parseHexFloat32(buffer, from, to, recorder()), from));
             case "integer" -> List.of(
                     new Read("parseBigInteger(String)", () -> parser.parseBigInteger(text), 0),
                     new Read("parseBigInteger(CharBuffer)", () -> parser.parseBigInteger(CharBuffer.wrap(text)), 0),
@@ -433,6 +441,7 @@ class HubVectorsTest {
     private static Object typedValue(Object read) {
         return switch (read) {
             case Double d -> String.format("%016x", Double.doubleToLongBits(d));
+            case Float f -> String.format("%08x", Float.floatToIntBits(f));
             case BigDecimal d -> Map.of("exponent", String.valueOf(-(long) d.scale()),
                     "unscaled", d.unscaledValue().toString());
             default -> read.toString();

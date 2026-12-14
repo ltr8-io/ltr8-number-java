@@ -1,6 +1,7 @@
 package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberGrammar.Rule;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -8,16 +9,20 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Reads a {@code number} of its grammar straight to a {@code long}, a {@code double}, a {@link BigInteger} or a
- * {@link BigDecimal}, building no {@link NumberForm}: from {@link #builder(NumberGrammar)}. Immutable, and safe to
- * share between threads.
+ * Reads a {@code number} of its grammar straight to a {@code long}, a {@code double}, a {@code float}, a
+ * {@link BigInteger} or a {@link BigDecimal}, building no {@link NumberForm}, and a {@code hex-float} to a
+ * {@code double} or a {@code float}: from {@link #builder(NumberGrammar)}. Immutable, and safe to share between threads.
  *
- * <p>Each read scans the text as {@link NumberGrammar#parse} does and then converts it, by the JDK's own conversion
- * where one reads the text exactly. A radix prefix and separators read to the value they spell. A read refuses, with a
- * {@link NumberSyntaxException.Reason}, what its target does not hold rather than lose it: a value outside a
- * {@code long}, a value that rounds to an infinity as a {@code double}, a special value where the target has none, and
- * a decimal read as an integer unless {@link Builder#allowIntegralDecimals} admits it and its value is integral.
- * Ordinary rounding to the nearest {@code double}, to zero included, is accepted.
+ * <p>Each read scans the text as {@link NumberGrammar#parse} does, or {@link NumberGrammar#isHexFloat}, and then
+ * converts it, by the JDK's own conversion where one reads the text exactly. A radix prefix and separators read to the
+ * value they spell. A read refuses, with a {@link NumberSyntaxException.Reason}, what its target does not hold rather
+ * than lose it: a value outside a {@code long}, a special value where the target has none, and a decimal read as an
+ * integer unless {@link Builder#allowIntegralDecimals} admits it and its value is integral.
+ *
+ * <p><b>A read to a {@code double} or a {@code float} answers the nearest one</b>, ties to even, rounded once from the
+ * text's exact value. The nearest may be an infinity, as of {@code 1e999}, or a zero, as of {@code 1e-400}, each of the
+ * text's sign. {@link Builder#refuseOverflow} refuses a finite text that rounds to an infinity, and no option refuses
+ * one that rounds to a zero.
  *
  * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others are
  * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} and
@@ -28,10 +33,11 @@ import java.util.Optional;
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
  * {@link NumberConstraintException.Constraint} it breaks. Each judges the exact value the text writes, whatever the
- * read's target, so the four reads of a text agree on every verdict: a {@code double} read admits {@code 0.1} under
+ * read's target, so the reads of a text agree on every verdict: a {@code double} read admits {@code 0.1} under
  * {@code max} {@code 0.1}, and {@code 0.3} as a multiple of {@code 0.1}, though neither {@code double} is exactly
- * that. {@code .nan} breaks every bound, {@code .inf} every upper bound and {@code -.inf} every lower, and none is a
- * multiple.
+ * that. So a {@code max} past the greatest {@code double} still admits an infinity: {@code 1e350} is within
+ * {@code 1e400}. {@code .nan} breaks every bound, {@code .inf} every upper bound and {@code -.inf} every lower, and none
+ * is a multiple.
  *
  * <p>The ranged read takes the caller's {@link NumberRefusal}, which answers a refusal in place of the library's
  * exception; {@link NumberRefusal#throwing()} is the one the whole-text reads use. Text is read in place, by index, and
@@ -46,6 +52,7 @@ public final class NumberParser {
 
     private final NumberGrammar grammar;
     private final boolean integralDecimals;
+    private final boolean overflowRefused;
     /** Each null where unset. */
     private final BigDecimal min;
     private final BigDecimal exclusiveMin;
@@ -58,6 +65,7 @@ public final class NumberParser {
     private NumberParser(Builder builder, NumberConstraints constraints) {
         this.grammar = builder.grammar;
         this.integralDecimals = builder.integralDecimals;
+        this.overflowRefused = builder.overflowRefused;
         this.min = builder.min;
         this.exclusiveMin = builder.exclusiveMin;
         this.max = builder.max;
@@ -77,6 +85,10 @@ public final class NumberParser {
 
     public boolean allowIntegralDecimals() {
         return integralDecimals;
+    }
+
+    public boolean refuseOverflow() {
+        return overflowRefused;
     }
 
     public Optional<BigDecimal> min() {
@@ -149,9 +161,10 @@ public final class NumberParser {
     }
 
     /**
-     * The {@code double} nearest the value {@code text} names.
+     * The {@code double} nearest the value {@code text} names, which may be an infinity or a zero.
      *
-     * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity
+     * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity and
+     *         {@link Builder#refuseOverflow} is on
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public double parseDouble(CharSequence text) {
@@ -171,35 +184,147 @@ public final class NumberParser {
         }
         boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = digitsBegin(text, begin);
-        int radix = 10;
+        boolean special = isSpecial(text, s);
+        int radix = special ? 10 : radix(text, s, end, grammar);
         double value;
-        if (isSpecial(text, s)) {
+        if (special) {
             value = NumberScanner.charAt(text, s + 1) == 'n' ? Double.NaN
                     : negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+        } else if (radix == 10) {
+            value = Double.parseDouble(string(text, begin, end));
         } else {
-            radix = radix(text, s, end, grammar);
-            if (radix != 10) {
-                long m = negatedMagnitude(text, s + 2, end, radix);
-                double magnitude = m == OVERFLOW ? new BigInteger(string(text, s + 2, end), radix).doubleValue()
-                        : m == 0 ? 0.0 : -(double) m;
-                value = negative ? -magnitude : magnitude;
-            } else {
-                value = Double.parseDouble(string(text, begin, end));
-            }
-            if (Double.isInfinite(value)) {
-                return refusal.syntax(text, begin, end, Reason.RANGE, begin);
-            }
+            long m = negatedMagnitude(text, s + 2, end, radix);
+            double magnitude = m == OVERFLOW ? new BigInteger(string(text, s + 2, end), radix).doubleValue()
+                    : m == 0 ? 0.0 : -(double) m;
+            value = negative ? -magnitude : magnitude;
+        }
+        if (overflowRefused && !special && Double.isInfinite(value)) {
+            return refusal.syntax(text, begin, end, Reason.RANGE, begin);
         }
         if (constraints == null) {
             return value;
         }
-        Constraint broken;
-        if (constraints.settlesExactly(value)) {
-            broken = constraints.judge(radix == 10 ? exact(text, begin, end)
-                    : new BigDecimal(signed(text, s + 2, end, radix, negative)));
-        } else {
-            broken = constraints.judge(value);
+        Constraint broken = !special && constraints.settlesExactly(value)
+                ? constraints.judge(exact(text, begin, end, s, radix, negative)) : constraints.judge(value);
+        return broken == null ? value : refusal.constraint(text, begin, end, broken);
+    }
+
+    /**
+     * The {@code float} nearest the value {@code text} names, which may be an infinity or a zero: rounded once,
+     * and never through a {@code double}.
+     *
+     * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity and
+     *         {@link Builder#refuseOverflow} is on
+     * @throws NumberConstraintException if an option refuses its length or its value
+     */
+    public float parseBinary32(CharSequence text) {
+        return parseBinary32(text, 0, length(text), NumberRefusal.throwing());
+    }
+
+    /**
+     * The {@code float} nearest the value {@code [begin, end)} of {@code text} names, and otherwise what
+     * {@code refusal} answers. A special value reads as what it says, and a minus sign is kept on a zero.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public float parseBinary32(CharSequence text, int begin, int end, NumberRefusal<Float> refusal) {
+        int refused = scan(text, begin, end, refusal);
+        if (refused != NumberScanner.MATCH) {
+            return grammar.refuse(refusal, text, begin, end, refused);
         }
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
+        int s = digitsBegin(text, begin);
+        boolean special = isSpecial(text, s);
+        int radix = special ? 10 : radix(text, s, end, grammar);
+        float value;
+        if (special) {
+            value = NumberScanner.charAt(text, s + 1) == 'n' ? Float.NaN
+                    : negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
+        } else if (radix == 10) {
+            value = Float.parseFloat(string(text, begin, end));
+        } else {
+            long m = negatedMagnitude(text, s + 2, end, radix);
+            float magnitude = m == OVERFLOW ? new BigInteger(string(text, s + 2, end), radix).floatValue()
+                    : m == 0 ? 0.0f : -(float) m;
+            value = negative ? -magnitude : magnitude;
+        }
+        if (overflowRefused && !special && Float.isInfinite(value)) {
+            return refusal.syntax(text, begin, end, Reason.RANGE, begin);
+        }
+        if (constraints == null) {
+            return value;
+        }
+        Constraint broken = !special && constraints.settlesExactly(value)
+                ? constraints.judge(exact(text, begin, end, s, radix, negative)) : constraints.judge(value);
+        return broken == null ? value : refusal.constraint(text, begin, end, broken);
+    }
+
+    /**
+     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero.
+     * {@link #parseDouble} reads no {@code hex-float}.
+     *
+     * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar, or rounds to an infinity and
+     *         {@link Builder#refuseOverflow} is on
+     * @throws NumberConstraintException if an option refuses its length or its value
+     */
+    public double parseHexFloat(CharSequence text) {
+        return parseHexFloat(text, 0, length(text), NumberRefusal.throwing());
+    }
+
+    /**
+     * The {@code double} nearest the value the {@code hex-float} {@code [begin, end)} of {@code text} names, and
+     * otherwise what {@code refusal} answers. A minus sign is kept on a zero.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public double parseHexFloat(CharSequence text, int begin, int end, NumberRefusal<Double> refusal) {
+        int refused = scan(Rule.HEX_FLOAT, text, begin, end, refusal);
+        if (refused != NumberScanner.MATCH) {
+            return grammar.refuse(refusal, text, begin, end, refused);
+        }
+        // The JDK's reading is laxer than the grammar (a suffix, a space, an upper-case prefix): it is given no other text.
+        double value = Double.parseDouble(string(text, begin, end));
+        if (overflowRefused && Double.isInfinite(value)) {
+            return refusal.syntax(text, begin, end, Reason.RANGE, begin);
+        }
+        if (constraints == null) {
+            return value;
+        }
+        Constraint broken = constraints.settlesExactly(value) ? judgeHexFloat(text, begin, end) : constraints.judge(value);
+        return broken == null ? value : refusal.constraint(text, begin, end, broken);
+    }
+
+    /**
+     * The {@code float} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero:
+     * rounded once, and never through a {@code double}. {@link #parseBinary32} reads no {@code hex-float}.
+     *
+     * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar, or rounds to an infinity and
+     *         {@link Builder#refuseOverflow} is on
+     * @throws NumberConstraintException if an option refuses its length or its value
+     */
+    public float parseHexFloat32(CharSequence text) {
+        return parseHexFloat32(text, 0, length(text), NumberRefusal.throwing());
+    }
+
+    /**
+     * The {@code float} nearest the value the {@code hex-float} {@code [begin, end)} of {@code text} names, and
+     * otherwise what {@code refusal} answers. A minus sign is kept on a zero.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public float parseHexFloat32(CharSequence text, int begin, int end, NumberRefusal<Float> refusal) {
+        int refused = scan(Rule.HEX_FLOAT, text, begin, end, refusal);
+        if (refused != NumberScanner.MATCH) {
+            return grammar.refuse(refusal, text, begin, end, refused);
+        }
+        float value = Float.parseFloat(string(text, begin, end));
+        if (overflowRefused && Float.isInfinite(value)) {
+            return refusal.syntax(text, begin, end, Reason.RANGE, begin);
+        }
+        if (constraints == null) {
+            return value;
+        }
+        Constraint broken = constraints.settlesExactly(value) ? judgeHexFloat(text, begin, end) : constraints.judge(value);
         return broken == null ? value : refusal.constraint(text, begin, end, broken);
     }
 
@@ -323,11 +448,13 @@ public final class NumberParser {
      * {@link NumberGrammar#TOO_LONG}, or {@link NumberScanner#MATCH}.
      */
     private int scan(CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
-        Objects.checkFromToIndex(begin, end, length(text));
+        return scan(Rule.NUMBER, text, begin, end, refusal);
+    }
+
+    private int scan(Rule rule, CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
+        int refused = grammar.refusal(rule, text, begin, end);
         Objects.requireNonNull(refusal, "refusal");
-        int length = grammar.lengthRefusal(text, begin, end);
-        return length != NumberScanner.MATCH ? length
-                : NumberScanner.refusal(NumberScanner.number(text, begin, end, grammar), end);
+        return refused;
     }
 
     static int digitsBegin(CharSequence text, int begin) {
@@ -473,6 +600,31 @@ public final class NumberParser {
         return integral.precision() - integral.scale();
     }
 
+    /** The exact value of a finite {@code number}, whose digits or radix prefix begin at {@code s}. */
+    private BigDecimal exact(CharSequence text, int begin, int end, int s, int radix, boolean negative) {
+        return radix == 10 ? exact(text, begin, end) : new BigDecimal(signed(text, s + 2, end, radix, negative));
+    }
+
+    /** The first constraint the exact value of the {@code hex-float} {@code [begin, end)} breaks, or null. */
+    private Constraint judgeHexFloat(CharSequence text, int begin, int end) {
+        char[] digits = new char[end - begin];
+        int n = 0;
+        int fraction = 0;
+        boolean point = false;
+        int i = digitsBegin(text, begin) + 2;
+        for (char c; (c = NumberScanner.charAt(text, i)) != 'p' && c != 'P'; i++) {
+            if (c == '.') {
+                point = true;
+            } else if (c != '_') {
+                digits[n++] = c;
+                fraction += point ? 1 : 0;
+            }
+        }
+        BigInteger value = new BigInteger(new String(digits, 0, n), 16);
+        return constraints.judge(NumberScanner.charAt(text, begin) == '-' ? value.negate() : value,
+                exponent(text, i, end) - 4L * fraction);
+    }
+
     /** The decimal {@code [begin, end)}, whatever its exponent: one past {@link #exponent}'s is read as that. */
     private static BigDecimal exact(CharSequence text, int begin, int end) {
         int e = exponentAt(text, begin, end);
@@ -521,8 +673,8 @@ public final class NumberParser {
     }
 
     /**
-     * The exponent of {@code [e, end)}, from its {@code e}, or 0 where {@code e == end}: exact to 10^8, and past it held
-     * to a magnitude past every verdict it changes, since no text and no bound has digits to bring it back.
+     * The exponent of {@code [e, end)}, from its {@code e} or {@code p}, or 0 where {@code e == end}: exact to 10^8, and
+     * past it held to a magnitude past every verdict it changes, since no text and no bound has digits to bring it back.
      */
     private static int exponent(CharSequence text, int e, int end) {
         if (e == end) {
@@ -548,6 +700,7 @@ public final class NumberParser {
 
         private final NumberGrammar grammar;
         private boolean integralDecimals;
+        private boolean overflowRefused;
         private BigDecimal min;
         private BigDecimal exclusiveMin;
         private BigDecimal max;
@@ -566,6 +719,17 @@ public final class NumberParser {
          */
         public Builder allowIntegralDecimals(boolean allow) {
             integralDecimals = allow;
+            return this;
+        }
+
+        /**
+         * Whether a read to a {@code double} or a {@code float} refuses a finite text that rounds to an infinity, with
+         * {@link NumberSyntaxException.Reason#RANGE}. Off, {@code 1e999} is read as an infinity. A text that rounds to a
+         * zero and a special value are no overflow, and no other read changes. It is judged before the bounds and the
+         * step, and no {@code max} past the greatest value of the target stands for it.
+         */
+        public Builder refuseOverflow(boolean refuse) {
+            overflowRefused = refuse;
             return this;
         }
 

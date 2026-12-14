@@ -183,6 +183,8 @@ class NumberParseAllocationTest {
 
     private static final NumberParser UNBOUNDED_INTEGRAL = NumberParser.builder(NumberGrammar.JSON)
             .allowIntegralDecimals(true).build();
+    private static final NumberParser REFUSING_OVERFLOW = NumberParser.builder(NumberGrammar.JSON).refuseOverflow(true)
+            .build();
     private static final BigInteger THREE = BigInteger.valueOf(3);
 
     /** The refusals made before a value is converted, which allocate nothing, whatever the read's target. */
@@ -218,9 +220,11 @@ class NumberParseAllocationTest {
             ledger.none("parseBigInteger" + of, () -> sink = PARSER.parseBigInteger(text, 0, end, BIG_INTEGER_SENTINEL));
             ledger.none("parseBigDecimal" + of, () -> sink = PARSER.parseBigDecimal(text, 0, end, BIG_DECIMAL_SENTINEL));
             ledger.none("parseHexFloat" + of,
-                    () -> doubleSink = NumberGrammar.JSON.parseHexFloat(text, 0, end, DOUBLE_SENTINEL));
+                    () -> doubleSink = PARSER.parseHexFloat(text, 0, end, DOUBLE_SENTINEL));
+            ledger.none("parseHexFloat32" + of,
+                    () -> floatSink = PARSER.parseHexFloat32(text, 0, end, FLOAT_SENTINEL));
             ledger.none("parseBinary32" + of,
-                    () -> floatSink = NumberGrammar.JSON.parseBinary32(text, 0, end, FLOAT_SENTINEL));
+                    () -> floatSink = PARSER.parseBinary32(text, 0, end, FLOAT_SENTINEL));
             ledger.none("tryParse" + of, () -> sink = NumberGrammar.JSON.tryParse(text));
             ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
         }
@@ -238,7 +242,8 @@ class NumberParseAllocationTest {
         ledger.sameAs("parseLong \"1e19\", integral decimals",
                 () -> longSink = INTEGRAL.parseLong("1e19", 0, 4, LONG_SENTINEL),
                 () -> sink = exact("1", 19).stripTrailingZeros());
-        ledger.sameAs("parseDouble \"1e400\"", () -> doubleSink = PARSER.parseDouble("1e400", 0, 5, DOUBLE_SENTINEL),
+        ledger.sameAs("parseDouble \"1e400\", an overflow refused",
+                () -> doubleSink = REFUSING_OVERFLOW.parseDouble("1e400", 0, 5, DOUBLE_SENTINEL),
                 () -> doubleSink = Double.parseDouble("1e400"));
         ledger.sameAs("parseDouble \"2.5\", max 1",
                 () -> doubleSink = BELOW_INTEGER.parseDouble("2.5", 0, 3, DOUBLE_SENTINEL),
@@ -259,35 +264,42 @@ class NumberParseAllocationTest {
 
     private static final String HEX_FLOAT = "-0x1.91eb851eb851fp1";
     private static final String HEX_BUFFER = "[" + HEX_FLOAT + "]";
-    private static final NumberGrammar ALL_ON = NumberGrammar.builder().allowPlusSign(true).allowLeadingPoint(true)
-            .allowSeparators(true).allowRadixPrefixes(true).allowSpecialValues(true).build();
+    private static final NumberParser ALL_ON = NumberParser.builder(NumberGrammar.builder().allowPlusSign(true)
+            .allowLeadingPoint(true).allowSeparators(true).allowRadixPrefixes(true).allowSpecialValues(true).build())
+            .build();
 
     /** The host's readings of a hexadecimal text, which the library calls once the grammar has taken the text. */
     @Test
     void hexFloatAndBinary32() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("hex-float and binary32");
         ledger.sameAs("parseHexFloat \"" + HEX_FLOAT + "\"",
-                () -> doubleSink = NumberGrammar.JSON.parseHexFloat(HEX_FLOAT),
+                () -> doubleSink = PARSER.parseHexFloat(HEX_FLOAT),
                 () -> doubleSink = Double.parseDouble(HEX_FLOAT));
-        ledger.sameAs("parseHexFloat ranged", () -> doubleSink = NumberGrammar.JSON.parseHexFloat(HEX_BUFFER, 1,
+        ledger.sameAs("parseHexFloat ranged", () -> doubleSink = PARSER.parseHexFloat(HEX_BUFFER, 1,
                 HEX_BUFFER.length() - 1, NumberRefusal.throwing()),
                 () -> doubleSink = Double.parseDouble(HEX_BUFFER.substring(1, HEX_BUFFER.length() - 1)));
-        ledger.none("parseHexFloat refused, a held sentinel", () -> doubleSink = NumberGrammar.JSON.parseHexFloat(
+        ledger.none("parseHexFloat refused, a held sentinel", () -> doubleSink = PARSER.parseHexFloat(
                 REFUSED, 0, REFUSED.length(), DOUBLE_SENTINEL));
-        ledger.none("tryParseHexFloat refused", () -> sink = NumberGrammar.JSON.tryParseHexFloat(REFUSED));
         ledger.sameAs("parseBinary32 \"" + DECIMAL + "\"",
-                () -> floatSink = NumberGrammar.JSON.parseBinary32(DECIMAL),
+                () -> floatSink = PARSER.parseBinary32(DECIMAL),
                 () -> floatSink = Float.parseFloat(DECIMAL));
-        ledger.sameAs("parseBinary32 ranged", () -> floatSink = NumberGrammar.JSON.parseBinary32(BUFFER,
+        ledger.sameAs("parseBinary32 ranged", () -> floatSink = PARSER.parseBinary32(BUFFER,
                 DECIMAL_BEGIN, DECIMAL_END, NumberRefusal.throwing()),
                 () -> floatSink = Float.parseFloat(BUFFER.substring(DECIMAL_BEGIN, DECIMAL_END)));
-        ledger.sameAs("parseBinary32 \"" + HEX_FLOAT + "\"",
-                () -> floatSink = NumberGrammar.JSON.parseBinary32(HEX_FLOAT),
+        ledger.sameAs("parseHexFloat32 \"" + HEX_FLOAT + "\"",
+                () -> floatSink = PARSER.parseHexFloat32(HEX_FLOAT),
                 () -> floatSink = Float.parseFloat(HEX_FLOAT));
-        ledger.sameAs("parseBinary32 \"0x7fff_ffff\", radix prefixes",
-                () -> floatSink = ALL_ON.parseBinary32("0x7fff_ffff"), () -> floatSink = new BigInteger(
-                        new String(new char[] {'7', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 0}, 0, 8), 16).floatValue());
-        ledger.none("parseBinary32 refused, a held sentinel", () -> floatSink = NumberGrammar.JSON.parseBinary32(
+        ledger.none("parseHexFloat32 refused, a held sentinel", () -> floatSink = PARSER.parseHexFloat32(
+                REFUSED, 0, REFUSED.length(), FLOAT_SENTINEL));
+        ledger.sameAs("parseHexFloat, bounds", () -> doubleSink = BOUNDED.parseHexFloat(HEX_FLOAT),
+                () -> doubleSink = Double.parseDouble(HEX_FLOAT));
+        ledger.sameAs("parseHexFloat32, bounds", () -> floatSink = BOUNDED.parseHexFloat32(HEX_FLOAT),
+                () -> floatSink = Float.parseFloat(HEX_FLOAT));
+        ledger.sameAs("parseBinary32, bounds", () -> floatSink = BOUNDED.parseBinary32(DECIMAL),
+                () -> floatSink = Float.parseFloat(DECIMAL));
+        ledger.none("parseBinary32 \"0x7fff_ffff\", radix prefixes",
+                () -> floatSink = ALL_ON.parseBinary32("0x7fff_ffff"));
+        ledger.none("parseBinary32 refused, a held sentinel", () -> floatSink = PARSER.parseBinary32(
                 REFUSED, 0, REFUSED.length(), FLOAT_SENTINEL));
     }
 
