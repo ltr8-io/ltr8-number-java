@@ -372,10 +372,11 @@ public final class NumberGrammar {
                 return refuse(refusal, text, begin, end, Math.max(asNumber, asHexFloat));
             }
         }
-        boolean negative = text.charAt(begin) == '-';
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = NumberParser.digitsBegin(text, begin);
         if (NumberParser.isSpecial(text, s)) {
-            return text.charAt(s + 1) == 'n' ? Float.NaN : negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
+            return NumberScanner.charAt(text, s + 1) == 'n' ? Float.NaN
+                    : negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
         }
         int radix = asNumber == NumberScanner.MATCH ? NumberParser.radix(text, s, end, this) : 10;
         if (radix == 10) {
@@ -434,10 +435,11 @@ public final class NumberGrammar {
     private int bytes(CharSequence text, int begin, int end) {
         int bytes = end - begin;
         for (int i = begin; i < end && bytes <= maxLength; i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c >= 0x800) {
                 bytes += 2;
-                if (Character.isHighSurrogate(c) && i + 1 < end && Character.isLowSurrogate(text.charAt(i + 1))) {
+                if (Character.isHighSurrogate(c) && i + 1 < end
+                        && Character.isLowSurrogate(NumberScanner.charAt(text, i + 1))) {
                     i++;
                 }
             } else if (c >= 0x80) {

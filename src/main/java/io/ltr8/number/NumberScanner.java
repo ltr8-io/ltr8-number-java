@@ -46,6 +46,14 @@ final class NumberScanner {
 
     // ── Characters ──────────────────────────────────────────────────────
 
+    /**
+     * The character at {@code i}, as every read of one asks for it. A {@code String} is asked as one, so that its reads
+     * stay direct in a program that passes other sequences too, where {@code text.charAt} is an interface call.
+     */
+    static char charAt(CharSequence text, int i) {
+        return text instanceof String string ? string.charAt(i) : text.charAt(i);
+    }
+
     /** The four digit classes the grammar names, by radix. */
     static boolean isDigit(char c, int radix) {
         return switch (radix) {
@@ -57,13 +65,13 @@ final class NumberScanner {
     }
 
     private static boolean is(CharSequence t, int at, int end, char c) {
-        return at < end && t.charAt(at) == c;
+        return at < end && charAt(t, at) == c;
     }
 
     /** {@code word} at {@code at}, or {@code ~i} at its first character not there. */
     private static int word(CharSequence t, int at, int end, String word) {
         for (int k = 0; k < word.length(); k++) {
-            if (!is(t, at + k, end, word.charAt(k))) {
+            if (!is(t, at + k, end, charAt(word, k))) {
                 return ~(at + k);
             }
         }
@@ -74,22 +82,22 @@ final class NumberScanner {
 
     /** {@code digits = digit *( [sep] digit )} in {@code radix}: a separator is a promise of the digit after it. */
     static int digits(CharSequence t, int at, int end, int radix, NumberGrammar g) {
-        if (at >= end || !isDigit(t.charAt(at), radix)) {
+        if (at >= end || !isDigit(charAt(t, at), radix)) {
             return ~at;
         }
         at++;
         if (radix == 10) {
             // A decimal run without separators is nearly every number read: it skips the radix's switch per digit.
-            for (char c; at < end && (c = t.charAt(at)) >= '0' && c <= '9'; ) {
+            for (char c; at < end && (c = charAt(t, at)) >= '0' && c <= '9'; ) {
                 at++;
             }
         }
         while (at < end) {
-            char c = t.charAt(at);
+            char c = charAt(t, at);
             if (isDigit(c, radix)) {
                 at++;
             } else if (c == '_' && g.separators) {
-                if (at + 1 >= end || !isDigit(t.charAt(at + 1), radix)) {
+                if (at + 1 >= end || !isDigit(charAt(t, at + 1), radix)) {
                     return ~(at + 1);
                 }
                 at += 2;
@@ -110,7 +118,7 @@ final class NumberScanner {
 
     /** {@code denominator = nonzero-digit *( [sep] digit )}. */
     private static int nonZeroNatural(CharSequence t, int at, int end, NumberGrammar g) {
-        if (at >= end || t.charAt(at) < '1' || t.charAt(at) > '9') {
+        if (at >= end || charAt(t, at) < '1' || charAt(t, at) > '9') {
             return ~at;
         }
         return digits(t, at, end, 10, g);
@@ -139,7 +147,7 @@ final class NumberScanner {
         if (!is(t, at, end, '0') || at + 1 >= end) {
             return 0;
         }
-        return switch (t.charAt(at + 1)) {
+        return switch (charAt(t, at + 1)) {
             case 'x' -> 16;
             case 'o' -> 8;
             case 'b' -> 2;
@@ -260,7 +268,7 @@ final class NumberScanner {
     // ── Forms of an accepted text ───────────────────────────────────────
 
     private static Optional<NumberForm.Sign> signAt(CharSequence t, int at) {
-        return switch (t.charAt(at)) {
+        return switch (charAt(t, at)) {
             case '+' -> PLUS;
             case '-' -> MINUS;
             default -> Optional.empty();
@@ -275,8 +283,8 @@ final class NumberScanner {
     static NumberForm numberForm(CharSequence t, int begin, int end, NumberGrammar g) {
         Optional<NumberForm.Sign> sign = signAt(t, begin);
         int s = sign.isPresent() ? begin + 1 : begin;
-        if (t.charAt(s) == '.' && !isDigit(t.charAt(s + 1), 10)) {
-            return new NumberForm.SpecialValueForm(sign, t.charAt(s + 1) == 'n'
+        if (charAt(t, s) == '.' && !isDigit(charAt(t, s + 1), 10)) {
+            return new NumberForm.SpecialValueForm(sign, charAt(t, s + 1) == 'n'
                     ? NumberForm.SpecialValueForm.Kind.NAN : NumberForm.SpecialValueForm.Kind.INFINITY);
         }
         int radix = g.radixPrefixes ? radixPrefix(t, s, end) : 0;
@@ -288,13 +296,13 @@ final class NumberScanner {
             };
             return new NumberForm.BasedIntegerForm(sign, named, text(t, s + 2, end));
         }
-        int i = t.charAt(s) == '.' ? s : decimalNatural(t, s, end, g);
+        int i = charAt(t, s) == '.' ? s : decimalNatural(t, s, end, g);
         Optional<String> integerPart = i > s ? Optional.of(text(t, s, i)) : Optional.empty();
         if (i == end) {
             return new NumberForm.IntegerForm(sign, integerPart.orElseThrow());
         }
         Optional<String> fraction = Optional.empty();
-        if (t.charAt(i) == '.') {
+        if (charAt(t, i) == '.') {
             int f = digits(t, i + 1, end, 10, g);
             fraction = Optional.of(text(t, i + 1, f));
             i = f;

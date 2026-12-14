@@ -199,6 +199,9 @@ Each is easy to break silently; the test that holds it is named.
   either way
   (`NumberConstraintsTest`, `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`;
   `LengthLimitTest`, `theDigitsFollowTheLimitTheGrammarIsGiven`).
+- **A character of a text is read by `NumberScanner.charAt`**, never by the sequence's own method,
+  which is an interface call in a program that passes sequences of several types, and several times as
+  slow for a `String` (`CharacterReadTest`, over the sources).
 - **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
   text whose length an option refuses, a text that is no number of the grammar, a special value, a
   decimal where integral decimals are not allowed, and, in `parseLong`, an integer past a `long` or

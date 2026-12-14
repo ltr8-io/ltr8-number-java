@@ -118,7 +118,7 @@ public final class NumberParser {
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
-        boolean negative = text.charAt(begin) == '-';
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = digitsBegin(text, begin);
         if (isSpecial(text, s)) {
             return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
@@ -168,12 +168,12 @@ public final class NumberParser {
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
-        boolean negative = text.charAt(begin) == '-';
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = digitsBegin(text, begin);
         int radix = 10;
         double value;
         if (isSpecial(text, s)) {
-            value = text.charAt(s + 1) == 'n' ? Double.NaN
+            value = NumberScanner.charAt(text, s + 1) == 'n' ? Double.NaN
                     : negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
         } else {
             radix = radix(text, s, end, grammar);
@@ -222,7 +222,7 @@ public final class NumberParser {
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
-        boolean negative = text.charAt(begin) == '-';
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = digitsBegin(text, begin);
         if (isSpecial(text, s)) {
             return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
@@ -277,7 +277,7 @@ public final class NumberParser {
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
-        boolean negative = text.charAt(begin) == '-';
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = digitsBegin(text, begin);
         if (isSpecial(text, s)) {
             return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
@@ -328,13 +328,13 @@ public final class NumberParser {
     }
 
     static int digitsBegin(CharSequence text, int begin) {
-        char c = text.charAt(begin);
+        char c = NumberScanner.charAt(text, begin);
         return c == '-' || c == '+' ? begin + 1 : begin;
     }
 
     /** A point that opens a number and no digit after it is a special value's: the text is one of the grammar's. */
     static boolean isSpecial(CharSequence text, int s) {
-        return text.charAt(s) == '.' && !NumberScanner.isDigit(text.charAt(s + 1), 10);
+        return NumberScanner.charAt(text, s) == '.' && !NumberScanner.isDigit(NumberScanner.charAt(text, s + 1), 10);
     }
 
     static int radix(CharSequence text, int s, int end, NumberGrammar grammar) {
@@ -352,7 +352,7 @@ public final class NumberParser {
         long limit = Long.MIN_VALUE / radix;
         long result = 0;
         for (int i = from; i < end; i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c == '_') {
                 continue;
             }
@@ -392,7 +392,7 @@ public final class NumberParser {
     /** A decimal's point, or its exponent's {@code e} where it has no point: {@code end} for an integer. */
     private static int marker(CharSequence text, int s, int end) {
         for (int i = s; i < end; i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c == '.' || c == 'e' || c == 'E') {
                 return i;
             }
@@ -410,7 +410,7 @@ public final class NumberParser {
     private static int copy(CharSequence text, int from, int end, char[] into) {
         int n = 0;
         for (int i = from; i < end; i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c != '_') {
                 into[n++] = c;
             }
@@ -449,7 +449,7 @@ public final class NumberParser {
 
     private static int indexOf(CharSequence text, int from, int end, char c) {
         for (int i = from; i < end; i++) {
-            if (text.charAt(i) == c) {
+            if (NumberScanner.charAt(text, i) == c) {
                 return i;
             }
         }
@@ -473,7 +473,7 @@ public final class NumberParser {
     /** The decimal {@code [begin, end)}, whatever its exponent: one past {@link #exponent}'s is read as that. */
     private static BigDecimal exact(CharSequence text, int begin, int end) {
         int e = begin;
-        while (e < end && text.charAt(e) != 'e' && text.charAt(e) != 'E') {
+        while (e < end && NumberScanner.charAt(text, e) != 'e' && NumberScanner.charAt(text, e) != 'E') {
             e++;
         }
         char[] digits = new char[e - begin];
@@ -489,13 +489,13 @@ public final class NumberParser {
             return 0;
         }
         int i = e + 1;
-        boolean negative = text.charAt(i) == '-';
-        if (negative || text.charAt(i) == '+') {
+        boolean negative = NumberScanner.charAt(text, i) == '-';
+        if (negative || NumberScanner.charAt(text, i) == '+') {
             i++;
         }
         int value = 0;
         for (; i < end; i++) {
-            char c = text.charAt(i);
+            char c = NumberScanner.charAt(text, i);
             if (c != '_' && value < 100_000_000) {
                 value = value * 10 + (c - '0');
             }
