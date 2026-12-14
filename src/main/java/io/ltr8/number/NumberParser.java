@@ -239,7 +239,7 @@ public final class NumberParser {
                 return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
             }
             if (digits(integral) > grammar.maxLength) {
-                return grammar.refuseLength(refusal, text, begin, end, Constraint.MAX_LENGTH);
+                return grammar.refuse(refusal, text, begin, end, NumberGrammar.TOO_MANY_DIGITS);
             }
             Constraint broken = constraints == null ? null : constraints.judge(integral);
             return broken == null ? integral.toBigInteger() : refusal.constraint(text, begin, end, broken);
@@ -317,13 +317,14 @@ public final class NumberParser {
     }
 
     /**
-     * The index the grammar's {@code number} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or
-     * {@link NumberGrammar#LENGTH}.
+     * The index the grammar's {@code number} refuses {@code [begin, end)} at, or {@link NumberGrammar#TOO_SHORT} or
+     * {@link NumberGrammar#TOO_LONG}, or {@link NumberScanner#MATCH}.
      */
     private int scan(CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
         Objects.checkFromToIndex(begin, end, length(text));
         Objects.requireNonNull(refusal, "refusal");
-        return grammar.refusesLength(text, begin, end) ? NumberGrammar.LENGTH
+        int length = grammar.lengthRefusal(text, begin, end);
+        return length != NumberScanner.MATCH ? length
                 : NumberScanner.refusal(NumberScanner.number(text, begin, end, grammar), end);
     }
 

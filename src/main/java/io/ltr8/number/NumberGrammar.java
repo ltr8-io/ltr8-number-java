@@ -78,8 +78,13 @@ public final class NumberGrammar {
     /** The greatest {@link Builder#maxLength}. */
     static final int GREATEST_MAX_LENGTH = 1_024;
 
-    /** What {@link #refusal} answers for a text whose length an option refuses. */
-    static final int LENGTH = -2;
+    /**
+     * What a text is refused for where it is no index: its length, by {@code minLength} or {@code maxLength}, or the
+     * digits of the integer it is read as, by {@code maxLength}.
+     */
+    static final int TOO_SHORT = -2;
+    static final int TOO_LONG = -3;
+    static final int TOO_MANY_DIGITS = -4;
 
     /**
      * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} bytes or fewer: every switch off
@@ -393,13 +398,14 @@ public final class NumberGrammar {
     }
 
     /**
-     * The index {@code rule} refuses {@code [begin, end)} at, or {@link NumberScanner#MATCH}, or {@link #LENGTH}. An
-     * index may be in a text whose length an option refuses, which {@link #refuse} tells.
+     * The index {@code rule} refuses {@code [begin, end)} at, or {@link #TOO_SHORT} or {@link #TOO_LONG}, or
+     * {@link NumberScanner#MATCH}.
      */
     private int refusal(Rule rule, CharSequence text, int begin, int end) {
         Objects.checkFromToIndex(begin, end, length(text));
-        if (refusesLength(text, begin, end)) {
-            return LENGTH;
+        int length = lengthRefusal(text, begin, end);
+        if (length != NumberScanner.MATCH) {
+            return length;
         }
         int result = switch (rule) {
             case NUMBER -> NumberScanner.number(text, begin, end, this);
@@ -410,66 +416,30 @@ public final class NumberGrammar {
         return NumberScanner.refusal(result, end);
     }
 
-    /**
-     * Whether an option refuses the length of {@code [begin, end)}, as far as a read has to know before its scan. A text
-     * has no fewer bytes than characters, and a number, all ASCII, has as many: so one the grammar takes is judged by its
-     * characters alone, and one it refuses is counted by {@link #refuse}. A length below {@code minLength} is a
-     * negative difference, which unsigned is above every other, so the two options are one comparison: every read makes it.
-     */
-    boolean refusesLength(CharSequence text, int begin, int end) {
-        return Integer.compareUnsigned(end - begin - minLength, maxLength - minLength) > 0
-                && brokenLength(text, begin, end) != null;
-    }
-
-    /** The option the length of {@code [begin, end)} breaks, or null. */
-    private Constraint brokenLength(CharSequence text, int begin, int end) {
-        int bytes = bytes(text, begin, end);
-        return bytes < minLength ? Constraint.MIN_LENGTH : bytes > maxLength ? Constraint.MAX_LENGTH : null;
+    /** {@link #TOO_SHORT} or {@link #TOO_LONG} where an option refuses the length, else {@link NumberScanner#MATCH}. */
+    int lengthRefusal(CharSequence text, int begin, int end) {
+        return Utf8Length.isShorterThan(text, begin, end, minLength) ? TOO_SHORT
+                : Utf8Length.isLongerThan(text, begin, end, maxLength) ? TOO_LONG : NumberScanner.MATCH;
     }
 
     /**
-     * How many UTF-8 bytes {@code [begin, end)} has, a surrogate with no other half in the range counting three;
-     * or, where they are more than {@code maxLength}, a figure above it, with no character read that is not needed to tell.
-     */
-    private int bytes(CharSequence text, int begin, int end) {
-        int bytes = end - begin;
-        for (int i = begin; i < end && bytes <= maxLength; i++) {
-            char c = text.charAt(i);
-            if (c >= 0x800) {
-                bytes += 2;
-                if (Character.isHighSurrogate(c) && i + 1 < end && Character.isLowSurrogate(text.charAt(i + 1))) {
-                    i++;
-                }
-            } else if (c >= 0x80) {
-                bytes++;
-            }
-        }
-        return bytes;
-    }
-
-    /**
-     * What {@code refusal} answers of {@code [begin, end)}, {@code refused} being {@link #LENGTH} or an index: its length
-     * comes first, whatever the scan has found.
+     * What {@code refusal} answers of {@code [begin, end)}, {@code refused} being an index, or what it is refused for
+     * where it is none. A caller's refusal is not given the limit, so the one that throws is answered here, where its
+     * message can state it.
      */
     <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
-        Constraint broken = brokenLength(text, begin, end);
-        return broken != null ? refuseLength(refusal, text, begin, end, broken)
-                : refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
-    }
-
-    /**
-     * What {@code refusal} answers of {@code [begin, end)}, whose length breaks {@code broken}, or the digits of whose
-     * integer do where its own length breaks nothing. A caller's refusal is not given the limit, so the one that throws
-     * is answered here, where its message can state it.
-     */
-    <T> T refuseLength(NumberRefusal<T> refusal, CharSequence text, int begin, int end, Constraint broken) {
+        if (refused >= begin) {
+            return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
+        }
+        Constraint broken = refused == TOO_SHORT ? Constraint.MIN_LENGTH : Constraint.MAX_LENGTH;
         if (!(refusal instanceof ThrowingRefusal)) {
             return refusal.constraint(text, begin, end, broken);
         }
-        throw new NumberConstraintException(broken, brokenLength(text, begin, end) == null
-                ? "is an integer of more digits than maxLength, " + maxLength
-                : broken == Constraint.MIN_LENGTH ? "is shorter than minLength, " + minLength + " UTF-8 bytes"
-                        : "is longer than maxLength, " + maxLength + " UTF-8 bytes", text, begin, end);
+        throw new NumberConstraintException(broken, switch (refused) {
+            case TOO_SHORT -> "is shorter than minLength, " + minLength + " UTF-8 bytes";
+            case TOO_LONG -> "is longer than maxLength, " + maxLength + " UTF-8 bytes";
+            default -> "is an integer of more digits than maxLength, " + maxLength;
+        }, text, begin, end);
     }
 
     private void refuseUnless(Rule rule, CharSequence text, int begin, int end) {
