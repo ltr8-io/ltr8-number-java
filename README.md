@@ -162,6 +162,8 @@ the grammar requires.
 | `SPECIAL_VALUE` | `.nan` or an infinity read to a target that has none | the number's first character |
 | `RANGE` | an integer past a `long`, or, with `refuseOverflow`, a finite value that a read to a float rounds to an infinity (below) | the number's first character |
 
+A minor version may add a reason; a caller that matches every reason keeps a default arm.
+
 A grammar's entry points refuse with the first two; the last three are a `NumberParser`'s, which refuses a value
 its options exclude with a `NumberConstraintException` instead (below). `1e` is refused at its
 end, not at the `e`: no text that `e` begins is a number, so the scan commits to the exponent and finds it missing.
@@ -301,6 +303,7 @@ it holds against the lower bound, then the upper, then `multipleOf`, and refuses
 `MULTIPLE_OF`). A text the read cannot take is refused for that first, with its `Reason`: `1.5` read as a `long` is
 `DECIMAL` whatever the bounds, and one whose length the grammar's options refuse is refused for that
 whatever they are, as is a `BigInteger` or a `BigDecimal` of more digits than `maxLength`.
+A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 
 Every constraint judges the exact value the text writes, whatever the read's target, so the reads of one text
 agree on every verdict, and a value is a multiple where the division is exact (`0.3` of `0.1`, `-7.5` of `2.5`).

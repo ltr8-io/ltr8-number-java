@@ -12,7 +12,10 @@ public final class NumberConstraintException extends IllegalArgumentException {
 
     private static final long serialVersionUID = 1L;
 
-    /** The option that refused the text or its value, in the order a read judges them. */
+    /**
+     * The option that refused the text or its value, in the order a read judges them. A minor
+     * version may add a constraint; a caller that matches every constraint keeps a default arm.
+     */
     public enum Constraint {
 
         /** The text has fewer UTF-8 bytes than the grammar's {@code minLength}. It may be no number. */
