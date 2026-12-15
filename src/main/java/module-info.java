@@ -3,5 +3,7 @@
  * {@link io.ltr8.number}.
  */
 module io.ltr8.number {
+    requires io.ltr8.unicode.units;
+
     exports io.ltr8.number;
 }

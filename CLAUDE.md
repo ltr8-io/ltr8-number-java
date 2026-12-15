@@ -1,7 +1,11 @@
 # ltr8-number — a number's text and its value
 
 A Java library, `io.ltr8.number`, that reads a number's text in full and gives its exact value: RFC 8259's `number`,
-and the forms other standards define. Its runtime dependencies are of the ltr8 family alone, and it has none.
+and the forms other standards define. Its runtime dependencies are of the ltr8 family alone: it may depend on another
+ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units (`io.ltr8:ltr8-unicode-units`, module
+`io.ltr8.unicode.units`), at 1.0.0: a text's length in code points, and the quotation of a refused text, are
+that library's, and this one holds no copy of them. Where the JDK answers one of those questions alike and faster,
+ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
 `NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
 range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
@@ -146,8 +150,8 @@ part; the upload is `curl`.
 
 ## Conventions
 
-- Java 21. A runtime dependency is another ltr8 library and nothing outside the family, and there is none; JUnit
-  (Jupiter) for tests only.
+- Java 21. A runtime dependency is another ltr8 library and nothing outside the family, and there is one,
+  ltr8-unicode-units; JUnit (Jupiter) for tests only.
 - **A comment says why, never what.** The code says what it does and a test's name says what must hold. A comment
   earns its place with the invariant a reader would break or the reason the obvious alternative is wrong. Present
   tense, current contract: no dates, no "used to", no "no longer". An edit deletes the comments it makes untrue.
@@ -168,16 +172,15 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
 - **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
-  UTF-8 bytes until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
+  code points until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
   is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has
   no index. `parseBigInteger` and `parseBigDecimal` hold `maxLength` on the digits of a decimal's
   value written out, after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the
   figure the README states.
-- **A text's length is asked before its scan, as two questions**: `Utf8Length.isShorterThan` and
-  `isLongerThan`. Neither is made from the other, and neither answers a number. Each reads no more of the
-  text than tells: at 128 bytes, none of a number of 42 characters or fewer, and none of a text of more
-  characters than the limit (`Utf8LengthTest`, against the count written out; `LengthLimitTest`, through
-  every read).
+- **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `CodePoints.isShorterThan`
+  and `CodePoints.isLongerThan`, a lone surrogate one code point and a pair one. Neither answers a number. Each
+  reads no more of the text than tells, at most 2n UTF-16 units under a limit of n, and none of a text of more
+  (`LengthLimitTest`, through every read, against the count written out, and by a count of the units read).
 - **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
   need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
@@ -189,9 +192,11 @@ Each is easy to break silently; the test that holds it is named.
   value read from a form makes `255` and `0xFF`, `2/4` and `1/2` equal (`NumberGrammarTest`, `RationalTest`), and every
   typed read agrees with its form's value under every grammar (`NumberParserTest`).
 - **A refusal of a text the grammar or the target cannot take is a reason and an index into the
-  caller's sequence**, a range's counted from the start of the caller's buffer; the message, which
-  quotes the text escaped and cut, is this port's own (`NumberSyntaxExceptionTest`,
-  `RefusedTextQuotingTest`, and every case of `HubVectorsTest`, read whole and as a range).
+  caller's sequence**, a range's counted from the start of the caller's buffer; the message is this
+  port's own (`NumberSyntaxExceptionTest`, and every case of `HubVectorsTest`, read whole and as a range).
+- **A refusal's message holds nothing of the text but quotations by ltr8-unicode-units' `Quote.of`**, each 40
+  code points at most, a syntax refusal's and a constraint's alike, and no host exception's message
+  (`RefusedTextQuotingTest`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
   form and before the bounds, and never a special value or a zero (`FloatReadsTest`).
@@ -218,5 +223,9 @@ Each is easy to break silently; the test that holds it is named.
 - **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
   for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
   each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a
-  read allocates measures them again and changes the table in the same change. Where an exception is raised, the stack
-  trace is the caller's, and the test holds a ceiling a quarter above the README's figure.
+  read allocates measures them again and changes the table in the same change. Where an exception is raised, the test
+  holds the README's figure exactly: the stack is made up to `AllocationProbe.CALLER_DEPTH` frames, since the runner's
+  is not fixed, and `parseAllocation` sets one object layout, since JDK 27's default differs. A refusal's message is
+  built without `String.format`, whose `Formatter` allocates differently on each JDK.
+- **The module requires `java.base` and `io.ltr8.unicode.units` alone, neither transitively**, and exports the one
+  package: no type of ltr8-unicode-units is in the surface (`ModuleTest`).

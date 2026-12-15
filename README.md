@@ -2,7 +2,7 @@
 
 ltr8-number is a Java library that reads a number's text in full, against a grammar the caller sets, and gives the
 number's form as written and its exact value. The grammar's plainest setting reads exactly the `number` of
-[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), JSON's, to 128 UTF-8 bytes unless
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), JSON's, to 128 code points unless
 [the caller sets another limit](#the-limit-on-a-texts-length). Its wider settings read forms other standards define: the
 hexadecimal floating constant of C99, ISO/IEC 9899:1999 ([WG14](https://www.open-std.org/jtc1/sc22/wg14/www/standards)),
 which [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/) names for a hexadecimal significand, and the special
@@ -27,7 +27,9 @@ Nothing is released yet.
 ## Requirements
 
 - Java 21 or later: the jar is compiled with `--release 21`.
-- No dependencies.
+- One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0.0
+  (`io.ltr8:ltr8-unicode-units`, module `io.ltr8.unicode.units`), which counts a text's code points and quotes a
+  refused one, and none outside the ltr8 libraries.
 
 The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, exporting the package
 `io.ltr8.number`.
@@ -35,7 +37,7 @@ The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, e
 ## What it implements
 
 - **`NumberGrammar.JSON`**, every switch off: `parse` reads exactly RFC 8259 §6's `number`, in a
-  text of 128 UTF-8 bytes or fewer. The limit is this library's and not the RFC's, and
+  text of 128 code points or fewer. The limit is this library's and not the RFC's, and
   `NumberGrammar.builder()` builds the same grammar with another.
 - **The hex float** (`isHexFloat`, and a parser's `parseHexFloat` and `parseHexFloat32`) is C99's hexadecimal floating
   constant (ISO/IEC 9899:1999 §6.4.4.2), the form IEEE 754-2019 §5.12.3 names for a hexadecimal significand. It
@@ -145,7 +147,7 @@ rather than ending at `1`, and in `[1-2]` it ends at `-`. It has no limit on the
 
 ## What it refuses
 
-A text of more than 128 UTF-8 bytes is refused for its length, unless the caller sets another limit:
+A text of more than 128 code points is refused for its length, unless the caller sets another limit:
 [below](#the-limit-on-a-texts-length). What follows is of a text within it.
 
 Every entry point but `scan` reads the whole text or range, and a text the grammar does not match in full is no number,
@@ -168,6 +170,10 @@ A grammar's entry points refuse with the first two; the last three are a `Number
 its options exclude with a `NumberConstraintException` instead (below). `1e` is refused at its
 end, not at the `e`: no text that `e` begins is a number, so the scan commits to the exponent and finds it missing.
 
+A refusal's message quotes the text as every ltr8 library quotes text it refused, by ltr8-unicode-units' quotation: in
+double quotes, its first 40 code points, each control, separator and invisible character escaped, and `...` where more
+follow. The message holds nothing more of the text, a `NumberConstraintException`'s as a `NumberSyntaxException`'s.
+
 ### The limit on a text's length
 
 Every read but `scan` has a limit on the length of its text, and it is there whether or not the
@@ -176,23 +182,22 @@ implementation set limits on the range and precision of numbers.
 
 | What is read | Default | At most | What is counted |
 |---|---|---|---|
-| a number, a rational, a complex or a hex float, by every entry point but `scan` | 128 | 1,024 | UTF-8 bytes of the text |
+| a number, a rational, a complex or a hex float, by every entry point but `scan` | 128 | 1,024 | code points of the text |
 | besides, the value that `parseBigDecimal` reads, or `parseBigInteger` with `allowIntegralDecimals`, of a text with an exponent | 128 | 1,024 | decimal digits of the value written out with no exponent |
 
-The length is the bytes of the text's UTF-8, or of the range's where one is read. Every number is
-ASCII, so its bytes are its characters: signs, points, separators, prefixes and letters, and both
-parts of a rational or a complex. Only a text that is no number has more bytes than characters, two
-to four for a character past ASCII and three for a lone surrogate, so 43 characters of three bytes
-are refused for their length and not for their form. Nothing is encoded to count them. An unsigned
-256-bit integer fits, at 78 digits, and at 103 bytes with a separator every three. A large
+The length is the text's code points, or the range's where one is read: signs, points, separators,
+prefixes and letters, and both parts of a rational or a complex. A character past ASCII is one, a
+surrogate pair one, and a lone surrogate one, so 129 characters past ASCII are refused for their
+length and 128 for their form. Nothing is encoded to count them. An unsigned 256-bit integer fits,
+at 78 digits, and at 103 code points with a separator every three. A large
 `double` written out with no exponent does not, at up to 309 digits, nor does a 2,048-bit integer,
 at 617.
 
 **It is told from a malformed text by its type.** The length comes first, so a text past the limit
-is refused for its length whether or not it is a number. One of more characters than the limit is
-refused before any is read, and no other has more to read than the limit, so the cost does not grow
-with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
-`MAX_LENGTH`, and its message states the limit, as `is longer than maxLength, 128 UTF-8 bytes`, or
+is refused for its length whether or not it is a number. A code point is one or two UTF-16 units, so
+a limit of n reads at most 2n units of a text: one of more than 2n is refused before any is read, and
+the cost does not grow with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
+`MAX_LENGTH`, and its message states the limit, as `is longer than maxLength, 128 code points`, or
 `has more digits than maxLength, 128, when written out`. A text that is no number is a
 `NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint` for the one and its
 `syntax` for the other.
@@ -211,7 +216,7 @@ if (form.isEmpty() && grammar.scan(token, 0, token.length()) == token.length()) 
 **To raise it**, a caller gives the grammar another:
 
 ```java
-NumberGrammar longer = NumberGrammar.builder().maxLength(1_000).build();       // JSON's number, to 1,000 UTF-8 bytes
+NumberGrammar longer = NumberGrammar.builder().maxLength(1_000).build();       // JSON's number, to 1,000 code points
 NumberParser wide = NumberParser.builder(longer).build();
 BigInteger modulus = wide.parseBigInteger("1".repeat(617));                    // refused under NumberGrammar.JSON
 ```
@@ -225,20 +230,20 @@ and refused as `maxLength` is, and before it, and none is refused for being shor
 `build()` throws an `IllegalArgumentException` for a `maxLength` outside 1 to 1,024, a negative
 `minLength`, and a `minLength` above the `maxLength`, so one above 128 needs a `maxLength` beside it.
 
-**An exact value is held to the same limit on its digits.** `1e999999999` is eleven bytes, and 1 added to
+**An exact value is held to the same limit on its digits.** `1e999999999` is eleven code points, and 1 added to
 it is a number of a billion digits. So `parseBigDecimal` and `parseBigInteger` refuse, as `MAX_LENGTH`, a
 value of more digits than `maxLength` when it is written out with no exponent: those before the point and
 after it, one zero before the point among them. Under the default `1e127` and `1e-127` are read, of 128
 digits each, and `1e128` and `1e-128` are refused. A text with no exponent never has more digits than
-bytes, so this refuses none of them, and an integer with a radix is judged by its text alone.
+code points, so this refuses none of them, and an integer with a radix is judged by its text alone.
 
 **So a small number that a `double` reads may need a greater `maxLength` as a `BigDecimal`.** `1e-300` has
-301 digits. `parseDouble` reads it under any limit its six bytes meet, and `parseBigDecimal` from a
+301 digits. `parseDouble` reads it under any limit its six code points meet, and `parseBigDecimal` from a
 `maxLength` of 301. At 1,024 every `double` is read exactly, as `Double.toString` writes it, and the
 slowest sum of two values read, `9e1023` and `9e-1023`, takes about 2 microseconds.
 
 No bound moves the limit: a `min` of 1,000 digits builds a parser, whose reads still refuse a text of
-129 bytes.
+129 code points.
 
 ## The typed reads
 
@@ -372,7 +377,7 @@ Bytes allocated per call, under `NumberGrammar.JSON`, for `1234567890123`, `-122
 refused for `12x`. **Beyond the value** is what a successful call allocates and drops: its bytes less those of the
 value built directly. A `long` and a `double` are no object, so every byte of those reads is beyond. A thrown refusal
 is the exception, its message and its stack trace, most of it the stack trace, which grows with the caller's stack:
-these were measured with the read called from a frame 94 deep. A refusal function returning a value it holds is
+these were measured with the stack made up to 100 frames below the call. A refusal function returning a value it holds is
 measured for each read.
 
 The text is scanned in place, so a whole text, a range `[begin, end)` and a `StringBuilder` cost the same to scan;
@@ -427,7 +432,8 @@ range besides, the JDK reading no other sequence. A conversion of its own could 
 without either; at 64 to 120 bytes a read, it is not written.
 
 Measured on JDK 25.0.2 (Oracle HotSpot, 64-bit, arm64), with compressed oops and class pointers and without compact
-object headers, **in the interpreter** (`-Xint`). The interpreter allocates exactly what the bytecode does, the same
+object headers, the layout every JDK from 21 to 26 has by default and `parseAllocation` sets on 27 and later,
+**in the interpreter** (`-Xint`). The interpreter allocates exactly what the bytecode does, the same
 on every run; compiled code only allocates less. So each figure is the most a call allocates.
 
 A hex float's figures are the JDK's own read, and so the JDK's: on Java 21, `Double.parseDouble` allocates 584 bytes
@@ -436,8 +442,8 @@ figures that are a JDK call's move with the JDK in the same way.
 
 `NumberParseAllocationTest` holds the reads to these on whichever JDK runs it, and not the JDK to its own figures. Where
 a figure is zero it asserts zero. Where a read is made of JDK calls it asserts exactly what those calls allocate, made
-beside it. Where an exception is raised it asserts a ceiling, a quarter above the figure here, as the stack trace is
-the caller's. `./gradlew parseAllocation` runs it, and `test` runs it.
+beside it. Where an exception is raised it asserts the figure here exactly, with the caller's stack made up to 100
+frames, the same on JDK 21, 25 and 27. `./gradlew parseAllocation` runs it, and `test` runs it.
 
 ## Speed
 

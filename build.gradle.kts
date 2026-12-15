@@ -18,6 +18,7 @@ java {
 }
 
 dependencies {
+    implementation("io.ltr8:ltr8-unicode-units:1.0.0")
     testImplementation(platform("org.junit:junit-bom:6.0.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -57,7 +58,11 @@ val parseAllocation = tasks.register<Test>("parseAllocation") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     filter { includeTestsMatching("*ParseAllocationTest") }
-    jvmArgs("-Xint")
+    // The figures are of one object layout, the one every JDK from 21 to 26 has by default: from 27 the default is
+    // compact object headers, which 21 does not know of, so the flag is ignored there. On 24 the flag is experimental
+    // and needs unlocking first.
+    jvmArgs("-Xint", "-XX:+IgnoreUnrecognizedVMOptions", "-XX:+UnlockExperimentalVMOptions",
+        "-XX:-UseCompactObjectHeaders")
 }
 
 tasks.test {

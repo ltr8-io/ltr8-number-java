@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
+import io.ltr8.unicode.units.Quote;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -176,44 +177,43 @@ class LengthLimitTest {
         assertTrue(NumberGrammar.JSON.isHexFloat("0x" + "1".repeat(123) + "p+1"));
     }
 
-    /** Refused for its length at 129 bytes and for its first character at 128 or fewer, however few its characters. */
+    /** Refused for its length at 129 code points and for its first character at 128 or fewer, however many units. */
     @Test
-    void theLengthIsInUtf8Bytes() {
+    void theLengthIsInCodePoints() {
         NumberGrammar grammar = all().build();
         for (String character : List.of("\u0080", "\u07FF", "\u0800", "\uFFFF", "\uD835", "\uDFD8", PAIR)) {
-            int bytes = bytes(character);
-            assertEquals(character.equals(PAIR) ? 4 : character.charAt(0) < 0x800 ? 2 : 3, bytes);
-            int fitting = 128 / bytes;
-            String padding = "x".repeat(128 % bytes);
-            assertRefusedByEveryRead(grammar, character.repeat(fitting) + padding, "CHARACTER 0");
-            assertRefusedByEveryRead(grammar, character.repeat(fitting) + padding + "x", TOO_LONG);
-            assertRefusedByEveryRead(grammar, character.repeat(fitting + 1), TOO_LONG);
+            assertEquals(1, codePoints(character));
+            assertRefusedByEveryRead(grammar, character.repeat(128), "CHARACTER 0");
+            assertRefusedByEveryRead(grammar, character.repeat(127) + "x", "CHARACTER 0");
+            assertRefusedByEveryRead(grammar, character.repeat(128) + "x", TOO_LONG);
+            assertRefusedByEveryRead(grammar, character.repeat(129), TOO_LONG);
         }
-        assertEquals("CHARACTER 124", raised(0, () -> grammar.parse("1".repeat(124) + PAIR)));
-        assertEquals(TOO_LONG, raised(0, () -> grammar.parse("1".repeat(125) + PAIR)));
+        assertEquals("CHARACTER 127", raised(0, () -> grammar.parse("1".repeat(127) + PAIR)));
+        assertEquals(TOO_LONG, raised(0, () -> grammar.parse("1".repeat(128) + PAIR)));
     }
 
-    /** A range that cuts a pair holds one half, which is three bytes, and the pair is four. */
+    /** A range that cuts a pair holds one half, which is one code point, as the pair is. */
     @Test
-    void aRangeCountsItsOwnBytesAlone() {
-        NumberGrammar four = all().minLength(4).maxLength(4).build();
+    void aRangeCountsItsOwnCodePointsAlone() {
+        NumberGrammar two = all().minLength(2).maxLength(2).build();
         String buffer = "€" + PAIR + "€";
-        assertEquals("CHARACTER 0", raised(1, () -> four.parse(buffer, 1, 3)));
-        assertEquals("MIN_LENGTH", raised(1, () -> four.parse(buffer, 1, 2)));
-        assertEquals("MIN_LENGTH", raised(2, () -> four.parse(buffer, 2, 3)));
-        assertEquals(TOO_LONG, raised(0, () -> four.parse(buffer, 0, 2)));
-        assertEquals(TOO_LONG, raised(2, () -> four.parse(buffer, 2, 4)));
-        assertEquals(TOO_LONG, raised(1, () -> four.parse(buffer, 1, 4)));
+        assertEquals("CHARACTER 0", raised(0, () -> two.parse(buffer, 0, 3)));
+        assertEquals("CHARACTER 0", raised(1, () -> two.parse(buffer, 1, 4)));
+        assertEquals("CHARACTER 0", raised(0, () -> two.parse(buffer, 0, 2)));
+        assertEquals("CHARACTER 0", raised(2, () -> two.parse(buffer, 2, 4)));
+        assertEquals("MIN_LENGTH", raised(1, () -> two.parse(buffer, 1, 3)));
+        assertEquals("MIN_LENGTH", raised(1, () -> two.parse(buffer, 1, 2)));
+        assertEquals(TOO_LONG, raised(0, () -> two.parse(buffer, 0, 4)));
     }
 
-    /** The rule, with no shortcut: each code point's bytes, a lone surrogate being a code point of three. */
-    private static int bytes(String text) {
-        return text.codePoints().map(c -> c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x1_0000 ? 3 : 4).sum();
+    /** The rule, with no shortcut: each code point one, a lone surrogate among them. */
+    private static int codePoints(String text) {
+        return (int) text.codePoints().count();
     }
 
     /** Texts of every width of character, whole and as a range, under lengths about their own. */
     @Test
-    void everyTextIsHeldToItsUtf8Bytes() {
+    void everyTextIsHeldToItsCodePoints() {
         String[] pieces = {"1", "1", "1", "x", "é", "€", PAIR, "\uD835", "\uDFD8"};
         Random random = new Random(21);
         for (int i = 0; i < 20_000; i++) {
@@ -222,17 +222,17 @@ class LengthLimitTest {
                 written.append(pieces[random.nextInt(i % 4 == 0 ? 3 : pieces.length)]);
             }
             String text = written.toString();
-            int bytes = bytes(text);
-            int max = Math.max(1, bytes + random.nextInt(-3, 4));
-            int min = Math.clamp(bytes + random.nextInt(-3, 4), 0, max);
+            int length = codePoints(text);
+            int max = Math.max(1, length + random.nextInt(-3, 4));
+            int min = Math.clamp(length + random.nextInt(-3, 4), 0, max);
             NumberGrammar grammar = all().minLength(min).maxLength(max).build();
             int other = 0;
             while (other < text.length() && text.charAt(other) == '1') {
                 other++;
             }
-            String expected = bytes < min ? "MIN_LENGTH" : bytes > max ? TOO_LONG
+            String expected = length < min ? "MIN_LENGTH" : length > max ? TOO_LONG
                     : other < text.length() ? "CHARACTER " + other : "read " + text;
-            String of = Quoting.quote(text) + ", " + bytes + " bytes, min " + min + ", max " + max;
+            String of = Quote.of(text) + ", " + length + " code points, min " + min + ", max " + max;
             NumberParser parser = integral(grammar);
             assertEquals(expected, raised(0, () -> parser.parseBigInteger(text)), of);
             // beside each end, the other half of a pair the text may begin or end with half of
@@ -272,9 +272,10 @@ class LengthLimitTest {
         }
     }
 
+    /** Each code point is one or two units, so a text of more than twice the limit in units is refused unread. */
     @Test
-    void noCharacterIsReadOfATextOfMoreThanTheLimit() {
-        for (int length : new int[] {129, 1 << 20, Integer.MAX_VALUE}) {
+    void noCharacterIsReadOfATextOfMoreThanTwiceTheLimit() {
+        for (int length : new int[] {257, 1 << 20, Integer.MAX_VALUE}) {
             Watched text = new Watched(length, "1");
             assertNothingQuiet(NumberGrammar.JSON, text, 0, length);
             refused(NumberGrammar.JSON, text, 0, length).forEach((read, answer) -> assertEquals(TOO_LONG, answer, read));
@@ -282,13 +283,24 @@ class LengthLimitTest {
         }
     }
 
-    /** 127 characters and 254 bytes: two characters tell, and the scan reads the first alone, more than once. */
+    /**
+     * A text of 129 to 256 units is read only while its pairs could still bring it within the limit, one unit at a
+     * time and a pair's two: 256 units of {@code 1} are told by the first, 200 by the 57th, when too few are left to
+     * hold the 72 pairs it needs, and 129 by the 128th. 256 units of pairs are 128 code points, fewer than a least
+     * length of 129, and are counted to their end; no text has more than twice the limit read.
+     */
     @Test
     void aTextIsCountedNoFurtherThanTheLimit() {
-        Watched text = new Watched(127, "é");
         NumberParser parser = integral(NumberGrammar.JSON);
-        assertEquals(TOO_LONG, told(-1L, r -> parser.parseLong(text, 0, 127, r)));
-        assertTrue(text.read < 10, () -> text.read + " characters read");
+        for (int[] each : new int[][] {{256, 1}, {200, 57}, {129, 128}}) {
+            Watched text = new Watched(each[0], "1");
+            assertEquals(TOO_LONG, told(-1L, r -> parser.parseLong(text, 0, each[0], r)));
+            assertEquals(each[1], text.read, () -> "of " + each[0] + " characters");
+        }
+        Watched pairs = new Watched(256, PAIR);
+        NumberParser least = integral(NumberGrammar.builder().minLength(129).maxLength(1_024).build());
+        assertEquals("MIN_LENGTH", told(-1L, r -> least.parseLong(pairs, 0, 256, r)));
+        assertEquals(256, pairs.read);
     }
 
     @Test
@@ -529,12 +541,12 @@ class LengthLimitTest {
     void aRefusalStatesTheLimitInForce() {
         NumberGrammar grammar = NumberGrammar.builder().minLength(5).maxLength(40).build();
         NumberParser parser = integral(grammar);
-        assertMessage("\"1234\" is shorter than minLength, 5 UTF-8 bytes", () -> grammar.parse("1234"));
-        assertMessage("\"é1\" is shorter than minLength, 5 UTF-8 bytes", () -> parser.parseLong("é1"));
-        assertMessage("\"" + "1".repeat(40) + "...\" is longer than maxLength, 40 UTF-8 bytes",
+        assertMessage("\"1234\" is shorter than minLength, 5 code points", () -> grammar.parse("1234"));
+        assertMessage("\"éééé\" is shorter than minLength, 5 code points", () -> parser.parseLong("éééé"));
+        assertMessage("\"" + "1".repeat(40) + "...\" is longer than maxLength, 40 code points",
                 () -> grammar.parse("1".repeat(41)));
-        assertMessage("\"" + "€".repeat(14) + "\" is longer than maxLength, 40 UTF-8 bytes",
-                () -> parser.parseDouble("€".repeat(14)));
+        assertMessage("\"" + PAIR.repeat(40) + "...\" is longer than maxLength, 40 code points",
+                () -> parser.parseDouble(PAIR.repeat(41)));
         assertMessage("\"12e39\" has more digits than maxLength, 40, when written out",
                 () -> parser.parseBigInteger("12e39"));
         assertMessage("\"1e128\" has more digits than maxLength, 128, when written out", () -> integral(NumberGrammar.JSON)
@@ -637,8 +649,8 @@ class LengthLimitTest {
                 .map(cells -> cells[2].strip() + " to " + cells[3].strip()).toList();
         String stated = limit + " to " + String.format(Locale.ROOT, "%,d", NumberGrammar.GREATEST_MAX_LENGTH);
         assertEquals(List.of(stated, stated), defaults);
-        assertTrue(readme.contains("A text of more than " + limit + " UTF-8 bytes is refused for its length"));
-        assertTrue(readme.contains("to " + limit + " UTF-8 bytes unless"));
+        assertTrue(readme.contains("A text of more than " + limit + " code points is refused for its length"));
+        assertTrue(readme.contains("to " + limit + " code points unless"));
     }
 
     /** The README's examples, as they stand there. */

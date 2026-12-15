@@ -1,10 +1,14 @@
 package io.ltr8.number;
 
+import io.ltr8.unicode.units.Quote;
+
 /**
  * Thrown by a {@code parse} of {@link NumberGrammar}, and by {@link NumberRefusal#throwing()} in any read of
  * {@link NumberParser} given it, when a text is not of the grammar's form or names a value the read's target does not
  * hold. {@link #reason()} and {@link #index()} say what was wrong and where, and are the same in every port of this
- * library; the message is for reading, and may change.
+ * library; the message is for reading, and may change. It quotes the text as every {@code ltr8} library quotes text it
+ * refused, by ltr8-unicode-units' quotation: its first 40 code points, each control, separator and invisible character
+ * escaped. It holds nothing more of the text.
  *
  * <p>An index counts from the start of the sequence given, so where a range of it was read the index is into the
  * caller's own buffer. Every character of the text before it is ASCII, so its offset into the text is the same counted
@@ -75,7 +79,7 @@ public final class NumberSyntaxException extends IllegalArgumentException {
     }
 
     private static String message(Reason reason, int index, CharSequence text, int begin, int end) {
-        String quoted = Quoting.quote(text, begin, end);
+        String quoted = Quote.of(text, begin, end);
         return switch (reason) {
             case CHARACTER -> quoted + " has a character out of place at index " + index;
             case END -> quoted + " ends at index " + index + " before its form is complete";
