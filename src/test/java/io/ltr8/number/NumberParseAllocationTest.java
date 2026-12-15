@@ -18,9 +18,9 @@ import org.junit.jupiter.api.Test;
  * answers with a value it holds. The README's tables state these figures as JDK 25.0.2 gives them.
  *
  * <p>A read that hands its text to the JDK costs what the JDK running it does, so it is held to exactly the bytes of
- * the calls it is made of, measured beside it. Only a raised exception is held to a ceiling: its stack trace grows with
- * the caller's stack. A text is read in place, so each read is measured whole, as a range of a larger buffer and from
- * a {@code StringBuilder}.
+ * the calls it is made of, measured beside it. Every other figure is held exactly, a raised exception's with the
+ * caller's stack made up to {@link AllocationProbe#CALLER_DEPTH} frames. A text is read in place, so each read is
+ * measured whole, as a range of a larger buffer and from a {@code StringBuilder}.
  */
 class NumberParseAllocationTest {
 
@@ -86,8 +86,8 @@ class NumberParseAllocationTest {
                 () -> longSink = PARSER.parseLong(BUFFER, FRACTION_BEGIN, FRACTION_END, LONG_SENTINEL));
         ledger.none("parseLong out of range refused, a held sentinel",
                 () -> longSink = PARSER.parseLong(BUFFER, WIDE_BEGIN, WIDE_END, LONG_SENTINEL));
-        ledger.throwsAtMost("parseLong refused \"" + REFUSED + "\"", NumberSyntaxException.class,
-                () -> longSink = PARSER.parseLong(REFUSED), 3_730);
+        ledger.throwsExactly("parseLong refused \"" + REFUSED + "\"", NumberSyntaxException.class,
+                () -> longSink = PARSER.parseLong(REFUSED), 2_984);
 
         ledger.sameAs("parseDouble \"" + DECIMAL + "\"", () -> doubleSink = PARSER.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
@@ -154,8 +154,8 @@ class NumberParseAllocationTest {
         ledger.none("parseLong refused by max, a held sentinel",
                 () -> longSink = BELOW_INTEGER.parseLong(BUFFER, INTEGER_BEGIN, INTEGER_END,
                         LONG_SENTINEL));
-        ledger.throwsAtMost("parseLong refused by max", NumberConstraintException.class,
-                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 3_740);
+        ledger.throwsExactly("parseLong refused by max", NumberConstraintException.class,
+                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_992);
         ledger.sameAs("parseDouble, bounds", () -> doubleSink = BOUNDED.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
         BigDecimal bound = new BigDecimal(DECIMAL);
@@ -228,8 +228,8 @@ class NumberParseAllocationTest {
             ledger.none("tryParse" + of, () -> sink = NumberGrammar.JSON.tryParse(text));
             ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
         }
-        ledger.throwsAtMost("parse refused for its length", NumberConstraintException.class,
-                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 3_910);
+        ledger.throwsExactly("parse refused for its length", NumberConstraintException.class,
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 3_184);
     }
 
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
@@ -324,7 +324,7 @@ class NumberParseAllocationTest {
                 () -> sink = Optional.of(decimalForm()));
         ledger.noneBeyond("parse \"" + DECIMAL + "\"", () -> sink = NumberGrammar.JSON.parse(DECIMAL),
                 () -> sink = decimalForm());
-        ledger.throwsAtMost("parse refused \"" + REFUSED + "\"", NumberSyntaxException.class,
-                () -> sink = NumberGrammar.JSON.parse(REFUSED), 3_730);
+        ledger.throwsExactly("parse refused \"" + REFUSED + "\"", NumberSyntaxException.class,
+                () -> sink = NumberGrammar.JSON.parse(REFUSED), 2_984);
     }
 }

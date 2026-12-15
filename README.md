@@ -375,7 +375,7 @@ Bytes allocated per call, under `NumberGrammar.JSON`, for `1234567890123`, `-122
 refused for `12x`. **Beyond the value** is what a successful call allocates and drops: its bytes less those of the
 value built directly. A `long` and a `double` are no object, so every byte of those reads is beyond. A thrown refusal
 is the exception, its message and its stack trace, most of it the stack trace, which grows with the caller's stack:
-these were measured with the read called from a frame 94 deep. A refusal function returning a value it holds is
+these were measured with the stack made up to 100 frames below the call. A refusal function returning a value it holds is
 measured for each read.
 
 The text is scanned in place, so a whole text, a range `[begin, end)` and a `StringBuilder` cost the same to scan;
@@ -430,7 +430,8 @@ range besides, the JDK reading no other sequence. A conversion of its own could 
 without either; at 64 to 120 bytes a read, it is not written.
 
 Measured on JDK 25.0.2 (Oracle HotSpot, 64-bit, arm64), with compressed oops and class pointers and without compact
-object headers, **in the interpreter** (`-Xint`). The interpreter allocates exactly what the bytecode does, the same
+object headers, the layout every JDK from 21 to 26 has by default and `parseAllocation` sets on 27 and later,
+**in the interpreter** (`-Xint`). The interpreter allocates exactly what the bytecode does, the same
 on every run; compiled code only allocates less. So each figure is the most a call allocates.
 
 A hex float's figures are the JDK's own read, and so the JDK's: on Java 21, `Double.parseDouble` allocates 584 bytes
@@ -439,8 +440,8 @@ figures that are a JDK call's move with the JDK in the same way.
 
 `NumberParseAllocationTest` holds the reads to these on whichever JDK runs it, and not the JDK to its own figures. Where
 a figure is zero it asserts zero. Where a read is made of JDK calls it asserts exactly what those calls allocate, made
-beside it. Where an exception is raised it asserts a ceiling, a quarter above the figure here, as the stack trace is
-the caller's. `./gradlew parseAllocation` runs it, and `test` runs it.
+beside it. Where an exception is raised it asserts the figure here exactly, with the caller's stack made up to 100
+frames, the same on JDK 21, 25 and 27. `./gradlew parseAllocation` runs it, and `test` runs it.
 
 ## Speed
 
