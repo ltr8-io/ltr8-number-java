@@ -17,11 +17,11 @@ public final class NumberConstraintException extends IllegalArgumentException {
     /** The option that refused the text or its value, in the order a read judges them. */
     public enum Constraint {
 
-        /** The text has fewer UTF-8 bytes than the grammar's {@code minLength}. It may be no number. */
+        /** The text has fewer code points than the grammar's {@code minLength}. It may be no number. */
         MIN_LENGTH,
 
         /**
-         * The text has more UTF-8 bytes than the grammar's {@code maxLength}, and nothing more is said of it: it may
+         * The text has more code points than the grammar's {@code maxLength}, and nothing more is said of it: it may
          * be no number. Or, in a {@code BigInteger} or a {@code BigDecimal} read, the value of a text with an exponent has
          * more digits than that when it is written out with none.
          */

@@ -2,7 +2,7 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
-import io.ltr8.unicode.units.Utf8;
+import io.ltr8.unicode.units.CodePoints;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -59,13 +59,14 @@ import java.util.Optional;
  * {@code hex-float} has no form here: {@link NumberParser#parseHexFloat} and {@link NumberParser#parseHexFloat32} read
  * its value.
  *
- * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} UTF-8 bytes is refused for its length</b> by every entry point
- * but {@code scan}, unless {@link Builder#maxLength} sets another limit, of {@value #GREATEST_MAX_LENGTH} at most. The limit
- * is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone surrogate, which has
- * no UTF-8, counts three: a text past it is refused with a {@link NumberConstraintException}
+ * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} code points is refused for its length</b> by every entry
+ * point but {@code scan}, unless {@link Builder#maxLength} sets another limit, of {@value #GREATEST_MAX_LENGTH} at most.
+ * The limit is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone
+ * surrogate counts one: a text past it is refused with a {@link NumberConstraintException}
  * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
  * {@link NumberSyntaxException}. {@link Builder#minLength} refuses a text in the same way, where a caller sets it. Each
- * limits the text: {@code 1e999} is five bytes. A {@code BigInteger} and a {@code BigDecimal} read of a
+ * limits the text: {@code 1e999} is five code points. A limit of n reads at most 2n UTF-16 units of a text to judge it,
+ * and none of a longer one. A {@code BigInteger} and a {@code BigDecimal} read of a
  * {@link NumberParser} hold the second on the value's digits too.
  *
  * <p>Text is read in place, by index, from any {@link CharSequence}, whole or as a range {@code [begin, end)}. It must
@@ -88,7 +89,7 @@ public final class NumberGrammar {
     static final int TOO_MANY_DIGITS = -4;
 
     /**
-     * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} bytes or fewer: every switch off
+     * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} code points or fewer: every switch off
      * and the default limit. {@link #builder()} builds the same grammar under another limit.
      */
     public static final NumberGrammar JSON = builder().build();
@@ -99,7 +100,7 @@ public final class NumberGrammar {
     final boolean radixPrefixes;
     final boolean specialValues;
     private final int minLength;
-    /** The most UTF-8 bytes of a text, and the most digits of an integer read from a decimal. */
+    /** The most code points of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
 
     private NumberGrammar(Builder builder) {
@@ -112,7 +113,7 @@ public final class NumberGrammar {
         this.maxLength = builder.maxLength;
     }
 
-    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} bytes. */
+    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} code points. */
     public static Builder builder() {
         return new Builder();
     }
@@ -305,8 +306,8 @@ public final class NumberGrammar {
 
     /** {@link #TOO_SHORT} or {@link #TOO_LONG} where an option refuses the length, else {@link NumberScanner#MATCH}. */
     private int lengthRefusal(CharSequence text, int begin, int end) {
-        return Utf8.isShorterThan(text, begin, end, minLength) ? TOO_SHORT
-                : Utf8.isLongerThan(text, begin, end, maxLength) ? TOO_LONG : NumberScanner.MATCH;
+        return CodePoints.isShorterThan(text, begin, end, minLength) ? TOO_SHORT
+                : CodePoints.isLongerThan(text, begin, end, maxLength) ? TOO_LONG : NumberScanner.MATCH;
     }
 
     /**
@@ -323,8 +324,8 @@ public final class NumberGrammar {
             return refusal.constraint(text, begin, end, broken);
         }
         throw new NumberConstraintException(broken, switch (refused) {
-            case TOO_SHORT -> "is shorter than minLength, " + minLength + " UTF-8 bytes";
-            case TOO_LONG -> "is longer than maxLength, " + maxLength + " UTF-8 bytes";
+            case TOO_SHORT -> "is shorter than minLength, " + minLength + " code points";
+            case TOO_LONG -> "is longer than maxLength, " + maxLength + " code points";
             default -> "has more digits than maxLength, " + maxLength + ", when written out";
         }, text, begin, end);
     }
@@ -384,19 +385,19 @@ public final class NumberGrammar {
         }
 
         /**
-         * The fewest UTF-8 bytes a text may have: none is refused for being short until it is given. It counts as
+         * The fewest code points a text may have: none is refused for being short until it is given. It counts as
          * {@link #maxLength} does, and 0 admits every length. One above {@value #DEFAULT_MAX_LENGTH} is above
          * {@code maxLength}'s default, so a caller that sets it sets {@code maxLength} too.
          */
-        public Builder minLength(int bytes) {
-            minLength = bytes;
+        public Builder minLength(int codePoints) {
+            minLength = codePoints;
             return this;
         }
 
         /**
-         * The most UTF-8 bytes a text may have, or the range where one is read. Every number is ASCII, so its bytes
-         * are its characters: signs, points, separators, prefixes and letters, and both parts of a {@code rational} or a
-         * {@code complex}. A character past ASCII is two to four, and a lone surrogate three. The limit is 1 to
+         * The most code points a text may have, or the range where one is read: signs, points, separators, prefixes and
+         * letters, and both parts of a {@code rational} or a {@code complex}. A character past ASCII is one, a surrogate
+         * pair one, and a lone surrogate one. The limit is 1 to
          * {@value #GREATEST_MAX_LENGTH}, and {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is
          * not held to it.
          *
@@ -404,8 +405,8 @@ public final class NumberGrammar {
          * integer, since a short text writes many: under the default, {@code 1e127} is read and {@code 1e128} is
          * refused. To limit the size of a value, set the parser's {@code max}.
          */
-        public Builder maxLength(int bytes) {
-            maxLength = bytes;
+        public Builder maxLength(int codePoints) {
+            maxLength = codePoints;
             return this;
         }
 

@@ -3,8 +3,8 @@
 A Java library, `io.ltr8.number`, that reads a number's text in full and gives its exact value: RFC 8259's `number`,
 and the forms other standards define. Its runtime dependencies are of the ltr8 family alone: it may depend on another
 ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units (`io.ltr8:ltr8-unicode-units`, module
-`io.ltr8.unicode.units`), not yet released: a text's length in UTF-8, and the quotation of a refused text, are that
-library's, and this one holds no copy of them. Where the JDK answers one of those questions alike and faster,
+`io.ltr8.unicode.units`), not yet released: a text's length in code points, and the quotation of a refused text, are
+that library's, and this one holds no copy of them. Where the JDK answers one of those questions alike and faster,
 ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
 `NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
@@ -185,15 +185,15 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
 - **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
-  UTF-8 bytes until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
+  code points until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
   is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has
   no index. `parseBigInteger` and `parseBigDecimal` hold `maxLength` on the digits of a decimal's
   value written out, after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the
   figure the README states.
-- **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `Utf8.isShorterThan` and
-  `Utf8.isLongerThan`, a lone surrogate three bytes and a pair four. Neither answers a number. Each reads no more
-  of the text than tells, and none of a text of more characters than the limit (`LengthLimitTest`, through every
-  read, against the count written out).
+- **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `CodePoints.isShorterThan`
+  and `CodePoints.isLongerThan`, a lone surrogate one code point and a pair one. Neither answers a number. Each
+  reads no more of the text than tells, at most 2n UTF-16 units under a limit of n, and none of a text of more
+  (`LengthLimitTest`, through every read, against the count written out, and by a count of the units read).
 - **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
   need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
