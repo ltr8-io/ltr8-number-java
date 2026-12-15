@@ -87,7 +87,7 @@ class NumberParseAllocationTest {
         ledger.none("parseLong out of range refused, a held sentinel",
                 () -> longSink = PARSER.parseLong(BUFFER, WIDE_BEGIN, WIDE_END, LONG_SENTINEL));
         ledger.throwsExactly("parseLong refused \"" + REFUSED + "\"", NumberSyntaxException.class,
-                () -> longSink = PARSER.parseLong(REFUSED), 2_984);
+                () -> longSink = PARSER.parseLong(REFUSED), 2_880);
 
         ledger.sameAs("parseDouble \"" + DECIMAL + "\"", () -> doubleSink = PARSER.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
@@ -155,7 +155,7 @@ class NumberParseAllocationTest {
                 () -> longSink = BELOW_INTEGER.parseLong(BUFFER, INTEGER_BEGIN, INTEGER_END,
                         LONG_SENTINEL));
         ledger.throwsExactly("parseLong refused by max", NumberConstraintException.class,
-                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_992);
+                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_792);
         ledger.sameAs("parseDouble, bounds", () -> doubleSink = BOUNDED.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
         BigDecimal bound = new BigDecimal(DECIMAL);
@@ -229,7 +229,7 @@ class NumberParseAllocationTest {
             ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
         }
         ledger.throwsExactly("parse refused for its length", NumberConstraintException.class,
-                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 3_184);
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_888);
     }
 
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
@@ -325,6 +325,6 @@ class NumberParseAllocationTest {
         ledger.noneBeyond("parse \"" + DECIMAL + "\"", () -> sink = NumberGrammar.JSON.parse(DECIMAL),
                 () -> sink = decimalForm());
         ledger.throwsExactly("parse refused \"" + REFUSED + "\"", NumberSyntaxException.class,
-                () -> sink = NumberGrammar.JSON.parse(REFUSED), 2_984);
+                () -> sink = NumberGrammar.JSON.parse(REFUSED), 2_880);
     }
 }

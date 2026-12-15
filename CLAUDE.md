@@ -3,8 +3,8 @@
 A Java library, `io.ltr8.number`, that reads a number's text in full and gives its exact value: RFC 8259's `number`,
 and the forms other standards define. Its runtime dependencies are of the ltr8 family alone: it may depend on another
 ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units (`io.ltr8:ltr8-unicode-units`, module
-`io.ltr8.unicode.units`), at 1.0.0: a text's length in code points, and the quotation of a refused text, are
-that library's, and this one holds no copy of them. Where the JDK answers one of those questions alike and faster,
+`io.ltr8.unicode.units`), at 1.0.0: a text's length in code points is that library's, and this one holds no copy
+of it. Where the JDK answers one of those questions alike and faster,
 ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
 `NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
@@ -194,9 +194,11 @@ Each is easy to break silently; the test that holds it is named.
 - **A refusal of a text the grammar or the target cannot take is a reason and an index into the
   caller's sequence**, a range's counted from the start of the caller's buffer; the message is this
   port's own (`NumberSyntaxExceptionTest`, and every case of `HubVectorsTest`, read whole and as a range).
-- **A refusal's message holds nothing of the text but quotations by ltr8-unicode-units' `Quote.of`**, each 40
-  code points at most, a syntax refusal's and a constraint's alike, and no host exception's message
-  (`RefusedTextQuotingTest`).
+- **A refusal holds nothing of the text, and is safe to log**: no message or accessor holds a character of it or a
+  value read from it, a syntax refusal's and a constraint's alike, and there is no cause, no suppressed exception and
+  no host exception's message (`RefusalHoldsNothingOfTheTextTest`).
+- **No method of `NumberRefusal` has a default**, so a refusal of lambdas throws only where they do; `of` makes one of
+  a function for each (`LengthLimitTest.everyRefusalMethodIsRequired`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
   form and before the bounds, and never a special value or a zero (`FloatReadsTest`).

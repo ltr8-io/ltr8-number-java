@@ -324,10 +324,10 @@ public final class NumberGrammar {
             return refusal.constraint(text, begin, end, broken);
         }
         throw new NumberConstraintException(broken, switch (refused) {
-            case TOO_SHORT -> "is shorter than minLength, " + minLength + " code points";
-            case TOO_LONG -> "is longer than maxLength, " + maxLength + " code points";
-            default -> "has more digits than maxLength, " + maxLength + ", when written out";
-        }, text, begin, end);
+            case TOO_SHORT -> "the text is shorter than minLength, " + minLength + " code points";
+            case TOO_LONG -> "the text is longer than maxLength, " + maxLength + " code points";
+            default -> "the value has more digits than maxLength, " + maxLength + ", when written out";
+        });
     }
 
     private void refuseUnless(Rule rule, CharSequence text, int begin, int end) {

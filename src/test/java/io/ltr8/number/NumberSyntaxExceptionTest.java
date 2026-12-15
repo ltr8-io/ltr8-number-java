@@ -68,18 +68,16 @@ class NumberSyntaxExceptionTest {
     }
 
     @Test
-    void theMessageQuotesTheTextEscapedAndCut() {
-        assertEquals("\"1ex\" has a character out of place at index 2", refusal(() -> ALL_ON.parse("1ex")).getMessage());
-        assertEquals("\"1e\" ends at index 2 before its form is complete",
+    void theMessageStatesTheReasonAndTheIndexAndNothingOfTheText() {
+        assertEquals("a character out of place at index 2", refusal(() -> ALL_ON.parse("1ex")).getMessage());
+        assertEquals("the text ends at index 2 before its form is complete",
                 refusal(() -> ALL_ON.parse("1e")).getMessage());
-        assertEquals("\"1\\u000A\" has a character out of place at index 1",
-                refusal(() -> ALL_ON.parse("1\n")).getMessage());
+        assertEquals("a character out of place at index 1", refusal(() -> ALL_ON.parse("1\n")).getMessage());
         String run = "1".repeat(50) + "x";
-        assertEquals("\"" + "1".repeat(40) + "...\" has a character out of place at index 50",
-                refusal(() -> ALL_ON.parse(run)).getMessage());
-        assertEquals("\".inf\" is a special value, which the target does not hold",
+        assertEquals("a character out of place at index 50", refusal(() -> ALL_ON.parse(run)).getMessage());
+        assertEquals("a special value at index 0, which the target does not hold",
                 refusal(() -> NumberParser.builder(ALL_ON).build().parseLong(".inf")).getMessage());
-        assertEquals("\"1e400\" is outside the range the target holds",
+        assertEquals("a value at index 0 outside the range the target holds",
                 refusal(() -> NumberParser.builder(ALL_ON).refuseOverflow(true).build().parseDouble("1e400")).getMessage());
     }
 }

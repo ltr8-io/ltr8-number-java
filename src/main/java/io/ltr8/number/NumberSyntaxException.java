@@ -1,14 +1,11 @@
 package io.ltr8.number;
 
-import io.ltr8.unicode.units.Quote;
-
 /**
  * Thrown by a {@code parse} of {@link NumberGrammar}, and by {@link NumberRefusal#throwing()} in any read of
  * {@link NumberParser} given it, when a text is not of the grammar's form or names a value the read's target does not
  * hold. {@link #reason()} and {@link #index()} say what was wrong and where, and are the same in every port of this
- * library; the message is for reading, and may change. It quotes the text as every {@code ltr8} library quotes text it
- * refused, by ltr8-unicode-units' quotation: its first 40 code points, each control, separator and invisible character
- * escaped. It holds nothing more of the text.
+ * library; the message is for reading, and may change. It states the reason and the index and holds nothing of the
+ * text, so that a refusal is safe to log; a caller that shows its text quotes it itself.
  *
  * <p>An index counts from the start of the sequence given, so where a range of it was read the index is into the
  * caller's own buffer. Every character of the text before it is ASCII, so its offset into the text is the same counted
@@ -62,8 +59,14 @@ public final class NumberSyntaxException extends IllegalArgumentException {
     private final Reason reason;
     private final int index;
 
-    NumberSyntaxException(Reason reason, int index, CharSequence text, int begin, int end) {
-        super(message(reason, index, text, begin, end));
+    NumberSyntaxException(Reason reason, int index) {
+        super(switch (reason) {
+            case CHARACTER -> "a character out of place at index " + index;
+            case END -> "the text ends at index " + index + " before its form is complete";
+            case DECIMAL -> "a decimal, written so at index " + index + ", where an integer is read";
+            case SPECIAL_VALUE -> "a special value at index " + index + ", which the target does not hold";
+            case RANGE -> "a value at index " + index + " outside the range the target holds";
+        });
         this.reason = reason;
         this.index = index;
     }
@@ -76,16 +79,5 @@ public final class NumberSyntaxException extends IllegalArgumentException {
     /** The index, from 0, the {@link Reason} names. */
     public int index() {
         return index;
-    }
-
-    private static String message(Reason reason, int index, CharSequence text, int begin, int end) {
-        String quoted = Quote.of(text, begin, end);
-        return switch (reason) {
-            case CHARACTER -> quoted + " has a character out of place at index " + index;
-            case END -> quoted + " ends at index " + index + " before its form is complete";
-            case DECIMAL -> quoted + " is written as a decimal, at index " + index + ", where an integer is read";
-            case SPECIAL_VALUE -> quoted + " is a special value, which the target does not hold";
-            case RANGE -> quoted + " is outside the range the target holds";
-        };
     }
 }

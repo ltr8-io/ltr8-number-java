@@ -28,8 +28,8 @@ Nothing is released yet.
 
 - Java 21 or later: the jar is compiled with `--release 21`.
 - One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0.0
-  (`io.ltr8:ltr8-unicode-units`, module `io.ltr8.unicode.units`), which counts a text's code points and quotes a
-  refused one, and none outside the ltr8 libraries.
+  (`io.ltr8:ltr8-unicode-units`, module `io.ltr8.unicode.units`), which counts a text's code points, and none
+  outside the ltr8 libraries.
 
 The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, exporting the package
 `io.ltr8.number`.
@@ -170,9 +170,11 @@ A grammar's entry points refuse with the first two; the last three are a `Number
 its options exclude with a `NumberConstraintException` instead (below). `1e` is refused at its
 end, not at the `e`: no text that `e` begins is a number, so the scan commits to the exponent and finds it missing.
 
-A refusal's message quotes the text as every ltr8 library quotes text it refused, by ltr8-unicode-units' quotation: in
-double quotes, its first 40 code points, each control, separator and invisible character escaped, and `...` where more
-follow. The message holds nothing more of the text, a `NumberConstraintException`'s as a `NumberSyntaxException`'s.
+**A refusal holds nothing of the text, and is safe to log**: no character of it and no value read from it. A
+`NumberSyntaxException`'s message states the reason and the index, counted in the caller's own sequence, as `a
+character out of place at index 4`; a `NumberConstraintException`'s the option, and a length's figure where the read
+knows it, as `the value is greater than max`. A refusal has no cause. A caller that wants to show its text quotes it
+itself, with ltr8-unicode-units' `io.ltr8.unicode.units.Quote`.
 
 ### The limit on a text's length
 
@@ -197,8 +199,8 @@ at 617.
 is refused for its length whether or not it is a number. A code point is one or two UTF-16 units, so
 a limit of n reads at most 2n units of a text: one of more than 2n is refused before any is read, and
 the cost does not grow with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
-`MAX_LENGTH`, and its message states the limit, as `is longer than maxLength, 128 code points`, or
-`has more digits than maxLength, 128, when written out`. A text that is no number is a
+`MAX_LENGTH`, and its message states the limit, as `the text is longer than maxLength, 128 code points`, or
+`the value has more digits than maxLength, 128, when written out`. A text that is no number is a
 `NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint` for the one and its
 `syntax` for the other.
 
@@ -343,17 +345,17 @@ does, and `0x1p100000000` what `0x1p1` does.
 ### The caller's refusal
 
 The whole-text reads throw. The ranged read takes a `NumberRefusal<T>`, which answers a refusal and returns the read's
-result or throws: the caller's own exception, or a value standing for the refused one. Its one abstract method,
-`syntax`, receives the sequence, the range, the reason and the index; `constraint` receives the sequence, the range
-and the constraint broken, and throws what the whole-text reads throw unless it is overridden. With both given, a
-refusal builds no library exception. A caller that writes `syntax` alone, as one lambda, is thrown a
-`NumberConstraintException` for a text whose length the grammar refuses, whether or not its parser has a bound.
-`NumberRefusal.throwing()` is the one the whole-text reads use.
+result or throws: the caller's own exception, or a value standing for the refused one. `syntax` receives the
+sequence, the range, the reason and the index; `constraint` receives the sequence, the range and the constraint broken.
+Neither has a default, since both may be called: every grammar has a limit on a text's length, whether or not the
+parser has a bound. `NumberRefusal.of(syntax, constraint)` makes a refusal of a lambda for each, and a refusal so made
+builds no library exception. A kind the caller does not answer itself it passes on to `throwing()`'s, the one the
+whole-text reads use.
 
 ```java
-long n = parser.parseLong(buffer, begin, end, (text, b, e, reason, index) -> {
+long n = parser.parseLong(buffer, begin, end, NumberRefusal.of((text, b, e, reason, index) -> {
     throw new BadRequest("not an integer at " + index);
-});
+}, NumberRefusal.<Long>throwing()::constraint));
 ```
 
 A `long`, `double` or `float` read returns its primitive and boxes nothing; it unboxes what a refusal returns, so a box
@@ -385,7 +387,7 @@ each is measured.
 
 | Entry point | Returns | Beyond the value, on success | Refusal, throwing | Refusal, not throwing |
 |---|---|---|---|---|
-| `parseLong`, whole, ranged or a `StringBuilder`, separators and a radix included | `long` | 0 | 2,984 | 0, of the form, a decimal or the range |
+| `parseLong`, whole, ranged or a `StringBuilder`, separators and a radix included | `long` | 0 | 2,880 | 0, of the form, a decimal or the range |
 | `parseDouble`, a whole `String` | `double` | 64: `Double.parseDouble`'s own, the same as calling it | | 0 |
 | `parseDouble`, a range, or another `CharSequence` | `double` | 120: the range as a `String` (56), and the 64 | | 0 |
 | `parseBigInteger`, a value a `long` holds | `BigInteger` (64) | 0 | | 0 |
@@ -393,7 +395,7 @@ each is measured.
 | the same, a range | `BigInteger` (288) | 72: the range as a `String`, which `new BigInteger` takes | | 0 |
 | `parseBigDecimal`, an integer a `long` holds | `BigDecimal` (40) | 0 | | 0 |
 | `parseBigDecimal`, `-122.4194155`, whole or ranged | `BigDecimal` (40) | 40: the characters copied for the JDK's constructor, as `new BigDecimal(String)` copies them | | 0 |
-| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,992, refused by a constraint | 0 |
+| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,792, refused by a constraint | 0 |
 | `parseDouble` under bounds, the value not at a bound's `double` | `double` | 64, as without them | | |
 | `parseDouble` at a bound's `double`, or under a `multipleOf` | `double` | 184 and 456 in all: the 64, and the text's exact value to settle the verdict | | |
 | `parseBigInteger` under bounds, a value a `long` holds | `BigInteger` (64) | 0 | | |
@@ -403,7 +405,7 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 2,984; 3,184 for a text past the limit | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,888 for a text past the limit | |
 | `parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |

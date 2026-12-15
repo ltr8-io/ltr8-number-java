@@ -64,6 +64,11 @@ class NumberParserTest {
             this.index = index;
             return sentinel;
         }
+
+        @Override
+        public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint) {
+            return NumberRefusal.<T>throwing().constraint(text, begin, end, constraint);
+        }
     }
 
     private static final Long LONG_SENTINEL = Long.MIN_VALUE + 7;
@@ -523,7 +528,7 @@ class NumberParserTest {
                 () -> ALL_ON.parseLong(buffer, 5, 8, NumberRefusal.throwing()));
         assertEquals(Reason.DECIMAL, e.reason());
         assertEquals(6, e.index());
-        assertEquals("\"1.5\" is written as a decimal, at index 6, where an integer is read", e.getMessage());
+        assertEquals("a decimal, written so at index 6, where an integer is read", e.getMessage());
         assertThrows(IndexOutOfBoundsException.class, () -> ALL_ON.parseLong(buffer, 5, 40, recorder));
         assertThrows(NullPointerException.class, () -> ALL_ON.parseLong(buffer, 1, 3, null));
     }

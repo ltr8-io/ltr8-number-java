@@ -172,18 +172,18 @@ class FloatReadsTest {
     void anOverflowIsRefusedAtTheNumbersFirstCharacter() {
         Double held = -7.25;
         List<String> told = new ArrayList<>();
-        NumberRefusal<Double> refusal = (text, begin, end, reason, index) -> {
+        NumberRefusal<Double> refusal = NumberRefusal.of((text, begin, end, reason, index) -> {
             told.add(reason + " " + index + " of " + begin + " to " + end);
             return held;
-        };
+        }, NumberRefusal.<Double>throwing()::constraint);
         assertEquals(held, REFUSING.parseDouble("[-1e999]", 1, 7, refusal));
         assertEquals(held, REFUSING.parseHexFloat("[-0x1p9999]", 1, 10, refusal));
         assertEquals(List.of("RANGE 1 of 1 to 7", "RANGE 1 of 1 to 10"), told);
         Float heldFloat = -7.25f;
-        NumberRefusal<Float> single = (text, begin, end, reason, index) -> {
+        NumberRefusal<Float> single = NumberRefusal.of((text, begin, end, reason, index) -> {
             told.add(reason + " " + index + " of " + begin + " to " + end);
             return heldFloat;
-        };
+        }, NumberRefusal.<Float>throwing()::constraint);
         told.clear();
         assertEquals(heldFloat, REFUSING.parseBinary32("[-1e99]", 1, 6, single));
         assertEquals(heldFloat, REFUSING.parseHexFloat32("[-0x1p999]", 1, 9, single));

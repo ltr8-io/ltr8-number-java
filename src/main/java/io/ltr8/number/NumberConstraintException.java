@@ -1,14 +1,13 @@
 package io.ltr8.number;
 
-import io.ltr8.unicode.units.Quote;
-
 /**
- * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#constraint} unless a
- * caller overrides it, when an option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a
- * text, whatever it holds, and a parser's other options the value of a number its target holds. It is a different type
- * from {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart
- * from a text the read cannot take. It has no index. {@link #constraint()} names the option; the message is for reading,
- * and may change. It quotes the text as {@link NumberSyntaxException}'s does, and holds nothing more of it.
+ * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when an
+ * option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it holds, and a
+ * parser's other options the value of a number its target holds. It is a different type from
+ * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
+ * a text the read cannot take. It has no index. {@link #constraint()} names the option; the message is for reading,
+ * and may change. It states the option, and a length's figure where the read knows it, and holds nothing of the text
+ * or its value, so that a refusal is safe to log.
  */
 public final class NumberConstraintException extends IllegalArgumentException {
 
@@ -48,21 +47,21 @@ public final class NumberConstraintException extends IllegalArgumentException {
 
     private final Constraint constraint;
 
-    NumberConstraintException(Constraint constraint, CharSequence text, int begin, int end) {
+    NumberConstraintException(Constraint constraint) {
         this(constraint, switch (constraint) {
-            case MIN_LENGTH -> "is shorter than minLength";
-            case MAX_LENGTH -> "is longer than maxLength, as written or when written out with no exponent";
-            case MIN -> "is less than min";
-            case EXCLUSIVE_MIN -> "is not greater than exclusiveMin";
-            case MAX -> "is greater than max";
-            case EXCLUSIVE_MAX -> "is not less than exclusiveMax";
-            case MULTIPLE_OF -> "is not a multiple of multipleOf";
-        }, text, begin, end);
+            case MIN_LENGTH -> "the text is shorter than minLength";
+            case MAX_LENGTH -> "the text is longer than maxLength, as written or when written out with no exponent";
+            case MIN -> "the value is less than min";
+            case EXCLUSIVE_MIN -> "the value is not greater than exclusiveMin";
+            case MAX -> "the value is greater than max";
+            case EXCLUSIVE_MAX -> "the value is not less than exclusiveMax";
+            case MULTIPLE_OF -> "the value is not a multiple of multipleOf";
+        });
     }
 
-    /** {@code broken} says of the text, quoted before it, how it breaks {@code constraint}. */
-    NumberConstraintException(Constraint constraint, String broken, CharSequence text, int begin, int end) {
-        super(Quote.of(text, begin, end) + " " + broken);
+    /** {@code message} states how the text or its value breaks {@code constraint}, and nothing of either. */
+    NumberConstraintException(Constraint constraint, String message) {
+        super(message);
         this.constraint = constraint;
     }
 

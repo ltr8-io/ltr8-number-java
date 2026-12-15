@@ -1,0 +1,168 @@
+package io.ltr8.number;
+
+import static io.ltr8.number.TestGrammars.ALL_ON;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberSyntaxException.Reason;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.nio.CharBuffer;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+
+/**
+ * A refusal holds nothing of the text, nor of a value made from it, and is safe to log. By every read, whole and
+ * ranged, syntax, length and constraint, no message and no accessor holds three characters in a row of the refused
+ * text, and there is no cause and no suppressed exception. The refused texts are chosen to share no three characters
+ * with the library's own wording or with the options' values, which a message may state.
+ */
+class RefusalHoldsNothingOfTheTextTest {
+
+    /** A read of {@code [begin, end)} of {@code text}, refused through {@code refusal}. */
+    @FunctionalInterface
+    private interface Read {
+        Object read(CharSequence text, int begin, int end, NumberRefusal<Object> refusal);
+    }
+
+    /** A refused text and the reads that refuse it, whole and ranged. */
+    private record Case(String text, Executable whole, Read ranged) {
+    }
+
+    private static final NumberParser PARSER = NumberParser.builder(ALL_ON).refuseOverflow(true).build();
+    private static final NumberParser JSON = NumberParser.builder(NumberGrammar.JSON).allowIntegralDecimals(true).build();
+    private static final NumberGrammar LEAST = NumberGrammar.builder().minLength(20).build();
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static <T> NumberRefusal<T> as(NumberRefusal<Object> refusal) {
+        return (NumberRefusal) refusal;
+    }
+
+    private static List<Case> cases() {
+        NumberParser least = NumberParser.builder(LEAST).build();
+        NumberParser bounded = NumberParser.builder(NumberGrammar.JSON).min(new BigDecimal("100"))
+                .max(new BigDecimal("1000")).build();
+        NumberParser exclusive = NumberParser.builder(NumberGrammar.JSON).exclusiveMin(new BigDecimal("100"))
+                .exclusiveMax(new BigDecimal("1000")).build();
+        NumberParser even = NumberParser.builder(NumberGrammar.JSON).multipleOf(new BigDecimal("2")).build();
+        return List.of(
+                new Case("7654x", () -> ALL_ON.parse("7654x"), (t, b, e, r) -> ALL_ON.parse(t, b, e)),
+                new Case("7654e", () -> ALL_ON.parse("7654e"), (t, b, e, r) -> ALL_ON.parse(t, b, e)),
+                new Case("77/x", () -> ALL_ON.parseRational("77/x"), (t, b, e, r) -> ALL_ON.parseRational(t, b, e)),
+                new Case("77+7q", () -> ALL_ON.parseComplex("77+7q"), (t, b, e, r) -> ALL_ON.parseComplex(t, b, e)),
+                new Case("76.54", () -> PARSER.parseLong("76.54"), (t, b, e, r) -> PARSER.parseLong(t, b, e, as(r))),
+                new Case(".inf", () -> PARSER.parseBigInteger(".inf"),
+                        (t, b, e, r) -> PARSER.parseBigInteger(t, b, e, as(r))),
+                new Case("-.inf", () -> PARSER.parseBigDecimal("-.inf"),
+                        (t, b, e, r) -> PARSER.parseBigDecimal(t, b, e, as(r))),
+                new Case("99999999999999999999", () -> PARSER.parseLong("99999999999999999999"),
+                        (t, b, e, r) -> PARSER.parseLong(t, b, e, as(r))),
+                new Case("9e999", () -> PARSER.parseDouble("9e999"), (t, b, e, r) -> PARSER.parseDouble(t, b, e, as(r))),
+                new Case("9e99", () -> PARSER.parseBinary32("9e99"),
+                        (t, b, e, r) -> PARSER.parseBinary32(t, b, e, as(r))),
+                new Case("0x1p9999", () -> PARSER.parseHexFloat("0x1p9999"),
+                        (t, b, e, r) -> PARSER.parseHexFloat(t, b, e, as(r))),
+                new Case("0x1p999", () -> PARSER.parseHexFloat32("0x1p999"),
+                        (t, b, e, r) -> PARSER.parseHexFloat32(t, b, e, as(r))),
+                new Case("7654", () -> LEAST.parse("7654"), (t, b, e, r) -> LEAST.parse(t, b, e)),
+                new Case("7654", () -> least.parseLong("7654"), (t, b, e, r) -> least.parseLong(t, b, e, as(r))),
+                new Case("7".repeat(200), () -> JSON.parseDouble("7".repeat(200)),
+                        (t, b, e, r) -> JSON.parseDouble(t, b, e, as(r))),
+                new Case("7e999", () -> JSON.parseBigInteger("7e999"),
+                        (t, b, e, r) -> JSON.parseBigInteger(t, b, e, as(r))),
+                new Case("77", () -> bounded.parseLong("77"), (t, b, e, r) -> bounded.parseLong(t, b, e, as(r))),
+                new Case("7777", () -> bounded.parseDouble("7777"),
+                        (t, b, e, r) -> bounded.parseDouble(t, b, e, as(r))),
+                new Case("77.5", () -> exclusive.parseBigDecimal("77.5"),
+                        (t, b, e, r) -> exclusive.parseBigDecimal(t, b, e, as(r))),
+                new Case("7777", () -> exclusive.parseBigInteger("7777"),
+                        (t, b, e, r) -> exclusive.parseBigInteger(t, b, e, as(r))),
+                new Case("777", () -> even.parseBinary32("777"), (t, b, e, r) -> even.parseBinary32(t, b, e, as(r))));
+    }
+
+    @Test
+    void noRefusalHoldsTheTextOrACause() {
+        Set<Reason> reasons = EnumSet.noneOf(Reason.class);
+        Set<Constraint> constraints = EnumSet.noneOf(Constraint.class);
+        int refusals = 0;
+        for (Case each : cases()) {
+            String buffer = "«" + each.text() + "»";
+            int end = 1 + each.text().length();
+            NumberRefusal<Object> passedOn = NumberRefusal.of(NumberRefusal.throwing()::syntax,
+                    NumberRefusal.throwing()::constraint);
+            List<Executable> reads = List.of(each.whole(),
+                    () -> each.ranged().read(each.text(), 0, each.text().length(), NumberRefusal.throwing()),
+                    () -> each.ranged().read(buffer, 1, end, NumberRefusal.throwing()),
+                    () -> each.ranged().read(new StringBuilder(buffer), 1, end, NumberRefusal.throwing()),
+                    () -> each.ranged().read(CharBuffer.wrap(buffer), 1, end, passedOn));
+            for (Executable read : reads) {
+                RuntimeException thrown = assertThrows(IllegalArgumentException.class, read, each::text);
+                assertHoldsNothingOf(each.text(), thrown);
+                if (thrown instanceof NumberSyntaxException syntax) {
+                    reasons.add(syntax.reason());
+                } else {
+                    constraints.add(((NumberConstraintException) thrown).constraint());
+                }
+                refusals++;
+            }
+        }
+        assertEquals(EnumSet.allOf(Reason.class), reasons);
+        assertEquals(EnumSet.allOf(Constraint.class), constraints);
+        assertEquals(105, refusals);
+    }
+
+    @Test
+    void aMessageStatesTheReasonTheIndexAndTheLimitAlone() {
+        assertEquals("a character out of place at index 4", message(() -> ALL_ON.parse("7654x")));
+        assertEquals("a character out of place at index 5", message(() -> ALL_ON.parse("«7654x»", 1, 6)));
+        assertEquals("the text is shorter than minLength, 20 code points", message(() -> LEAST.parse("7654")));
+        assertEquals("the value has more digits than maxLength, 128, when written out",
+                message(() -> JSON.parseBigInteger("7e999")));
+        assertEquals("the value is less than min", message(() -> NumberParser.builder(NumberGrammar.JSON)
+                .min(new BigDecimal("100")).build().parseLong("77")));
+    }
+
+    private static String message(Executable read) {
+        return assertThrows(IllegalArgumentException.class, read).getMessage();
+    }
+
+    /** No three characters in a row of {@code refused} are in the message or in what an accessor returns. */
+    private static void assertHoldsNothingOf(String refused, RuntimeException thrown) {
+        assertNull(thrown.getCause(), thrown::toString);
+        assertEquals(0, thrown.getSuppressed().length, thrown::toString);
+        List<String> said = new ArrayList<>();
+        said.add(thrown.getMessage());
+        for (Method method : thrown.getClass().getDeclaredMethods()) {
+            if (!Modifier.isPublic(method.getModifiers()) || Modifier.isStatic(method.getModifiers())
+                    || method.getParameterCount() != 0) {
+                continue;
+            }
+            Object answer;
+            try {
+                answer = method.invoke(thrown);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(method.toString(), e);
+            }
+            if (answer instanceof String string) {
+                said.add(string);
+            } else if (!(answer instanceof Enum<?>) && !(answer instanceof Integer)) {
+                fail(method + " answers " + answer + ", which may be made from the input");
+            }
+        }
+        for (String each : said) {
+            for (int i = 0; i + 3 <= refused.length(); i++) {
+                String piece = refused.substring(i, i + 3);
+                assertFalse(each.contains(piece), () -> refused + ": " + each);
+            }
+        }
+    }
+}

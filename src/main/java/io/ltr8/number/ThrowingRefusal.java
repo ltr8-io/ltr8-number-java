@@ -1,8 +1,8 @@
 package io.ltr8.number;
 
 /**
- * {@link NumberRefusal#throwing()}: the one place a {@link NumberSyntaxException} is built, so that its constructor
- * stays out of the public surface and a caller wanting it passes this refusal.
+ * {@link NumberRefusal#throwing()}, by which the library's exceptions' constructors stay out of the public surface: a
+ * caller wanting them passes this refusal.
  */
 final class ThrowingRefusal implements NumberRefusal<Object> {
 
@@ -13,6 +13,11 @@ final class ThrowingRefusal implements NumberRefusal<Object> {
 
     @Override
     public Object syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason, int index) {
-        throw new NumberSyntaxException(reason, index, text, begin, end);
+        throw new NumberSyntaxException(reason, index);
+    }
+
+    @Override
+    public Object constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint) {
+        throw new NumberConstraintException(constraint);
     }
 }
