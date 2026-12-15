@@ -1,7 +1,11 @@
 # ltr8-number — a number's text and its value
 
 A Java library, `io.ltr8.number`, that reads a number's text in full and gives its exact value: RFC 8259's `number`,
-and the forms other standards define. Its runtime dependencies are of the ltr8 family alone, and it has none.
+and the forms other standards define. Its runtime dependencies are of the ltr8 family alone: it may depend on another
+ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units (`io.ltr8:ltr8-unicode-units`, module
+`io.ltr8.unicode.units`), not yet released: a text's length in UTF-8, and the quotation of a refused text, are that
+library's, and this one holds no copy of them. Where the JDK answers one of those questions alike and faster,
+ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
 `NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
 range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
@@ -43,6 +47,7 @@ pull request such a message names is that repository's (`litterat/ltr8-io-tson-j
 ## Build
 
 ```
+scripts/fetch-units.sh           # ltr8-unicode-units at the commit UNITS_PIN names, into .units/
 scripts/fetch-suite.sh           # the conformance suite at the hub commit SUITE_PIN names, into .suite/
 ./gradlew build                  # compiles, generates the Javadoc (doclint) and runs the tests
 ./gradlew test --tests "io.ltr8.number.<a test class>"
@@ -58,6 +63,15 @@ JDKs on the development machine are installed with SDKMAN, one directory a versi
 `~/.sdkman/candidates/java/` (list it for what is there): `JAVA_HOME=~/.sdkman/candidates/java/<version> ./gradlew build`.
 
 The module is `io.ltr8.number`, and exports the one package of that name.
+
+ltr8-unicode-units is built from its source until it is released. `scripts/fetch-units.sh` copies
+ltr8-io/ltr8-unicode-units-java at the commit `UNITS_PIN` names into `.units/`, from the sibling
+`../ltr8-unicode-units-java` when that holds the commit and otherwise from GitHub, and `settings.gradle.kts` includes
+`.units/` as a build, so that `io.ltr8:ltr8-unicode-units:1.0.0-SNAPSHOT` resolves to it. The settings refuse a
+`.units/` that is missing or at another commit, before any task runs. CI runs the script before the build. `.units/`
+is ignored by git and is in no jar. Moving `UNITS_PIN` is a change of its own, with the tests run at the new commit.
+The script, and the settings' lines that include `.units/`, are the same in every ltr8 library that depends on
+ltr8-unicode-units this way: nothing in them names this library.
 
 The tests include the project's conformance suite, which `HubVectorsTest` reads through `HubSuite` from
 `.suite/cases/`: the hub's `conformance/cases/` at the commit `SUITE_PIN` names, whose `README.md` is the contract the
@@ -128,7 +142,10 @@ Run these and report the results; fix what fails.
 
 ## Releasing
 
-A release waits for the owner's word for that version, and it is the one thing here that does. It goes to Maven
+A release waits for the owner's word for that version, and it is the one thing here that does. It waits for
+ltr8-unicode-units' release too: a POM that names a snapshot is no release, so nothing is published to Maven Central
+until ltr8-unicode-units is, and the release's pull request then takes out `UNITS_PIN`, `scripts/fetch-units.sh`,
+the settings' `includeBuild` and CI's fetch, and names the version released. It goes to Maven
 Central as one signed archive, and once published it is permanent. The version released is the project's: every port
 releases it, each by its own steps, under the rules of the hub's `docs/releasing.md`. Only Gradle's own plugins take
 part; the upload is `curl`.
@@ -146,8 +163,8 @@ part; the upload is `curl`.
 
 ## Conventions
 
-- Java 21. A runtime dependency is another ltr8 library and nothing outside the family, and there is none; JUnit
-  (Jupiter) for tests only.
+- Java 21. A runtime dependency is another ltr8 library and nothing outside the family, and there is one,
+  ltr8-unicode-units; JUnit (Jupiter) for tests only.
 - **A comment says why, never what.** The code says what it does and a test's name says what must hold. A comment
   earns its place with the invariant a reader would break or the reason the obvious alternative is wrong. Present
   tense, current contract: no dates, no "used to", no "no longer". An edit deletes the comments it makes untrue.
@@ -173,11 +190,10 @@ Each is easy to break silently; the test that holds it is named.
   no index. `parseBigInteger` and `parseBigDecimal` hold `maxLength` on the digits of a decimal's
   value written out, after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the
   figure the README states.
-- **A text's length is asked before its scan, as two questions**: `Utf8Length.isShorterThan` and
-  `isLongerThan`. Neither is made from the other, and neither answers a number. Each reads no more of the
-  text than tells: at 128 bytes, none of a number of 42 characters or fewer, and none of a text of more
-  characters than the limit (`Utf8LengthTest`, against the count written out; `LengthLimitTest`, through
-  every read).
+- **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `Utf8.isShorterThan` and
+  `Utf8.isLongerThan`, a lone surrogate three bytes and a pair four. Neither answers a number. Each reads no more
+  of the text than tells, and none of a text of more characters than the limit (`LengthLimitTest`, through every
+  read, against the count written out).
 - **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
   need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
@@ -189,9 +205,11 @@ Each is easy to break silently; the test that holds it is named.
   value read from a form makes `255` and `0xFF`, `2/4` and `1/2` equal (`NumberGrammarTest`, `RationalTest`), and every
   typed read agrees with its form's value under every grammar (`NumberParserTest`).
 - **A refusal of a text the grammar or the target cannot take is a reason and an index into the
-  caller's sequence**, a range's counted from the start of the caller's buffer; the message, which
-  quotes the text escaped and cut, is this port's own (`NumberSyntaxExceptionTest`,
-  `RefusedTextQuotingTest`, and every case of `HubVectorsTest`, read whole and as a range).
+  caller's sequence**, a range's counted from the start of the caller's buffer; the message is this
+  port's own (`NumberSyntaxExceptionTest`, and every case of `HubVectorsTest`, read whole and as a range).
+- **A refusal's message holds nothing of the text but quotations by ltr8-unicode-units' `Quote.of`**, each 40
+  code points at most, a syntax refusal's and a constraint's alike, and no host exception's message
+  (`RefusedTextQuotingTest`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
   form and before the bounds, and never a special value or a zero (`FloatReadsTest`).
@@ -220,3 +238,5 @@ Each is easy to break silently; the test that holds it is named.
   each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a
   read allocates measures them again and changes the table in the same change. Where an exception is raised, the stack
   trace is the caller's, and the test holds a ceiling a quarter above the README's figure.
+- **The module requires `java.base` and `io.ltr8.unicode.units` alone, neither transitively**, and exports the one
+  package: no type of ltr8-unicode-units is in the surface (`ModuleTest`).

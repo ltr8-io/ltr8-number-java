@@ -1,12 +1,14 @@
 package io.ltr8.number;
 
+import io.ltr8.unicode.units.Quote;
+
 /**
  * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#constraint} unless a
  * caller overrides it, when an option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a
  * text, whatever it holds, and a parser's other options the value of a number its target holds. It is a different type
  * from {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart
  * from a text the read cannot take. It has no index. {@link #constraint()} names the option; the message is for reading,
- * and may change.
+ * and may change. It quotes the text as {@link NumberSyntaxException}'s does, and holds nothing more of it.
  */
 public final class NumberConstraintException extends IllegalArgumentException {
 
@@ -57,7 +59,7 @@ public final class NumberConstraintException extends IllegalArgumentException {
 
     /** {@code broken} says of the text, quoted before it, how it breaks {@code constraint}. */
     NumberConstraintException(Constraint constraint, String broken, CharSequence text, int begin, int end) {
-        super(Quoting.quote(text, begin, end) + " " + broken);
+        super(Quote.of(text, begin, end) + " " + broken);
         this.constraint = constraint;
     }
 

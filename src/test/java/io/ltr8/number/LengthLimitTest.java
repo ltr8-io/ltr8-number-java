@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
+import io.ltr8.unicode.units.Quote;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -232,7 +233,7 @@ class LengthLimitTest {
             }
             String expected = bytes < min ? "MIN_LENGTH" : bytes > max ? TOO_LONG
                     : other < text.length() ? "CHARACTER " + other : "read " + text;
-            String of = Quoting.quote(text) + ", " + bytes + " bytes, min " + min + ", max " + max;
+            String of = Quote.of(text) + ", " + bytes + " bytes, min " + min + ", max " + max;
             NumberParser parser = integral(grammar);
             assertEquals(expected, raised(0, () -> parser.parseBigInteger(text)), of);
             // beside each end, the other half of a pair the text may begin or end with half of

@@ -27,7 +27,10 @@ Nothing is released yet.
 ## Requirements
 
 - Java 21 or later: the jar is compiled with `--release 21`.
-- No dependencies.
+- One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) (`io.ltr8:ltr8-unicode-units`,
+  module `io.ltr8.unicode.units`), which counts a text's UTF-8 and quotes a refused one, and none outside the ltr8
+  libraries. It is not yet released, so neither is this library: until it is, the build compiles it from its source
+  (see [Building](#building)).
 
 The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, exporting the package
 `io.ltr8.number`.
@@ -165,6 +168,10 @@ the grammar requires.
 A grammar's entry points refuse with the first two; the last three are a `NumberParser`'s, which refuses a value
 its options exclude with a `NumberConstraintException` instead (below). `1e` is refused at its
 end, not at the `e`: no text that `e` begins is a number, so the scan commits to the exponent and finds it missing.
+
+A refusal's message quotes the text as every ltr8 library quotes text it refused, by ltr8-unicode-units' quotation: in
+double quotes, its first 40 code points, each control, separator and invisible character escaped, and `...` where more
+follow. The message holds nothing more of the text, a `NumberConstraintException`'s as a `NumberSyntaxException`'s.
 
 ### The limit on a text's length
 
@@ -462,10 +469,17 @@ The harness is not part of the build, and no test asserts a time.
 ## Building
 
 ```
+scripts/fetch-units.sh           # fetches ltr8-unicode-units, which the build compiles from its source
 scripts/fetch-suite.sh           # fetches the project's conformance suite, which the tests read
 ./gradlew build                  # compiles, generates the Javadoc and runs the tests
 ./gradlew publishToMavenLocal    # installs io.ltr8:ltr8-number:1.0.0-SNAPSHOT in ~/.m2
 ```
+
+ltr8-unicode-units is not yet released, so the build takes it from its source: `scripts/fetch-units.sh` copies
+[ltr8-unicode-units-java](https://github.com/ltr8-io/ltr8-unicode-units-java) at the commit the file `UNITS_PIN`
+names into `.units/`, from a clone beside this repository, `../ltr8-unicode-units-java`, when it holds that commit,
+and otherwise from GitHub, and Gradle builds it as part of this build. Without it, or at another commit, the build
+stops and says to run the script.
 
 The build compiles for Java 21 on whichever JDK runs it, 21 or later, and the tests run on that JDK. To test on
 another, run the build with `JAVA_HOME` set to it.

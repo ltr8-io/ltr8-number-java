@@ -2,6 +2,7 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
+import io.ltr8.unicode.units.Utf8;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -304,8 +305,8 @@ public final class NumberGrammar {
 
     /** {@link #TOO_SHORT} or {@link #TOO_LONG} where an option refuses the length, else {@link NumberScanner#MATCH}. */
     private int lengthRefusal(CharSequence text, int begin, int end) {
-        return Utf8Length.isShorterThan(text, begin, end, minLength) ? TOO_SHORT
-                : Utf8Length.isLongerThan(text, begin, end, maxLength) ? TOO_LONG : NumberScanner.MATCH;
+        return Utf8.isShorterThan(text, begin, end, minLength) ? TOO_SHORT
+                : Utf8.isLongerThan(text, begin, end, maxLength) ? TOO_LONG : NumberScanner.MATCH;
     }
 
     /**
