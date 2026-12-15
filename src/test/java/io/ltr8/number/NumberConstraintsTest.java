@@ -719,15 +719,16 @@ class NumberConstraintsTest {
     // ── The refusal ─────────────────────────────────────────────────────
 
     @Test
-    void aRefusalLambdaOfTheSyntaxAloneThrowsWhatTheWholeTextReadThrows() {
+    void aConstraintPassedOnToTheThrowingRefusalThrowsWhatTheWholeTextReadThrows() {
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON).max(d("100")).build();
         String buffer = "[150]";
-        NumberRefusal<Long> sentinel = (text, begin, end, reason, index) -> -1L;
+        NumberRefusal<Long> sentinel = NumberRefusal.of((text, begin, end, reason, index) -> -1L,
+                NumberRefusal.<Long>throwing()::constraint);
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
                 () -> parser.parseLong(buffer, 1, 4, sentinel));
         assertEquals(Constraint.MAX, e.constraint());
-        assertEquals("\"150\" is greater than max", e.getMessage());
-        assertEquals("\"150\" is greater than max",
+        assertEquals("the value is greater than max", e.getMessage());
+        assertEquals("the value is greater than max",
                 assertThrows(NumberConstraintException.class, () -> parser.parseLong("150")).getMessage());
         assertEquals(15L, parser.parseLong(buffer, 1, 3, sentinel));
         assertEquals(-1L, parser.parseLong(buffer, 0, 3, sentinel));
@@ -737,13 +738,13 @@ class NumberConstraintsTest {
     void eachConstraintIsWorded() {
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON).exclusiveMin(d("0")).exclusiveMax(d("10"))
                 .multipleOf(d("2")).build();
-        assertEquals("\"0\" is not greater than exclusiveMin",
+        assertEquals("the value is not greater than exclusiveMin",
                 assertThrows(NumberConstraintException.class, () -> parser.parseLong("0")).getMessage());
-        assertEquals("\"10\" is not less than exclusiveMax",
+        assertEquals("the value is not less than exclusiveMax",
                 assertThrows(NumberConstraintException.class, () -> parser.parseLong("10")).getMessage());
-        assertEquals("\"3\" is not a multiple of multipleOf",
+        assertEquals("the value is not a multiple of multipleOf",
                 assertThrows(NumberConstraintException.class, () -> parser.parseLong("3")).getMessage());
-        assertEquals("\"-1\" is less than min", assertThrows(NumberConstraintException.class,
+        assertEquals("the value is less than min", assertThrows(NumberConstraintException.class,
                 () -> NumberParser.builder(NumberGrammar.JSON).min(d("0")).build().parseLong("-1")).getMessage());
     }
 }

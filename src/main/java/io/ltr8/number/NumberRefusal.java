@@ -2,6 +2,7 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
+import java.util.Objects;
 
 /**
  * Answers a read's refusal, given as arguments and not as an exception: what a ranged read of {@link NumberParser}
@@ -11,9 +12,9 @@ import io.ltr8.number.NumberSyntaxException.Reason;
  * <p>Each method receives the sequence and the range the read was given, so a function capturing nothing serves every
  * call, and calling it allocates nothing. The sequence must not be retained past the call. A {@code long},
  * {@code double} or {@code float} read unboxes what it returns: a box held in a field costs nothing, and a literal is
- * boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). {@link #constraint} throws what the
- * whole-text reads throw unless it is overridden. Every grammar has a limit on a text's length, so a caller that must
- * not be thrown at overrides it, whether or not the parser has a bound.
+ * boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). Neither method has a default: every
+ * grammar has a limit on a text's length, so {@link #constraint} may be called whether or not the parser has a bound.
+ * {@link #of} makes a refusal of a function for each.
  *
  * <p>Besides what the function allocates, a refusal costs what the read allocated before it refused. That is nothing
  * for a text of a length the grammar refuses or no number of it, for a special value, for a decimal where integral
@@ -23,7 +24,6 @@ import io.ltr8.number.NumberSyntaxException.Reason;
  *
  * @param <T> the value the read returns
  */
-@FunctionalInterface
 public interface NumberRefusal<T> {
 
     /**
@@ -43,20 +43,50 @@ public interface NumberRefusal<T> {
      * holds, and its value breaks the option.
      *
      * @return the read's result
-     * @throws NumberConstraintException unless overridden, as the whole-text reads throw it, but that its message names
-     *         the option on a length without its figure, which this method is not given
      */
-    default T constraint(CharSequence text, int begin, int end, Constraint constraint) {
-        throw new NumberConstraintException(constraint, text, begin, end);
+    T constraint(CharSequence text, int begin, int end, Constraint constraint);
+
+    /**
+     * The refusal that calls {@code syntax} for a text the read cannot take and {@code constraint} for one an option
+     * refuses, passing what the method it answers receives. A kind the caller does not answer itself it passes on to
+     * {@link #throwing()}'s, as {@code NumberRefusal.<T>throwing()::constraint}.
+     */
+    static <T> NumberRefusal<T> of(SyntaxFunction<T> syntax, ConstraintFunction<T> constraint) {
+        Objects.requireNonNull(syntax, "syntax");
+        Objects.requireNonNull(constraint, "constraint");
+        return new NumberRefusal<>() {
+            @Override
+            public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+                return syntax.syntax(text, begin, end, reason, index);
+            }
+
+            @Override
+            public T constraint(CharSequence text, int begin, int end, Constraint option) {
+                return constraint.constraint(text, begin, end, option);
+            }
+        };
     }
 
     /**
      * The refusal the whole-text reads use: it throws a {@link NumberSyntaxException} for a text the read cannot take
      * and a {@link NumberConstraintException} for a text or a value the options refuse, each with the reason, index,
-     * constraint and message they give, and returns nothing, so it serves a read of any type.
+     * constraint and message they give, and returns nothing, so it serves a read of any type. Called by a caller, as
+     * through {@link #of}, its {@link #constraint} names a length's option without its figure, which it is not given.
      */
     @SuppressWarnings("unchecked")
     static <T> NumberRefusal<T> throwing() {
         return (NumberRefusal<T>) ThrowingRefusal.INSTANCE;
+    }
+
+    /** {@link NumberRefusal#syntax} as a function of its own, which {@link #of} takes. */
+    @FunctionalInterface
+    interface SyntaxFunction<T> {
+        T syntax(CharSequence text, int begin, int end, Reason reason, int index);
+    }
+
+    /** {@link NumberRefusal#constraint} as a function of its own, which {@link #of} takes. */
+    @FunctionalInterface
+    interface ConstraintFunction<T> {
+        T constraint(CharSequence text, int begin, int end, Constraint constraint);
     }
 }

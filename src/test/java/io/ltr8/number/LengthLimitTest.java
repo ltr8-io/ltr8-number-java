@@ -1,6 +1,7 @@
 package io.ltr8.number;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,11 +10,13 @@ import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import io.ltr8.unicode.units.Quote;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -538,20 +541,18 @@ class LengthLimitTest {
     }
 
     @Test
-    void aRefusalStatesTheLimitInForce() {
+    void aRefusalStatesTheLimitInForceAndNothingOfTheText() {
         NumberGrammar grammar = NumberGrammar.builder().minLength(5).maxLength(40).build();
         NumberParser parser = integral(grammar);
-        assertMessage("\"1234\" is shorter than minLength, 5 code points", () -> grammar.parse("1234"));
-        assertMessage("\"éééé\" is shorter than minLength, 5 code points", () -> parser.parseLong("éééé"));
-        assertMessage("\"" + "1".repeat(40) + "...\" is longer than maxLength, 40 code points",
-                () -> grammar.parse("1".repeat(41)));
-        assertMessage("\"" + PAIR.repeat(40) + "...\" is longer than maxLength, 40 code points",
-                () -> parser.parseDouble(PAIR.repeat(41)));
-        assertMessage("\"12e39\" has more digits than maxLength, 40, when written out",
+        assertMessage("the text is shorter than minLength, 5 code points", () -> grammar.parse("1234"));
+        assertMessage("the text is shorter than minLength, 5 code points", () -> parser.parseLong("éééé"));
+        assertMessage("the text is longer than maxLength, 40 code points", () -> grammar.parse("1".repeat(41)));
+        assertMessage("the text is longer than maxLength, 40 code points", () -> parser.parseDouble(PAIR.repeat(41)));
+        assertMessage("the value has more digits than maxLength, 40, when written out",
                 () -> parser.parseBigInteger("12e39"));
-        assertMessage("\"1e128\" has more digits than maxLength, 128, when written out", () -> integral(NumberGrammar.JSON)
+        assertMessage("the value has more digits than maxLength, 128, when written out", () -> integral(NumberGrammar.JSON)
                 .parseBigInteger("[1e128]", 1, 6, NumberRefusal.throwing()));
-        assertMessage("\"1e-128\" has more digits than maxLength, 128, when written out",
+        assertMessage("the value has more digits than maxLength, 128, when written out",
                 () -> integral(NumberGrammar.JSON).parseBigDecimal("1e-128"));
     }
 
@@ -559,18 +560,65 @@ class LengthLimitTest {
         assertEquals(message, assertThrows(NumberConstraintException.class, read::get).getMessage());
     }
 
-    /** A caller's function of {@code syntax} alone is not asked of a text past the limit: it is thrown, as a bound is. */
+    /** A length passed on to the throwing refusal's {@code constraint} is thrown without its figure, not given it. */
     @Test
-    void aRefusalLambdaOfTheSyntaxAloneThrowsForTheLength() {
-        NumberRefusal<Long> lambda = (text, begin, end, reason, index) -> -1L;
+    void aLengthPassedOnToTheThrowingRefusalIsThrown() {
+        NumberRefusal<Long> lambda = NumberRefusal.of((text, begin, end, reason, index) -> -1L,
+                NumberRefusal.<Long>throwing()::constraint);
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
                 () -> integral(NumberGrammar.JSON).parseLong("1".repeat(129), 0, 129, lambda));
         assertEquals(Constraint.MAX_LENGTH, e.constraint());
-        NumberRefusal<BigInteger> other = (text, begin, end, reason, index) -> null;
-        assertMessage("\"1e128\" is longer than maxLength, as written or when written out with no exponent",
+        NumberRefusal<BigInteger> other = NumberRefusal.of((text, begin, end, reason, index) -> null,
+                NumberRefusal.<BigInteger>throwing()::constraint);
+        assertMessage("the text is longer than maxLength, as written or when written out with no exponent",
                 () -> integral(NumberGrammar.JSON).parseBigInteger("1e128", 0, 5, other));
         NumberGrammar two = NumberGrammar.builder().minLength(2).build();
-        assertMessage("\"1\" is shorter than minLength", () -> integral(two).parseBigInteger("1", 0, 1, other));
+        assertMessage("the text is shorter than minLength", () -> integral(two).parseBigInteger("1", 0, 1, other));
+    }
+
+    /** Each kind reaches its own function, and none of the library's: no default throws in its place. */
+    @Test
+    void aRefusalMadeByOfAnswersEachKindByItsOwnFunction() {
+        List<String> told = new ArrayList<>();
+        NumberRefusal<BigDecimal> refusal = NumberRefusal.of((text, begin, end, reason, index) -> {
+            told.add("syntax " + reason + " " + index);
+            return BigDecimal.ONE;
+        }, (text, begin, end, constraint) -> {
+            told.add("constraint " + constraint + " " + begin + " " + end);
+            return BigDecimal.TEN;
+        });
+        NumberParser bounded = NumberParser.builder(NumberGrammar.builder().minLength(2).build())
+                .max(new BigDecimal("100")).build();
+        assertEquals(BigDecimal.ONE, bounded.parseBigDecimal("[12x]", 1, 4, refusal));
+        assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[1]", 1, 2, refusal));
+        assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[150]", 1, 4, refusal));
+        assertEquals(List.of("syntax CHARACTER 3", "constraint MIN_LENGTH 1 2", "constraint MAX 1 4"), told);
+        assertThrows(NullPointerException.class, () -> NumberRefusal.of(null, NumberRefusal.throwing()::constraint));
+        assertThrows(NullPointerException.class, () -> NumberRefusal.of(NumberRefusal.throwing()::syntax, null));
+    }
+
+    /** A refusal of functions that never throw never throws, for a text past every grammar's limit on its length. */
+    @Test
+    void aRefusalMadeByOfNeverThrowsForALongText() {
+        String longest = "1".repeat(100_000);
+        NumberParser parser = NumberParser.builder(NumberGrammar.JSON).build();
+        assertEquals(-1L, parser.parseLong(longest, 0, longest.length(), NumberRefusal.of(
+                (text, begin, end, reason, index) -> -1L, (text, begin, end, constraint) -> -1L)));
+        assertEquals(-1.0, parser.parseDouble(longest, 0, longest.length(), NumberRefusal.of(
+                (text, begin, end, reason, index) -> -1.0, (text, begin, end, constraint) -> -1.0)));
+        assertEquals(null, parser.parseBigInteger(longest, 0, longest.length(), NumberRefusal.of(
+                (text, begin, end, reason, index) -> null, (text, begin, end, constraint) -> null)));
+        assertEquals(null, parser.parseBigDecimal(longest, 0, longest.length(), NumberRefusal.of(
+                (text, begin, end, reason, index) -> null, (text, begin, end, constraint) -> null)));
+    }
+
+    /** The refusal is no functional interface, and none of its methods has a default. */
+    @Test
+    void everyRefusalMethodIsRequired() {
+        assertFalse(NumberRefusal.class.isAnnotationPresent(FunctionalInterface.class));
+        for (Method method : NumberRefusal.class.getDeclaredMethods()) {
+            assertFalse(method.isDefault(), method::toString);
+        }
     }
 
     // ── The longest texts there are ─────────────────────────────────────
