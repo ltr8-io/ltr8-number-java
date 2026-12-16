@@ -181,17 +181,47 @@ class DecimalExponentTest {
         assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(wide));
     }
 
+    /** The digits counted are the form's own: its leading zeros, and no {@code 0} written before a fraction it holds. */
+    @Test
+    void aFormsDigitsAreTheDigitsItHolds() {
+        NumberForm.FloatForm fraction = new NumberForm.FloatForm(Optional.empty(), Optional.empty(),
+                Optional.of("1".repeat(1_024)), Optional.empty());
+        assertEquals(1_024, NumberForms.toBigDecimal(fraction).precision());
+        NumberForm.FloatForm longer = new NumberForm.FloatForm(Optional.of(NumberForm.Sign.MINUS), Optional.empty(),
+                Optional.of("1".repeat(1_025)), Optional.empty());
+        assertEquals("the form has more than 1024 digits",
+                assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(longer)).getMessage());
+        NumberForm.FloatForm zeros = new NumberForm.FloatForm(Optional.empty(), Optional.of("0".repeat(1_023) + "1"),
+                Optional.empty(), Optional.empty());
+        assertEquals(BigDecimal.ONE, NumberForms.toBigDecimal(zeros));
+        NumberForm.FloatForm moreZeros = new NumberForm.FloatForm(Optional.empty(),
+                Optional.of("0".repeat(1_024) + "1"), Optional.empty(), Optional.empty());
+        assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(moreZeros));
+        NumberForm.FloatForm separated = new NumberForm.FloatForm(Optional.empty(), Optional.empty(),
+                Optional.of("1_".repeat(1_023) + "1"), Optional.empty());
+        assertEquals(1_024, NumberForms.toBigDecimal(separated).precision());
+    }
+
     /**
-     * The two values farthest apart that a read answers: their sum has 12,321 digits, and takes microseconds. Without
-     * the range, {@code 1e999999999} and 1 make a sum of a billion digits.
+     * The two values farthest apart that a read answers: the greatest, and the one whose last digit is the least a text
+     * of the limit reaches, its leading digit at the least exponent. Their sum has 12,442 digits under the default
+     * limit and 13,338 under the greatest, and takes microseconds. Without the range, {@code 1e999999999} and 1 make a
+     * sum of a billion digits.
      */
     @Test
     void theSlowestSumOfTwoDecimalsReadIsSoonMade() {
+        NumberParser widest = NumberParser.builder(NumberGrammar.builder().maxLength(1_024).build()).build();
         BigDecimal large = DEFAULT.parseBigDecimal("9e6144");
-        BigDecimal small = DEFAULT.parseBigDecimal("9e-6176");
+        BigDecimal small = DEFAULT.parseBigDecimal("9".repeat(122) + "e-6297");
+        BigDecimal least = widest.parseBigDecimal("9".repeat(1_018) + "e-7193");
+        assertEquals("MAX_LENGTH", decimal(DEFAULT, "9".repeat(123) + "e-6298"));
+        assertEquals(EXPONENT, decimal(DEFAULT, "9".repeat(122) + "e-6298"));
+        assertEquals("MAX_LENGTH", decimal(widest, "9".repeat(1_019) + "e-7194"));
+        assertEquals(EXPONENT, decimal(widest, "9".repeat(1_018) + "e-7194"));
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             for (int i = 0; i < 1_000; i++) {
-                assertEquals(12_321, large.add(small).precision());
+                assertEquals(12_442, large.add(small).precision());
+                assertEquals(13_338, large.add(least).precision());
             }
         });
     }
