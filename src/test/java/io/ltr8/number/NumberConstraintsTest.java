@@ -213,27 +213,27 @@ class NumberConstraintsTest {
         switch (target) {
             case LONG -> {
                 Recorder<Long> r = new Recorder<>(text, begin, end, 7L);
-                value = parser.parseLong(text, begin, end, r);
+                value = Parsers.builderOf(parser).longRefusal(r).build().parseLong(text, begin, end);
                 recorder = r;
             }
             case DOUBLE -> {
                 Recorder<Double> r = new Recorder<>(text, begin, end, 7.0);
-                value = parser.parseDouble(text, begin, end, r);
+                value = Parsers.builderOf(parser).doubleRefusal(r).build().parseDouble(text, begin, end);
                 recorder = r;
             }
             case FLOAT -> {
                 Recorder<Float> r = new Recorder<>(text, begin, end, 7.0f);
-                value = parser.parseBinary32(text, begin, end, r);
+                value = Parsers.builderOf(parser).floatRefusal(r).build().parseBinary32(text, begin, end);
                 recorder = r;
             }
             case BIG_INTEGER -> {
                 Recorder<BigInteger> r = new Recorder<>(text, begin, end, null);
-                value = parser.parseBigInteger(text, begin, end, r);
+                value = Parsers.builderOf(parser).bigIntegerRefusal(r).build().parseBigInteger(text, begin, end);
                 recorder = r;
             }
             default -> {
                 Recorder<BigDecimal> r = new Recorder<>(text, begin, end, null);
-                value = parser.parseBigDecimal(text, begin, end, r);
+                value = Parsers.builderOf(parser).bigDecimalRefusal(r).build().parseBigDecimal(text, begin, end);
                 recorder = r;
             }
         }
@@ -731,16 +731,18 @@ class NumberConstraintsTest {
     void aConstraintPassedOnToTheThrowingRefusalThrowsWhatTheWholeTextReadThrows() {
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON).max(d("100")).build();
         String buffer = "[150]";
-        NumberRefusal<Long> sentinel = NumberRefusal.of((text, begin, end, reason, index) -> -1L,
-                NumberRefusal.<Long>throwing()::constraint);
+        NumberParser sentinel = NumberParser.builder(NumberGrammar.JSON).max(d("100"))
+                .longRefusal(NumberRefusal.of((text, begin, end, reason, index) -> -1L,
+                        NumberRefusal.<Long>throwing()::constraint))
+                .build();
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
-                () -> parser.parseLong(buffer, 1, 4, sentinel));
+                () -> sentinel.parseLong(buffer, 1, 4));
         assertEquals(Constraint.MAX, e.constraint());
         assertEquals("the value is greater than max", e.getMessage());
         assertEquals("the value is greater than max",
                 assertThrows(NumberConstraintException.class, () -> parser.parseLong("150")).getMessage());
-        assertEquals(15L, parser.parseLong(buffer, 1, 3, sentinel));
-        assertEquals(-1L, parser.parseLong(buffer, 0, 3, sentinel));
+        assertEquals(15L, sentinel.parseLong(buffer, 1, 3));
+        assertEquals(-1L, sentinel.parseLong(buffer, 0, 3));
     }
 
     @Test

@@ -28,7 +28,7 @@ import org.junit.jupiter.api.function.Executable;
  */
 class RefusalHoldsNothingOfTheTextTest {
 
-    /** A read of {@code [begin, end)} of {@code text}, refused through {@code refusal}. */
+    /** A read of {@code [begin, end)} of {@code text} by a parser built with {@code refusal}, or by a grammar. */
     @FunctionalInterface
     private interface Read {
         Object read(CharSequence text, int begin, int end, NumberRefusal<Object> refusal);
@@ -47,6 +47,10 @@ class RefusalHoldsNothingOfTheTextTest {
         return (NumberRefusal) refusal;
     }
 
+    private static NumberParser.Builder bound(NumberParser parser) {
+        return Parsers.builderOf(parser);
+    }
+
     private static List<Case> cases() {
         NumberParser least = NumberParser.builder(LEAST).build();
         NumberParser bounded = NumberParser.builder(NumberGrammar.JSON).min(new BigDecimal("100"))
@@ -59,36 +63,41 @@ class RefusalHoldsNothingOfTheTextTest {
                 new Case("7654e", () -> ALL_ON.parse("7654e"), (t, b, e, r) -> ALL_ON.parse(t, b, e)),
                 new Case("77/x", () -> ALL_ON.parseRational("77/x"), (t, b, e, r) -> ALL_ON.parseRational(t, b, e)),
                 new Case("77+7q", () -> ALL_ON.parseComplex("77+7q"), (t, b, e, r) -> ALL_ON.parseComplex(t, b, e)),
-                new Case("76.54", () -> PARSER.parseLong("76.54"), (t, b, e, r) -> PARSER.parseLong(t, b, e, as(r))),
+                new Case("76.54", () -> PARSER.parseLong("76.54"),
+                        (t, b, e, r) -> bound(PARSER).longRefusal(as(r)).build().parseLong(t, b, e)),
                 new Case(".inf", () -> PARSER.parseBigInteger(".inf"),
-                        (t, b, e, r) -> PARSER.parseBigInteger(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(PARSER).bigIntegerRefusal(as(r)).build().parseBigInteger(t, b, e)),
                 new Case("-.inf", () -> PARSER.parseBigDecimal("-.inf"),
-                        (t, b, e, r) -> PARSER.parseBigDecimal(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(PARSER).bigDecimalRefusal(as(r)).build().parseBigDecimal(t, b, e)),
                 new Case("99999999999999999999", () -> PARSER.parseLong("99999999999999999999"),
-                        (t, b, e, r) -> PARSER.parseLong(t, b, e, as(r))),
-                new Case("9e999", () -> PARSER.parseDouble("9e999"), (t, b, e, r) -> PARSER.parseDouble(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(PARSER).longRefusal(as(r)).build().parseLong(t, b, e)),
+                new Case("9e999", () -> PARSER.parseDouble("9e999"),
+                        (t, b, e, r) -> bound(PARSER).doubleRefusal(as(r)).build().parseDouble(t, b, e)),
                 new Case("9e99", () -> PARSER.parseBinary32("9e99"),
-                        (t, b, e, r) -> PARSER.parseBinary32(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(PARSER).floatRefusal(as(r)).build().parseBinary32(t, b, e)),
                 new Case("0x1p9999", () -> PARSER.parseHexFloat("0x1p9999"),
-                        (t, b, e, r) -> PARSER.parseHexFloat(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(PARSER).doubleRefusal(as(r)).build().parseHexFloat(t, b, e)),
                 new Case("0x1p999", () -> PARSER.parseHexFloat32("0x1p999"),
-                        (t, b, e, r) -> PARSER.parseHexFloat32(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(PARSER).floatRefusal(as(r)).build().parseHexFloat32(t, b, e)),
                 new Case("7654", () -> LEAST.parse("7654"), (t, b, e, r) -> LEAST.parse(t, b, e)),
-                new Case("7654", () -> least.parseLong("7654"), (t, b, e, r) -> least.parseLong(t, b, e, as(r))),
+                new Case("7654", () -> least.parseLong("7654"),
+                        (t, b, e, r) -> bound(least).longRefusal(as(r)).build().parseLong(t, b, e)),
                 new Case("7".repeat(200), () -> JSON.parseDouble("7".repeat(200)),
-                        (t, b, e, r) -> JSON.parseDouble(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(JSON).doubleRefusal(as(r)).build().parseDouble(t, b, e)),
                 new Case("7e999", () -> JSON.parseBigInteger("7e999"),
-                        (t, b, e, r) -> JSON.parseBigInteger(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(JSON).bigIntegerRefusal(as(r)).build().parseBigInteger(t, b, e)),
                 new Case("7e7777", () -> JSON.parseBigDecimal("7e7777"),
-                        (t, b, e, r) -> JSON.parseBigDecimal(t, b, e, as(r))),
-                new Case("77", () -> bounded.parseLong("77"), (t, b, e, r) -> bounded.parseLong(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(JSON).bigDecimalRefusal(as(r)).build().parseBigDecimal(t, b, e)),
+                new Case("77", () -> bounded.parseLong("77"),
+                        (t, b, e, r) -> bound(bounded).longRefusal(as(r)).build().parseLong(t, b, e)),
                 new Case("7777", () -> bounded.parseDouble("7777"),
-                        (t, b, e, r) -> bounded.parseDouble(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(bounded).doubleRefusal(as(r)).build().parseDouble(t, b, e)),
                 new Case("77.5", () -> exclusive.parseBigDecimal("77.5"),
-                        (t, b, e, r) -> exclusive.parseBigDecimal(t, b, e, as(r))),
+                        (t, b, e, r) -> bound(exclusive).bigDecimalRefusal(as(r)).build().parseBigDecimal(t, b, e)),
                 new Case("7777", () -> exclusive.parseBigInteger("7777"),
-                        (t, b, e, r) -> exclusive.parseBigInteger(t, b, e, as(r))),
-                new Case("777", () -> even.parseBinary32("777"), (t, b, e, r) -> even.parseBinary32(t, b, e, as(r))));
+                        (t, b, e, r) -> bound(exclusive).bigIntegerRefusal(as(r)).build().parseBigInteger(t, b, e)),
+                new Case("777", () -> even.parseBinary32("777"),
+                        (t, b, e, r) -> bound(even).floatRefusal(as(r)).build().parseBinary32(t, b, e)));
     }
 
     @Test

@@ -214,6 +214,10 @@ Each is easy to break silently; the test that holds it is named.
   no host exception's message (`RefusalHoldsNothingOfTheTextTest`).
 - **No method of `NumberRefusal` has a default**, so a refusal of lambdas throws only where they do; `of` makes one of
   a function for each (`LengthLimitTest.everyRefusalMethodIsRequired`).
+- **A parser's refusals are bound on its builder, one for each type a read answers**, and a read, whole or ranged,
+  refuses through its own type's and no other: the hex float reads through the `double` and `float` ones. No read
+  takes a refusal, and the parser is not generic, so a `long`, `double` or `float` read boxes nothing on success
+  (`BoundRefusalTest`, `PublicSurfaceTest`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
   form and before the bounds, and never a special value or a zero (`FloatReadsTest`).

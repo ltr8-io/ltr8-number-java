@@ -201,8 +201,8 @@ a limit of n reads at most 2n units of a text: one of more than 2n is refused be
 the cost does not grow with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
 `MAX_LENGTH`, and its message states the limit, as `the text is longer than maxLength, 128 code points`, or
 `the integer has more digits than maxLength, 128, when written out`. A text that is no number is a
-`NumberSyntaxException`. A read given a `NumberRefusal` calls its `constraint` for the one and its
-`syntax` for the other.
+`NumberSyntaxException`. A parser built with a `NumberRefusal` calls its `constraint` for the one and
+its `syntax` for the other.
 
 A read that answers nothing, `tryParse` or `isValid`, answers the same for both. A caller that reads
 a token as text where it is no number must tell them apart, or a long number becomes text with
@@ -266,7 +266,7 @@ NumberParser parser = NumberParser.builder(NumberGrammar.JSON)   // a grammar, a
         .refuseOverflow(true)                                    // of a double or a float: 1e999 is RANGE
         .build();                                                // immutable, and safe to share between threads
 long id = parser.parseLong("1234567890123");                     // NumberSyntaxException if not
-double d = parser.parseDouble(buffer, begin, end, NumberRefusal.throwing());
+double d = parser.parseDouble(buffer, begin, end);               // a range of a larger CharSequence
 BigDecimal price = parser.parseBigDecimal("19.90");              // scale 2
 ```
 
@@ -355,22 +355,62 @@ does, and `0x1p100000000` what `0x1p1` does.
 
 ### The caller's refusal
 
-The whole-text reads throw. The ranged read takes a `NumberRefusal<T>`, which answers a refusal and returns the read's
-result or throws: the caller's own exception, or a value standing for the refused one. `syntax` receives the
-sequence, the range, the reason and the index; `constraint` receives the sequence, the range and the constraint broken.
-Neither has a default, since both may be called: every grammar has a limit on a text's length, whether or not the
-parser has a bound. `NumberRefusal.of(syntax, constraint)` makes a refusal of a lambda for each, and a refusal so made
-builds no library exception. A kind the caller does not answer itself it passes on to `throwing()`'s, the one the
-whole-text reads use.
+A parser throws a refusal until it is built with one of its own. The builder takes a `NumberRefusal` for each type a
+read answers, and each read, whole or ranged, refuses through the one of its type:
+
+| Builder | Reads |
+|---|---|
+| `longRefusal(NumberRefusal<Long>)` | `parseLong` |
+| `doubleRefusal(NumberRefusal<Double>)` | `parseDouble`, `parseHexFloat` |
+| `floatRefusal(NumberRefusal<Float>)` | `parseBinary32`, `parseHexFloat32` |
+| `bigIntegerRefusal(NumberRefusal<BigInteger>)` | `parseBigInteger` |
+| `bigDecimalRefusal(NumberRefusal<BigDecimal>)` | `parseBigDecimal` |
+
+A refusal returns the read's result or throws: the caller's own exception, or a value standing for the refused one.
+`syntax` receives the sequence, the range, the reason and the index; `constraint` receives the sequence, the range and
+the constraint broken. Neither has a default, since both may be called: every grammar has a limit on a text's length,
+whether or not the parser has a bound. `NumberRefusal.of(syntax, constraint)` makes a refusal of a lambda for each, and
+a refusal so made builds no library exception. A kind the caller does not answer itself it passes on to
+`throwing()`'s, the one a parser has where it is given none. A refusal given twice is the second, as an option is.
 
 ```java
-long n = parser.parseLong(buffer, begin, end, NumberRefusal.of((text, b, e, reason, index) -> {
-    throw new BadRequest("not an integer at " + index);
-}, NumberRefusal.<Long>throwing()::constraint));
+NumberParser ids = NumberParser.builder(NumberGrammar.JSON)
+        .longRefusal(NumberRefusal.of((text, b, e, reason, index) -> {
+            throw new BadRequest("not an integer at " + index);
+        }, NumberRefusal.<Long>throwing()::constraint))
+        .build();
+long n = ids.parseLong(buffer, begin, end);
 ```
 
 A `long`, `double` or `float` read returns its primitive and boxes nothing; it unboxes what a refusal returns, so a box
-held in a field costs nothing, and a literal is boxed by the function, not the read.
+held in a field costs nothing, a literal is boxed by the function, not the read, and a null throws a
+`NullPointerException`.
+
+A parser that says why a text is refused, and is not thrown, keeps the reason in its refusal and answers a value it
+holds. Whether a read was refused is whether something was kept, since a `long` has no value to spare for a refusal:
+
+```java
+final class Why<T> implements NumberRefusal<T> {
+    private final T held;
+    NumberSyntaxException.Reason reason;
+    int index;
+    NumberConstraintException.Constraint constraint;
+    Why(T held) { this.held = held; }
+    public T syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason, int index) {
+        this.reason = reason;
+        this.index = index;
+        return held;
+    }
+    public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint) {
+        this.constraint = constraint;
+        return held;
+    }
+}
+Why<Long> why = new Why<>(0L);
+NumberParser validating = NumberParser.builder(NumberGrammar.JSON).min(BigDecimal.ZERO).longRefusal(why).build();
+```
+
+A parser holding a refusal that keeps what it is given is as safe to share between threads as that refusal is.
 
 ## The values
 
@@ -391,8 +431,8 @@ Bytes allocated per call, under `NumberGrammar.JSON`, for `1234567890123`, `-122
 refused for `12x`. **Beyond the value** is what a successful call allocates and drops: its bytes less those of the
 value built directly. A `long` and a `double` are no object, so every byte of those reads is beyond. A thrown refusal
 is the exception, its message and its stack trace, most of it the stack trace, which grows with the caller's stack:
-these were measured with the stack made up to 100 frames below the call. A refusal function returning a value it holds is
-measured for each read.
+these were measured with the stack made up to 100 frames below the call. A parser built with refusals that return a
+value they hold is measured for each read, and the refusal, bound once, adds nothing to a call.
 
 The text is scanned in place, so a whole text, a range `[begin, end)` and a `StringBuilder` cost the same to scan;
 each is measured.
@@ -425,8 +465,9 @@ each is measured.
 | `parseHexFloat32`, `-0x1.91eb851eb851fp1` | `float` | 24: `Float.parseFloat`'s own | | 0 |
 | `parseBinary32`, `0x7fff_ffff` | `float` | 0 | | |
 | `parseBinary32`, `parseHexFloat` and `parseHexFloat32` under bounds, the value not at a bound's float | | as without them | | |
+| A validating parser, `parseLong` whole, ranged or a `StringBuilder`, its refusal keeping the reason and index or the constraint ([above](#the-callers-refusal)) | `long` | 0 | | 0, of the form, a decimal, the range, a bound or the length |
 
-A refusal function returning a value it holds costs what the read allocated before it refused. That
+A refusal returning a value it holds costs what the read allocated before it refused. That
 is nothing for a text whose length the grammar refuses, a text that is no number of the grammar, a
 special value, a decimal where integral decimals are not allowed, a decimal whose exponent
 `parseBigDecimal` does not take, and, in `parseLong`, an integer past a `long` or refused by a bound. A

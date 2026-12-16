@@ -41,9 +41,10 @@ import java.util.Optional;
  * is within {@code 1e400}. {@code .nan} breaks every bound, {@code .inf} every upper bound and {@code -.inf} every
  * lower, and none is a multiple.
  *
- * <p>The ranged read takes the caller's {@link NumberRefusal}, which answers a refusal in place of the library's
- * exception; {@link NumberRefusal#throwing()} is the one the whole-text reads use. Text is read in place, by index, and
- * copied only where the JDK's conversion takes a {@code String} or an array. It must not change during a call, and
+ * <p>A read refuses through the {@link NumberRefusal} of its answer's type that the parser was built with, one for each
+ * of {@code long}, {@code double}, {@code float}, {@code BigInteger} and {@code BigDecimal}, and
+ * {@link NumberRefusal#throwing()} for each not given; whole and ranged reads alike. Text is read in place, by index,
+ * and copied only where the JDK's conversion takes a {@code String} or an array. It must not change during a call, and
  * nothing retains it after the call returns.
  */
 public final class NumberParser {
@@ -70,6 +71,11 @@ public final class NumberParser {
     private final BigDecimal multipleOf;
     /** Null where no constraint is set, so that such a parser judges nothing. */
     private final NumberConstraints constraints;
+    private final NumberRefusal<Long> longRefusal;
+    private final NumberRefusal<Double> doubleRefusal;
+    private final NumberRefusal<Float> floatRefusal;
+    private final NumberRefusal<BigInteger> bigIntegerRefusal;
+    private final NumberRefusal<BigDecimal> bigDecimalRefusal;
 
     private NumberParser(Builder builder, NumberConstraints constraints) {
         this.grammar = builder.grammar;
@@ -81,9 +87,14 @@ public final class NumberParser {
         this.exclusiveMax = builder.exclusiveMax;
         this.multipleOf = builder.multipleOf;
         this.constraints = constraints;
+        this.longRefusal = builder.longRefusal;
+        this.doubleRefusal = builder.doubleRefusal;
+        this.floatRefusal = builder.floatRefusal;
+        this.bigIntegerRefusal = builder.bigIntegerRefusal;
+        this.bigDecimalRefusal = builder.bigDecimalRefusal;
     }
 
-    /** A builder reading {@code grammar}'s {@code number}, with every option off. */
+    /** A builder reading {@code grammar}'s {@code number}, with every option off and every refusal throwing. */
     public static Builder builder(NumberGrammar grammar) {
         return new Builder(Objects.requireNonNull(grammar, "grammar"));
     }
@@ -121,22 +132,24 @@ public final class NumberParser {
     }
 
     /**
-     * The {@code long} {@code text} names.
+     * The {@code long} {@code text} names, and otherwise what {@link Builder#longRefusal} answers, which by default
+     * throws.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or names no {@code long}
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public long parseLong(CharSequence text) {
-        return parseLong(text, 0, length(text), NumberRefusal.throwing());
+        return parseLong(text, 0, length(text));
     }
 
     /**
-     * The {@code long} {@code [begin, end)} of {@code text} names, and otherwise what {@code refusal} answers.
+     * As {@link #parseLong(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public long parseLong(CharSequence text, int begin, int end, NumberRefusal<Long> refusal) {
-        int refused = scan(text, begin, end, refusal);
+    public long parseLong(CharSequence text, int begin, int end) {
+        NumberRefusal<Long> refusal = longRefusal;
+        int refused = scan(text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -170,24 +183,26 @@ public final class NumberParser {
     }
 
     /**
-     * The {@code double} nearest the value {@code text} names, which may be an infinity or a zero.
+     * The {@code double} nearest the value {@code text} names, which may be an infinity or a zero, and otherwise what
+     * {@link Builder#doubleRefusal} answers, which by default throws. A special value reads as what it says, and a
+     * minus sign is kept on a zero.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity and
      *         {@link Builder#refuseOverflow} is on
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public double parseDouble(CharSequence text) {
-        return parseDouble(text, 0, length(text), NumberRefusal.throwing());
+        return parseDouble(text, 0, length(text));
     }
 
     /**
-     * The {@code double} nearest the value {@code [begin, end)} of {@code text} names, and otherwise what
-     * {@code refusal} answers. A special value reads as what it says, and a minus sign is kept on a zero.
+     * As {@link #parseDouble(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public double parseDouble(CharSequence text, int begin, int end, NumberRefusal<Double> refusal) {
-        int refused = scan(text, begin, end, refusal);
+    public double parseDouble(CharSequence text, int begin, int end) {
+        NumberRefusal<Double> refusal = doubleRefusal;
+        int refused = scan(text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -220,24 +235,25 @@ public final class NumberParser {
 
     /**
      * The {@code float} nearest the value {@code text} names, which may be an infinity or a zero: rounded once,
-     * and never through a {@code double}.
+     * and never through a {@code double}; and otherwise what {@link Builder#floatRefusal} answers, which by default
+     * throws. A special value reads as what it says, and a minus sign is kept on a zero.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or rounds to an infinity and
      *         {@link Builder#refuseOverflow} is on
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public float parseBinary32(CharSequence text) {
-        return parseBinary32(text, 0, length(text), NumberRefusal.throwing());
+        return parseBinary32(text, 0, length(text));
     }
 
     /**
-     * The {@code float} nearest the value {@code [begin, end)} of {@code text} names, and otherwise what
-     * {@code refusal} answers. A special value reads as what it says, and a minus sign is kept on a zero.
+     * As {@link #parseBinary32(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public float parseBinary32(CharSequence text, int begin, int end, NumberRefusal<Float> refusal) {
-        int refused = scan(text, begin, end, refusal);
+    public float parseBinary32(CharSequence text, int begin, int end) {
+        NumberRefusal<Float> refusal = floatRefusal;
+        int refused = scan(text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -269,7 +285,8 @@ public final class NumberParser {
     }
 
     /**
-     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero.
+     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero,
+     * and otherwise what {@link Builder#doubleRefusal} answers, which by default throws. A minus sign is kept on a zero.
      * {@link #parseDouble} reads no {@code hex-float}.
      *
      * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar, or rounds to an infinity and
@@ -277,17 +294,17 @@ public final class NumberParser {
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public double parseHexFloat(CharSequence text) {
-        return parseHexFloat(text, 0, length(text), NumberRefusal.throwing());
+        return parseHexFloat(text, 0, length(text));
     }
 
     /**
-     * The {@code double} nearest the value the {@code hex-float} {@code [begin, end)} of {@code text} names, and
-     * otherwise what {@code refusal} answers. A minus sign is kept on a zero.
+     * As {@link #parseHexFloat(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public double parseHexFloat(CharSequence text, int begin, int end, NumberRefusal<Double> refusal) {
-        int refused = scan(Rule.HEX_FLOAT, text, begin, end, refusal);
+    public double parseHexFloat(CharSequence text, int begin, int end) {
+        NumberRefusal<Double> refusal = doubleRefusal;
+        int refused = grammar.refusal(Rule.HEX_FLOAT, text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -305,24 +322,25 @@ public final class NumberParser {
 
     /**
      * The {@code float} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero:
-     * rounded once, and never through a {@code double}. {@link #parseBinary32} reads no {@code hex-float}.
+     * rounded once, and never through a {@code double}; and otherwise what {@link Builder#floatRefusal} answers, which
+     * by default throws. A minus sign is kept on a zero. {@link #parseBinary32} reads no {@code hex-float}.
      *
      * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar, or rounds to an infinity and
      *         {@link Builder#refuseOverflow} is on
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public float parseHexFloat32(CharSequence text) {
-        return parseHexFloat32(text, 0, length(text), NumberRefusal.throwing());
+        return parseHexFloat32(text, 0, length(text));
     }
 
     /**
-     * The {@code float} nearest the value the {@code hex-float} {@code [begin, end)} of {@code text} names, and
-     * otherwise what {@code refusal} answers. A minus sign is kept on a zero.
+     * As {@link #parseHexFloat32(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public float parseHexFloat32(CharSequence text, int begin, int end, NumberRefusal<Float> refusal) {
-        int refused = scan(Rule.HEX_FLOAT, text, begin, end, refusal);
+    public float parseHexFloat32(CharSequence text, int begin, int end) {
+        NumberRefusal<Float> refusal = floatRefusal;
+        int refused = grammar.refusal(Rule.HEX_FLOAT, text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -338,22 +356,24 @@ public final class NumberParser {
     }
 
     /**
-     * The {@link BigInteger} {@code text} names.
+     * The {@link BigInteger} {@code text} names, and otherwise what {@link Builder#bigIntegerRefusal} answers, which
+     * by default throws.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or names no integer
      * @throws NumberConstraintException if an option refuses its length or its value
      */
     public BigInteger parseBigInteger(CharSequence text) {
-        return parseBigInteger(text, 0, length(text), NumberRefusal.throwing());
+        return parseBigInteger(text, 0, length(text));
     }
 
     /**
-     * The {@link BigInteger} {@code [begin, end)} of {@code text} names, and otherwise what {@code refusal} answers.
+     * As {@link #parseBigInteger(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public BigInteger parseBigInteger(CharSequence text, int begin, int end, NumberRefusal<BigInteger> refusal) {
-        int refused = scan(text, begin, end, refusal);
+    public BigInteger parseBigInteger(CharSequence text, int begin, int end) {
+        NumberRefusal<BigInteger> refusal = bigIntegerRefusal;
+        int refused = scan(text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -391,24 +411,26 @@ public final class NumberParser {
     }
 
     /**
-     * The {@link BigDecimal} {@code text} names, its scale as written, but that a zero's is from 0 to 6,176.
+     * The {@link BigDecimal} {@code text} names, its scale as written, but that a zero's is from 0 to 6,176, and an
+     * integer's, of any radix, is 0; and otherwise what {@link Builder#bigDecimalRefusal} answers, which by default
+     * throws.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or a special value
      * @throws NumberConstraintException if an option refuses its length or its value, or the value's exponent is
      *         outside decimal128's, -6,176 to 6,144
      */
     public BigDecimal parseBigDecimal(CharSequence text) {
-        return parseBigDecimal(text, 0, length(text), NumberRefusal.throwing());
+        return parseBigDecimal(text, 0, length(text));
     }
 
     /**
-     * The {@link BigDecimal} {@code [begin, end)} of {@code text} names, its scale as written, and otherwise what
-     * {@code refusal} answers. An integer's scale is 0, whatever its radix, and a zero's is from 0 to 6,176.
+     * As {@link #parseBigDecimal(CharSequence)}, of {@code [begin, end)} of {@code text}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public BigDecimal parseBigDecimal(CharSequence text, int begin, int end, NumberRefusal<BigDecimal> refusal) {
-        int refused = scan(text, begin, end, refusal);
+    public BigDecimal parseBigDecimal(CharSequence text, int begin, int end) {
+        NumberRefusal<BigDecimal> refusal = bigDecimalRefusal;
+        int refused = scan(text, begin, end);
         if (refused != NumberScanner.MATCH) {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
@@ -456,14 +478,8 @@ public final class NumberParser {
      * The index the grammar's {@code number} refuses {@code [begin, end)} at, or {@link NumberGrammar#TOO_SHORT} or
      * {@link NumberGrammar#TOO_LONG}, or {@link NumberScanner#MATCH}.
      */
-    private int scan(CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
-        return scan(Rule.NUMBER, text, begin, end, refusal);
-    }
-
-    private int scan(Rule rule, CharSequence text, int begin, int end, NumberRefusal<?> refusal) {
-        int refused = grammar.refusal(rule, text, begin, end);
-        Objects.requireNonNull(refusal, "refusal");
-        return refused;
+    private int scan(CharSequence text, int begin, int end) {
+        return grammar.refusal(Rule.NUMBER, text, begin, end);
     }
 
     static int digitsBegin(CharSequence text, int begin) {
@@ -722,7 +738,10 @@ public final class NumberParser {
         return negative ? -value : value;
     }
 
-    /** The options of a {@link NumberParser}, each off or unset until given; an option given twice is the second. */
+    /**
+     * The options of a {@link NumberParser}, each off or unset until given, and its refusals, each
+     * {@link NumberRefusal#throwing()} until given; an option or a refusal given twice is the second.
+     */
     public static final class Builder {
 
         private final NumberGrammar grammar;
@@ -733,6 +752,11 @@ public final class NumberParser {
         private BigDecimal max;
         private BigDecimal exclusiveMax;
         private BigDecimal multipleOf;
+        private NumberRefusal<Long> longRefusal = NumberRefusal.throwing();
+        private NumberRefusal<Double> doubleRefusal = NumberRefusal.throwing();
+        private NumberRefusal<Float> floatRefusal = NumberRefusal.throwing();
+        private NumberRefusal<BigInteger> bigIntegerRefusal = NumberRefusal.throwing();
+        private NumberRefusal<BigDecimal> bigDecimalRefusal = NumberRefusal.throwing();
 
         private Builder(NumberGrammar grammar) {
             this.grammar = grammar;
@@ -792,7 +816,46 @@ public final class NumberParser {
         }
 
         /**
-         * The parser of these options.
+         * What {@link NumberParser#parseLong} answers, whole or ranged, in place of a {@code long} it refuses. The read
+         * unboxes what it returns.
+         */
+        public Builder longRefusal(NumberRefusal<Long> refusal) {
+            longRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /**
+         * What {@link NumberParser#parseDouble} and {@link NumberParser#parseHexFloat} answer, whole or ranged, in place
+         * of a {@code double} they refuse. The read unboxes what it returns.
+         */
+        public Builder doubleRefusal(NumberRefusal<Double> refusal) {
+            doubleRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /**
+         * What {@link NumberParser#parseBinary32} and {@link NumberParser#parseHexFloat32} answer, whole or ranged, in
+         * place of a {@code float} they refuse. The read unboxes what it returns.
+         */
+        public Builder floatRefusal(NumberRefusal<Float> refusal) {
+            floatRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /** What {@link NumberParser#parseBigInteger} answers, whole or ranged, in place of an integer it refuses. */
+        public Builder bigIntegerRefusal(NumberRefusal<BigInteger> refusal) {
+            bigIntegerRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /** What {@link NumberParser#parseBigDecimal} answers, whole or ranged, in place of a decimal it refuses. */
+        public Builder bigDecimalRefusal(NumberRefusal<BigDecimal> refusal) {
+            bigDecimalRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /**
+         * The parser of these options and refusals.
          *
          * @throws IllegalArgumentException naming the options, where one has more than
          *         {@value NumberConstraints#MOST_DIGITS} digits, or an exponent, its {@link BigDecimal#scale() scale}

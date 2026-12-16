@@ -97,13 +97,13 @@ class LengthLimitTest {
         answers.put("parse", raised(b, () -> g.parse(t, b, e)));
         answers.put("parseRational", raised(b, () -> g.parseRational(t, b, e)));
         answers.put("parseComplex", raised(b, () -> g.parseComplex(t, b, e)));
-        answers.put("parseLong", raised(b, () -> p.parseLong(t, b, e, NumberRefusal.throwing())));
-        answers.put("parseDouble", raised(b, () -> p.parseDouble(t, b, e, NumberRefusal.throwing())));
-        answers.put("parseBinary32", raised(b, () -> p.parseBinary32(t, b, e, NumberRefusal.throwing())));
-        answers.put("parseHexFloat", raised(b, () -> p.parseHexFloat(t, b, e, NumberRefusal.throwing())));
-        answers.put("parseHexFloat32", raised(b, () -> p.parseHexFloat32(t, b, e, NumberRefusal.throwing())));
-        answers.put("parseBigInteger", raised(b, () -> p.parseBigInteger(t, b, e, NumberRefusal.throwing())));
-        answers.put("parseBigDecimal", raised(b, () -> p.parseBigDecimal(t, b, e, NumberRefusal.throwing())));
+        answers.put("parseLong", raised(b, () -> p.parseLong(t, b, e)));
+        answers.put("parseDouble", raised(b, () -> p.parseDouble(t, b, e)));
+        answers.put("parseBinary32", raised(b, () -> p.parseBinary32(t, b, e)));
+        answers.put("parseHexFloat", raised(b, () -> p.parseHexFloat(t, b, e)));
+        answers.put("parseHexFloat32", raised(b, () -> p.parseHexFloat32(t, b, e)));
+        answers.put("parseBigInteger", raised(b, () -> p.parseBigInteger(t, b, e)));
+        answers.put("parseBigDecimal", raised(b, () -> p.parseBigDecimal(t, b, e)));
         if (b == 0 && e == t.length()) {
             answers.put("parse, whole", raised(0, () -> g.parse(t)));
             answers.put("parseRational, whole", raised(0, () -> g.parseRational(t)));
@@ -122,16 +122,17 @@ class LengthLimitTest {
 
     /** The same of the entry points given a refusal function, none of which raises. */
     private static Map<String, String> refused(NumberGrammar g, CharSequence t, int b, int e) {
-        NumberParser p = integral(g);
+        NumberParser.Builder p = NumberParser.builder(g).allowIntegralDecimals(true);
         return new LinkedHashMap<>(Map.of(
-                "parseHexFloat, refusal", told(Double.NaN, r -> p.parseHexFloat(t, b, e, r)),
-                "parseHexFloat32, refusal", told(Float.NaN, r -> p.parseHexFloat32(t, b, e, r)),
-                "parseBinary32, refusal", told(Float.NaN, r -> p.parseBinary32(t, b, e, r)),
-                "parseLong, refusal", told(-1L, r -> p.parseLong(t, b, e, r)),
-                "parseDouble, refusal", told(Double.NaN, r -> p.parseDouble(t, b, e, r)),
-                "parseBigInteger, refusal", told(null, (RefusingRead<BigInteger>) r -> p.parseBigInteger(t, b, e, r)),
-                "parseBigDecimal, refusal",
-                told(null, (RefusingRead<BigDecimal>) r -> p.parseBigDecimal(t, b, e, r))));
+                "parseHexFloat, refusal", told(Double.NaN, r -> p.doubleRefusal(r).build().parseHexFloat(t, b, e)),
+                "parseHexFloat32, refusal", told(Float.NaN, r -> p.floatRefusal(r).build().parseHexFloat32(t, b, e)),
+                "parseBinary32, refusal", told(Float.NaN, r -> p.floatRefusal(r).build().parseBinary32(t, b, e)),
+                "parseLong, refusal", told(-1L, r -> p.longRefusal(r).build().parseLong(t, b, e)),
+                "parseDouble, refusal", told(Double.NaN, r -> p.doubleRefusal(r).build().parseDouble(t, b, e)),
+                "parseBigInteger, refusal", told(null,
+                        (RefusingRead<BigInteger>) r -> p.bigIntegerRefusal(r).build().parseBigInteger(t, b, e)),
+                "parseBigDecimal, refusal", told(null,
+                        (RefusingRead<BigDecimal>) r -> p.bigDecimalRefusal(r).build().parseBigDecimal(t, b, e))));
     }
 
     private static void assertNothingQuiet(NumberGrammar g, CharSequence t, int b, int e) {
@@ -240,8 +241,8 @@ class LengthLimitTest {
             assertEquals(expected, raised(0, () -> parser.parseBigInteger(text)), of);
             // beside each end, the other half of a pair the text may begin or end with half of
             String buffer = "\uD835" + text + "\uDFD8";
-            assertEquals(expected, told(null, (RefusingRead<BigInteger>) r -> parser.parseBigInteger(buffer, 1,
-                    1 + text.length(), r)), of);
+            assertEquals(expected, told(null, (RefusingRead<BigInteger>) r -> Parsers.builderOf(parser)
+                    .bigIntegerRefusal(r).build().parseBigInteger(buffer, 1, 1 + text.length())), of);
             assertEquals(expected.startsWith("read"), grammar.isValid(buffer, 1, 1 + text.length()), of);
         }
     }
@@ -297,12 +298,13 @@ class LengthLimitTest {
         NumberParser parser = integral(NumberGrammar.JSON);
         for (int[] each : new int[][] {{256, 1}, {200, 57}, {129, 128}}) {
             Watched text = new Watched(each[0], "1");
-            assertEquals(TOO_LONG, told(-1L, r -> parser.parseLong(text, 0, each[0], r)));
+            assertEquals(TOO_LONG, told(-1L, r -> Parsers.builderOf(parser).longRefusal(r).build()
+                    .parseLong(text, 0, each[0])));
             assertEquals(each[1], text.read, () -> "of " + each[0] + " characters");
         }
         Watched pairs = new Watched(256, PAIR);
         NumberParser least = integral(NumberGrammar.builder().minLength(129).maxLength(1_024).build());
-        assertEquals("MIN_LENGTH", told(-1L, r -> least.parseLong(pairs, 0, 256, r)));
+        assertEquals("MIN_LENGTH", told(-1L, r -> Parsers.builderOf(least).longRefusal(r).build().parseLong(pairs, 0, 256)));
         assertEquals(256, pairs.read);
     }
 
@@ -314,7 +316,7 @@ class LengthLimitTest {
         assertEquals(TOO_LONG, raised(300, () -> NumberGrammar.JSON.parse(buffer, 300, 429)));
         assertThrows(IndexOutOfBoundsException.class, () -> NumberGrammar.JSON.parse(buffer, 300, 501));
         assertThrows(IndexOutOfBoundsException.class, () -> integral(NumberGrammar.JSON)
-                .parseLong(buffer, 0, 501, NumberRefusal.throwing()));
+                .parseLong(buffer, 0, 501));
     }
 
     @Test
@@ -330,8 +332,8 @@ class LengthLimitTest {
     private static String integer(NumberParser parser, String text) {
         String answer = raised(0, () -> parser.parseBigInteger(text));
         String buffer = "9" + text + "9";
-        assertEquals(answer, told(null, (RefusingRead<BigInteger>) r -> parser.parseBigInteger(buffer, 1,
-                1 + text.length(), r)), text);
+        assertEquals(answer, told(null, (RefusingRead<BigInteger>) r -> Parsers.builderOf(parser)
+                .bigIntegerRefusal(r).build().parseBigInteger(buffer, 1, 1 + text.length())), text);
         return answer;
     }
 
@@ -374,8 +376,8 @@ class LengthLimitTest {
     private static String decimal(NumberParser parser, String text) {
         String answer = raised(0, () -> parser.parseBigDecimal(text));
         String buffer = "9" + text + "9";
-        assertEquals(answer, told(null, (RefusingRead<BigDecimal>) r -> parser.parseBigDecimal(buffer, 1,
-                1 + text.length(), r)), text);
+        assertEquals(answer, told(null, (RefusingRead<BigDecimal>) r -> Parsers.builderOf(parser)
+                .bigDecimalRefusal(r).build().parseBigDecimal(buffer, 1, 1 + text.length())), text);
         return answer;
     }
 
@@ -479,7 +481,7 @@ class LengthLimitTest {
         assertMessage("the integer has more digits than maxLength, 40, when written out",
                 () -> parser.parseBigInteger("12e39"));
         assertMessage("the integer has more digits than maxLength, 128, when written out",
-                () -> integral(NumberGrammar.JSON).parseBigInteger("[1e128]", 1, 6, NumberRefusal.throwing()));
+                () -> integral(NumberGrammar.JSON).parseBigInteger("[1e128]", 1, 6));
     }
 
     private static void assertMessage(String message, Supplier<Object> read) {
@@ -492,15 +494,18 @@ class LengthLimitTest {
         NumberRefusal<Long> lambda = NumberRefusal.of((text, begin, end, reason, index) -> -1L,
                 NumberRefusal.<Long>throwing()::constraint);
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
-                () -> integral(NumberGrammar.JSON).parseLong("1".repeat(129), 0, 129, lambda));
+                () -> Parsers.builderOf(integral(NumberGrammar.JSON)).longRefusal(lambda).build()
+                        .parseLong("1".repeat(129), 0, 129));
         assertEquals(Constraint.MAX_LENGTH, e.constraint());
         NumberRefusal<BigInteger> other = NumberRefusal.of((text, begin, end, reason, index) -> null,
                 NumberRefusal.<BigInteger>throwing()::constraint);
         assertMessage("the text is longer than maxLength, or the integer it names has more digits than that when "
                 + "written out",
-                () -> integral(NumberGrammar.JSON).parseBigInteger("1e128", 0, 5, other));
+                () -> Parsers.builderOf(integral(NumberGrammar.JSON)).bigIntegerRefusal(other).build()
+                        .parseBigInteger("1e128", 0, 5));
         NumberGrammar two = NumberGrammar.builder().minLength(2).build();
-        assertMessage("the text is shorter than minLength", () -> integral(two).parseBigInteger("1", 0, 1, other));
+        assertMessage("the text is shorter than minLength",
+                () -> Parsers.builderOf(integral(two)).bigIntegerRefusal(other).build().parseBigInteger("1", 0, 1));
     }
 
     /** Each kind reaches its own function, and none of the library's: no default throws in its place. */
@@ -515,10 +520,10 @@ class LengthLimitTest {
             return BigDecimal.TEN;
         });
         NumberParser bounded = NumberParser.builder(NumberGrammar.builder().minLength(2).build())
-                .max(new BigDecimal("100")).build();
-        assertEquals(BigDecimal.ONE, bounded.parseBigDecimal("[12x]", 1, 4, refusal));
-        assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[1]", 1, 2, refusal));
-        assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[150]", 1, 4, refusal));
+                .max(new BigDecimal("100")).bigDecimalRefusal(refusal).build();
+        assertEquals(BigDecimal.ONE, bounded.parseBigDecimal("[12x]", 1, 4));
+        assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[1]", 1, 2));
+        assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[150]", 1, 4));
         assertEquals(List.of("syntax CHARACTER 3", "constraint MIN_LENGTH 1 2", "constraint MAX 1 4"), told);
         assertThrows(NullPointerException.class, () -> NumberRefusal.of(null, NumberRefusal.throwing()::constraint));
         assertThrows(NullPointerException.class, () -> NumberRefusal.of(NumberRefusal.throwing()::syntax, null));
@@ -528,15 +533,20 @@ class LengthLimitTest {
     @Test
     void aRefusalMadeByOfNeverThrowsForALongText() {
         String longest = "1".repeat(100_000);
-        NumberParser parser = NumberParser.builder(NumberGrammar.JSON).build();
-        assertEquals(-1L, parser.parseLong(longest, 0, longest.length(), NumberRefusal.of(
-                (text, begin, end, reason, index) -> -1L, (text, begin, end, constraint) -> -1L)));
-        assertEquals(-1.0, parser.parseDouble(longest, 0, longest.length(), NumberRefusal.of(
-                (text, begin, end, reason, index) -> -1.0, (text, begin, end, constraint) -> -1.0)));
-        assertEquals(null, parser.parseBigInteger(longest, 0, longest.length(), NumberRefusal.of(
-                (text, begin, end, reason, index) -> null, (text, begin, end, constraint) -> null)));
-        assertEquals(null, parser.parseBigDecimal(longest, 0, longest.length(), NumberRefusal.of(
-                (text, begin, end, reason, index) -> null, (text, begin, end, constraint) -> null)));
+        NumberParser parser = NumberParser.builder(NumberGrammar.JSON)
+                .longRefusal(NumberRefusal.of((text, begin, end, reason, index) -> -1L,
+                        (text, begin, end, constraint) -> -1L))
+                .doubleRefusal(NumberRefusal.of((text, begin, end, reason, index) -> -1.0,
+                        (text, begin, end, constraint) -> -1.0))
+                .bigIntegerRefusal(NumberRefusal.of((text, begin, end, reason, index) -> null,
+                        (text, begin, end, constraint) -> null))
+                .bigDecimalRefusal(NumberRefusal.of((text, begin, end, reason, index) -> null,
+                        (text, begin, end, constraint) -> null))
+                .build();
+        assertEquals(-1L, parser.parseLong(longest));
+        assertEquals(-1.0, parser.parseDouble(longest, 0, longest.length()));
+        assertEquals(null, parser.parseBigInteger(longest));
+        assertEquals(null, parser.parseBigDecimal(longest, 0, longest.length()));
     }
 
     /** The refusal is no functional interface, and none of its methods has a default. */

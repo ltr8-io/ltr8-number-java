@@ -82,27 +82,27 @@ class NumberParserTest {
         switch (target) {
             case LONG -> {
                 Recorder<Long> r = new Recorder<>(LONG_SENTINEL);
-                value = parser.parseLong(text, begin, end, r);
+                value = Parsers.builderOf(parser).longRefusal(r).build().parseLong(text, begin, end);
                 recorder = r;
             }
             case DOUBLE -> {
                 Recorder<Double> r = new Recorder<>(DOUBLE_SENTINEL);
-                value = parser.parseDouble(text, begin, end, r);
+                value = Parsers.builderOf(parser).doubleRefusal(r).build().parseDouble(text, begin, end);
                 recorder = r;
             }
             case FLOAT -> {
                 Recorder<Float> r = new Recorder<>(FLOAT_SENTINEL);
-                value = parser.parseBinary32(text, begin, end, r);
+                value = Parsers.builderOf(parser).floatRefusal(r).build().parseBinary32(text, begin, end);
                 recorder = r;
             }
             case BIG_INTEGER -> {
                 Recorder<BigInteger> r = new Recorder<>(null);
-                value = parser.parseBigInteger(text, begin, end, r);
+                value = Parsers.builderOf(parser).bigIntegerRefusal(r).build().parseBigInteger(text, begin, end);
                 recorder = r;
             }
             default -> {
                 Recorder<BigDecimal> r = new Recorder<>(null);
-                value = parser.parseBigDecimal(text, begin, end, r);
+                value = Parsers.builderOf(parser).bigDecimalRefusal(r).build().parseBigDecimal(text, begin, end);
                 recorder = r;
             }
         }
@@ -514,23 +514,23 @@ class NumberParserTest {
     void aRefusalIsAnsweredByTheCallersFunctionInTheCallersCoordinates() {
         String buffer = "[12, 1.5, 9223372036854775808]";
         Recorder<Long> recorder = new Recorder<>(LONG_SENTINEL);
-        assertEquals(12L, ALL_ON.parseLong(buffer, 1, 3, recorder));
-        assertEquals(LONG_SENTINEL, ALL_ON.parseLong(buffer, 5, 8, recorder));
+        NumberParser recording = NumberParser.builder(TestGrammars.ALL_ON).longRefusal(recorder).build();
+        assertEquals(12L, recording.parseLong(buffer, 1, 3));
+        assertEquals(LONG_SENTINEL, recording.parseLong(buffer, 5, 8));
         assertEquals(Reason.DECIMAL, recorder.reason);
         assertEquals(6, recorder.index);
         assertSame(buffer, recorder.text);
         assertEquals(5, recorder.begin);
         assertEquals(8, recorder.end);
-        assertEquals(LONG_SENTINEL, ALL_ON.parseLong(buffer, 10, 29, recorder));
+        assertEquals(LONG_SENTINEL, recording.parseLong(buffer, 10, 29));
         assertEquals(Reason.RANGE, recorder.reason);
         assertEquals(10, recorder.index);
         NumberSyntaxException e = assertThrows(NumberSyntaxException.class,
-                () -> ALL_ON.parseLong(buffer, 5, 8, NumberRefusal.throwing()));
+                () -> ALL_ON.parseLong(buffer, 5, 8));
         assertEquals(Reason.DECIMAL, e.reason());
         assertEquals(6, e.index());
         assertEquals("a decimal, written so at index 6, where an integer is read", e.getMessage());
-        assertThrows(IndexOutOfBoundsException.class, () -> ALL_ON.parseLong(buffer, 5, 40, recorder));
-        assertThrows(NullPointerException.class, () -> ALL_ON.parseLong(buffer, 1, 3, null));
+        assertThrows(IndexOutOfBoundsException.class, () -> recording.parseLong(buffer, 5, 40));
     }
 
     private static void assertRefused(NumberParser parser, Target target, String text, Reason reason, int index) {
