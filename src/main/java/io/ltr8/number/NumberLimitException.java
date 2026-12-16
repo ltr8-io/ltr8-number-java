@@ -1,13 +1,13 @@
 package io.ltr8.number;
 
 /**
- * Thrown by a read of {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when the value a text names is
- * past what the read's target holds, a bound of the library that no option moves: a caller stores the value another
- * way, or reads it with another read. It is a different type from {@link NumberConstraintException} so that a refusal
- * an option can lift is told apart from one none can. {@link #limit()} names the limit, {@link #bound()} the end of
- * its range the value is past, and {@link #index()} where the number begins, for {@link Limit#RANGE}; the message is
- * for reading, and may change. It states the limit and its figure and holds nothing of the text or its value, so that
- * a refusal is safe to log.
+ * Thrown by a read of {@link NumberParser}, by {@link NumberRefusal#throwing()} and by
+ * {@link NumberForms#toBigDecimal}, when the value a text or a form names is past what the read's target holds, a
+ * bound of the library that no option moves: a caller stores the value another way, or reads it with another read. It
+ * is a different type from {@link NumberConstraintException} so that a refusal an option can lift is told apart from
+ * one none can. {@link #limit()} names the limit, {@link #bound()} the end of its range the value is past, and
+ * {@link #index()} where the number begins, for {@link Limit#RANGE}; the message is for reading, and may change. It
+ * states the limit and its figure and holds nothing of the text or its value, so that a refusal is safe to log.
  */
 public final class NumberLimitException extends NumberParserException {
 
@@ -19,9 +19,9 @@ public final class NumberLimitException extends NumberParserException {
     public enum Limit {
 
         /**
-         * In a {@code BigDecimal} read, the value is not zero and the power of ten of its leading digit is outside
-         * IEEE 754 decimal128's, subnormals included: -6,176 to 6,144. The bound is the end it is past. It has no
-         * index.
+         * In a {@code BigDecimal} read, or {@link NumberForms#toBigDecimal}, the value is not zero and the power of
+         * ten of its leading digit is outside IEEE 754 decimal128's, subnormals included: -6,176 to 6,144. The bound
+         * is the end it is past. It has no index.
          */
         EXPONENT,
 

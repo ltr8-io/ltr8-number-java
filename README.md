@@ -296,7 +296,7 @@ whose `bound()` is the end of its range the value is past.
 
 | `limit()` | Read | What it holds | `bound()` | `index()` |
 |---|---|---|---|---|
-| `EXPONENT` | `parseBigDecimal` | the power of ten of a non-zero value's leading digit, as IEEE 754 decimal128 holds it: -6,176 to 6,144 | -6,176 or 6,144 | -1 |
+| `EXPONENT` | `parseBigDecimal`, and `NumberForms.toBigDecimal` | the power of ten of a non-zero value's leading digit, as IEEE 754 decimal128 holds it: -6,176 to 6,144 | -6,176 or 6,144 | -1 |
 | `RANGE` | `parseLong` | the value, as a `long` holds it: -2^63 to 2^63 - 1 | `Long.MIN_VALUE` or `Long.MAX_VALUE` | the number's first character |
 
 A minor version may add a limit; a caller that matches every limit keeps a default arm.
@@ -478,9 +478,11 @@ A parser holding a refusal that keeps what it is given is as safe to share betwe
 ## The values
 
 - `NumberForms.toBigInteger` and `toBigDecimal` read an integer, based-integer or float form to its exact value;
-  `toBigDecimal` answers a zero as `parseBigDecimal` does, and throws `ArithmeticException` for a value whose
-  exponent is outside decimal128's (`1e6145`), and for a form that holds more than 1,024 digits, its leading zeros
-  among them, since a form does not hold the bound of the grammar that read it.
+  `toBigDecimal` answers a zero as `parseBigDecimal` does, and refuses a value whose exponent is outside
+  decimal128's (`1e6145`) as that read refuses its text: a `NumberLimitException`, `EXPONENT`, with the end it is
+  past and index -1 ([the limits](#the-limits)). It throws `ArithmeticException` for a form that holds more than
+  1,024 digits, its leading zeros among them, since a form does not hold the bound of the grammar that read it,
+  and no grammar's text has more.
   `floatToken` writes a `float` or `double` back in the grammar with every switch on, the special values as `.nan`,
   `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
   does not hold. The bound is on a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer

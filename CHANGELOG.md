@@ -121,8 +121,10 @@ Changed:
   included, -6,176 to 6,144, and no longer holds `maxLength` on its digits written out: `1e200`,
   `1e1024` and `1e-6176` are read under the default bound, and `1e6145` and `1e-6177` are refused as
   the limit `EXPONENT` (above). A zero is read whatever its exponent, its scale held to 0 to 6,176.
-- `NumberForms.toBigDecimal` follows the same rule, and throws `ArithmeticException` for a value
-  past it, or for a form of more than 1,024 digits.
+- `NumberForms.toBigDecimal` follows the same rule, and refuses a value past it as `parseBigDecimal`
+  does, with a `NumberLimitException` of the limit `EXPONENT`, `bound()` -6,176 or 6,144 and
+  `index()` -1. It refuses a form of more than 1,024 digits, which no grammar's text holds, with
+  `ArithmeticException`.
 - `NumberForms.toBigDecimal` counts only the digits the form holds, its leading zeros among them:
   a form of 1,024 fraction digits and no integer part is read, where the `0` written before its
   fraction was counted and refused it.
