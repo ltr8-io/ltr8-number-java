@@ -11,7 +11,8 @@ import java.util.Optional;
 /**
  * Reads a {@code number} of its grammar straight to a {@code long}, a {@code double}, a {@code float}, a
  * {@link BigInteger} or a {@link BigDecimal}, building no {@link NumberForm}, and a {@code hex-float} to a
- * {@code double} or a {@code float}: from {@link #builder(NumberGrammar)}. Immutable, and safe to share between threads.
+ * {@code double} or a {@code float}: from {@link #builder(NumberGrammar)}. Immutable, and as safe to share between threads
+ * as the refusals it is built with: safe where it is given none, since {@link NumberRefusal#throwing()} keeps nothing.
  *
  * <p>Each read scans the text as {@link NumberGrammar#parse} does, or {@link NumberGrammar#isHexFloat}, and then
  * converts it, by the JDK's own conversion where one reads the text exactly. A radix prefix and separators read to the

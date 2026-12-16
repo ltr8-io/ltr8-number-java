@@ -266,7 +266,8 @@ NumberParser parser = NumberParser.builder(NumberGrammar.JSON)   // a grammar, a
         .min(BigDecimal.ZERO)                                    // and exclusiveMin, max, exclusiveMax
         .multipleOf(new BigDecimal("0.01"))
         .refuseOverflow(true)                                    // of a double or a float: 1e999 is RANGE
-        .build();                                                // immutable, and safe to share between threads
+        .build();                                                // immutable; safe to share between threads, as its
+                                                                 // refusals are the library's throwing ones (below)
 long id = parser.parseLong("1234567890123");                     // NumberSyntaxException if not
 double d = parser.parseDouble(buffer, begin, end);               // a range of a larger CharSequence
 BigDecimal price = parser.parseBigDecimal("19.90");              // scale 2
