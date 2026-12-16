@@ -77,6 +77,11 @@ entry point. It skips the cases of octets that are no UTF-8, which no `CharSeque
 `docs/differences.md` declares. Moving the pin is a change of its own, and the report gives the count of cases run and
 of those skipped, which `HubVectorsTest` asserts.
 
+A change that moves an answer before the hub holds it carries the hub's cases as they are to be in
+`src/test/hub-pending/`, files of the suite's shape: a pending case takes the place of the suite's of its id, or is
+added, and is counted with the suite's. A pending case the suite at the pin states alike fails the run, so the pin's
+move to the hub's change empties the directory.
+
 That count is not in the build's output, as Gradle does not show what a test prints. The suite's last test prints it,
 and it is kept in the test's result: `grep "cases run" build/test-results/test/*HubVectorsTest.xml`.
 
@@ -179,9 +184,14 @@ Each is easy to break silently; the test that holds it is named.
 - **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
   code points until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
   is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has
-  no index. `parseBigInteger` and `parseBigDecimal` hold `maxLength` on the digits of a decimal's
-  value written out, after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the
-  figure the README states.
+  no index. `parseBigInteger` holds `maxLength` on the digits of a decimal's integer written out,
+  after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README
+  states.
+- **A decimal's size is its exponent, not its digits written out.** `parseBigDecimal` and
+  `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to decimal128's, subnormals
+  included, -6,176 to 6,144, judged from the text before a value is made, after the length and before
+  the bounds, as the constraint `EXPONENT`, which no option moves. A zero is read whatever its
+  exponent, its scale held to 0 to 6,176 (`DecimalExponentTest`).
 - **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `CodePoints.isShorterThan`
   and `CodePoints.isLongerThan`, a lone surrogate one code point and a pair one. Neither answers a number. Each
   reads no more of the text than tells, at most 2n UTF-16 units under a limit of n, and none of a text of more
@@ -215,7 +225,8 @@ Each is easy to break silently; the test that holds it is named.
   multiplies none, and a constraint none past what its own size settles. That is 10^3402 at most for
   a decimal, and for a hex float fewer than 31,400 decimal places, as many as its digits and the
   options' places have bits (`FloatReadsTest`, `aHexFloatsExponentIsNotMultipliedOutToJudgeIt`). The
-  limit refuses `1e100000000` before a `BigInteger` or a `BigDecimal` is built. A parser's bounds
+  limit refuses `1e100000000` before a `BigInteger` is built, and the exponent's range before a
+  `BigDecimal` is. A parser's bounds
   and step have at most 1,024 digits and an exponent of 8,192 either way (`NumberConstraintsTest`,
   `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`,
   `theDigitsFollowTheLimitTheGrammarIsGiven`).
@@ -224,7 +235,7 @@ Each is easy to break silently; the test that holds it is named.
   slow for a `String` (`CharacterReadTest`, over the sources).
 - **A refusal answered without raising allocates nothing where no conversion comes before it**: of a
   text whose length an option refuses, a text that is no number of the grammar, a special value, a
-  decimal where integral decimals are not allowed, one of more digits than `parseBigDecimal` takes,
+  decimal where integral decimals are not allowed, one whose exponent `parseBigDecimal` does not take,
   and, in `parseLong`, an integer past a `long` or refused by a bound. Any other costs the
   conversion it follows (`NumberParseAllocationTest`).
 - **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,

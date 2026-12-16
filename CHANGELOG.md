@@ -1,6 +1,7 @@
 # Changelog
 
-What each version of `ltr8-number` changed. The versions are the project's, the same in every port.
+What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
+port; its patch is this port's own.
 
 ## Unreleased
 
@@ -28,6 +29,24 @@ Changed:
 
 Added: `NumberRefusal.of(SyntaxFunction, ConstraintFunction)`, with its nested functional interfaces
 `NumberRefusal.SyntaxFunction` and `NumberRefusal.ConstraintFunction`.
+
+An exact decimal is bounded by IEEE 754 decimal128's exponents, not by its digits written out
+(ltr8-io/ltr8-number#50). A caller that matches every constraint in an exhaustive `switch` adds an
+arm for the new one; one that relied on `parseBigDecimal` refusing a value of many digits written
+out bounds the value itself.
+
+Changed:
+
+- `parseBigDecimal` holds the exponent of a value's leading digit to decimal128's, subnormals
+  included, -6,176 to 6,144, and no longer holds `maxLength` on its digits written out: `1e200`,
+  `1e1024` and `1e-6176` are read under the default limit, and `1e6145` and `1e-6177` are refused as
+  the constraint `EXPONENT`. A zero is read whatever its exponent, its scale held to 0 to 6,176.
+- `NumberForms.toBigDecimal` follows the same rule, and throws `ArithmeticException` for a value
+  past it, or for a form of more than 1,024 digits.
+- `parseBigInteger` keeps `maxLength` on its integer's digits written out, and its message says
+  so: `the integer has more digits than maxLength, 128, when written out`.
+
+Added: `NumberConstraintException.Constraint.EXPONENT`, between `MAX_LENGTH` and `MIN`.
 
 ### The first release
 

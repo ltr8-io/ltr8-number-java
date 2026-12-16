@@ -79,6 +79,8 @@ class RefusalHoldsNothingOfTheTextTest {
                         (t, b, e, r) -> JSON.parseDouble(t, b, e, as(r))),
                 new Case("7e999", () -> JSON.parseBigInteger("7e999"),
                         (t, b, e, r) -> JSON.parseBigInteger(t, b, e, as(r))),
+                new Case("7e7777", () -> JSON.parseBigDecimal("7e7777"),
+                        (t, b, e, r) -> JSON.parseBigDecimal(t, b, e, as(r))),
                 new Case("77", () -> bounded.parseLong("77"), (t, b, e, r) -> bounded.parseLong(t, b, e, as(r))),
                 new Case("7777", () -> bounded.parseDouble("7777"),
                         (t, b, e, r) -> bounded.parseDouble(t, b, e, as(r))),
@@ -117,7 +119,7 @@ class RefusalHoldsNothingOfTheTextTest {
         }
         assertEquals(EnumSet.allOf(Reason.class), reasons);
         assertEquals(EnumSet.allOf(Constraint.class), constraints);
-        assertEquals(105, refusals);
+        assertEquals(110, refusals);
     }
 
     @Test
@@ -125,8 +127,10 @@ class RefusalHoldsNothingOfTheTextTest {
         assertEquals("a character out of place at index 4", message(() -> ALL_ON.parse("7654x")));
         assertEquals("a character out of place at index 5", message(() -> ALL_ON.parse("«7654x»", 1, 6)));
         assertEquals("the text is shorter than minLength, 20 code points", message(() -> LEAST.parse("7654")));
-        assertEquals("the value has more digits than maxLength, 128, when written out",
+        assertEquals("the integer has more digits than maxLength, 128, when written out",
                 message(() -> JSON.parseBigInteger("7e999")));
+        assertEquals("the value's exponent is outside decimal128's range, -6176 to 6144",
+                message(() -> JSON.parseBigDecimal("7e7777")));
         assertEquals("the value is less than min", message(() -> NumberParser.builder(NumberGrammar.JSON)
                 .min(new BigDecimal("100")).build().parseLong("77")));
     }

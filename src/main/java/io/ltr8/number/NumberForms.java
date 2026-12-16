@@ -44,15 +44,17 @@ public final class NumberForms {
     }
 
     /**
-     * The exact value of {@code f}, its scale as written, but that a zero's is never below 0. A form does not hold the
-     * limit of the grammar that read it, so its value is held to the greatest a grammar has.
+     * The exact value of {@code f}, its scale as written, but that a zero's is from 0 to 6,176. A form does not hold the
+     * limit of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent to
+     * the range a {@link NumberParser#parseBigDecimal} read holds it to.
      *
-     * @throws ArithmeticException where the value has more than 1,024 digits written out with no exponent:
-     *         {@code 1e1024}, {@code 1e-1024}
+     * @throws ArithmeticException where the form has more than 1,024 digits, or the value is not zero and the power of
+     *         ten of its leading digit is outside decimal128's, -6,176 to 6,144: {@code 1e6145}, {@code 1e-6177}
      */
     public static BigDecimal toBigDecimal(NumberForm.FloatForm f) {
         StringBuilder sb = new StringBuilder();
-        if (f.sign().filter(s -> s == NumberForm.Sign.MINUS).isPresent()) {
+        boolean negative = f.sign().filter(s -> s == NumberForm.Sign.MINUS).isPresent();
+        if (negative) {
             sb.append('-');
         }
         sb.append(f.integerPart().map(s -> s.replace("_", "")).orElse("0"));
@@ -65,9 +67,13 @@ public final class NumberForms {
             sb.append(exp.digits().replace("_", ""));
         });
         int e = NumberParser.exponentAt(sb, 0, sb.length());
-        if (NumberParser.writtenOut(sb, 0, e, sb.length()) > NumberGrammar.GREATEST_MAX_LENGTH) {
-            throw new ArithmeticException("the value has more than " + NumberGrammar.GREATEST_MAX_LENGTH
-                    + " digits when written out");
+        int digits = e - (negative ? 1 : 0) - (f.fractionDigits().isPresent() ? 1 : 0);
+        if (digits > NumberGrammar.GREATEST_MAX_LENGTH) {
+            throw new ArithmeticException("the form has more than " + NumberGrammar.GREATEST_MAX_LENGTH + " digits");
+        }
+        if (!NumberParser.withinDecimal128(sb, 0, e, sb.length())) {
+            throw new ArithmeticException("the value's exponent is outside decimal128's range, "
+                    + NumberParser.LEAST_EXPONENT + " to " + NumberParser.GREATEST_EXPONENT);
         }
         return NumberParser.decimal(sb, 0, sb.length());
     }

@@ -25,10 +25,12 @@ import java.util.Optional;
  * one that rounds to a zero.
  *
  * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others are
- * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} and
- * {@link #parseBigDecimal} refuse with {@link NumberConstraintException.Constraint#MAX_LENGTH} too a value of more digits
- * than {@code maxLength} says, counted as if it were written out with no exponent: {@code 1e-300} has 301, so a
- * {@code BigDecimal} read takes it only under a greater {@code maxLength}, and a {@code double} read under any.
+ * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} refuses with
+ * {@link NumberConstraintException.Constraint#MAX_LENGTH} too an integer of more digits than {@code maxLength} says,
+ * counted as if it were written out with no exponent: {@code 1e128} has 129. {@link #parseBigDecimal} holds the value's
+ * exponent instead, the power of ten of its leading digit, to IEEE 754 decimal128's, subnormals included: from -6,176
+ * to 6,144, so {@code 1e6144} and {@code 1e-6176} are read, and {@code 1e6145} and {@code 1e-6177} refused with
+ * {@link NumberConstraintException.Constraint#EXPONENT}. A zero is read whatever its exponent.
  *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
@@ -45,6 +47,13 @@ import java.util.Optional;
  * nothing retains it after the call returns.
  */
 public final class NumberParser {
+
+    /**
+     * The least and the greatest power of ten of a non-zero decimal's leading digit that a {@code BigDecimal} read
+     * takes: IEEE 754 decimal128's, its subnormals among them, so that every finite decimal128 is read.
+     */
+    static final int LEAST_EXPONENT = -6_176;
+    static final int GREATEST_EXPONENT = 6_144;
 
     /** {@link #negatedMagnitude}'s answers that are not a magnitude, each positive where every magnitude is not. */
     private static final long OVERFLOW = 1;
@@ -382,11 +391,11 @@ public final class NumberParser {
     }
 
     /**
-     * The {@link BigDecimal} {@code text} names, its scale as written, but that a zero's is never below 0.
+     * The {@link BigDecimal} {@code text} names, its scale as written, but that a zero's is from 0 to 6,176.
      *
      * @throws NumberSyntaxException if it is no number of the grammar, or a special value
-     * @throws NumberConstraintException if an option refuses its length or its value, or the value has more digits,
-     *         written out with no exponent, than the grammar's {@code maxLength}: {@code 1e-300} has 301
+     * @throws NumberConstraintException if an option refuses its length or its value, or the value's exponent is
+     *         outside decimal128's, -6,176 to 6,144
      */
     public BigDecimal parseBigDecimal(CharSequence text) {
         return parseBigDecimal(text, 0, length(text), NumberRefusal.throwing());
@@ -394,7 +403,7 @@ public final class NumberParser {
 
     /**
      * The {@link BigDecimal} {@code [begin, end)} of {@code text} names, its scale as written, and otherwise what
-     * {@code refusal} answers. An integer's scale is 0, whatever its radix, and a zero's is never below 0.
+     * {@code refusal} answers. An integer's scale is 0, whatever its radix, and a zero's is from 0 to 6,176.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
@@ -423,9 +432,9 @@ public final class NumberParser {
         if (radix != 10) {
             value = new BigDecimal(signed(text, s, end, radix, negative));
         } else if (e < end) {
-            // Only an exponent gives a value more digits than its text has characters.
-            if (writtenOut(text, s, e, end) > grammar.maxLength) {
-                return grammar.refuse(refusal, text, begin, end, NumberGrammar.TOO_MANY_DIGITS);
+            // Without an exponent, a text's digits put its value well within decimal128's range.
+            if (!withinDecimal128(text, s, e, end)) {
+                return refusal.constraint(text, begin, end, Constraint.EXPONENT);
             }
             value = decimal(text, begin, end);
         } else if (text instanceof String whole && begin == 0 && end == whole.length()
@@ -632,10 +641,17 @@ public final class NumberParser {
         return new BigDecimal(digits, 0, copy(text, begin, e, digits)).scaleByPowerOfTen(exponent(text, e, end));
     }
 
-    /** As {@link #exact}, but a zero keeps no power of ten above 0, which adds a digit to no number. */
+    /**
+     * As {@link #exact}, but a zero keeps no power of ten above 0, which adds a digit to no number, and none below
+     * {@link #LEAST_EXPONENT}, as decimal128 holds a zero, so that no zero's scale is one {@link #exponent} has cut.
+     */
     static BigDecimal decimal(CharSequence text, int begin, int end) {
         BigDecimal value = exact(text, begin, end);
-        return value.signum() == 0 && value.scale() < 0 ? BigDecimal.ZERO : value;
+        if (value.signum() != 0) {
+            return value;
+        }
+        return value.scale() < 0 ? BigDecimal.ZERO
+                : value.scale() > -LEAST_EXPONENT ? BigDecimal.valueOf(0, -LEAST_EXPONENT) : value;
     }
 
     /** Where the exponent of the decimal {@code [from, end)} begins, at its {@code e}: {@code end} where it has none. */
@@ -648,28 +664,39 @@ public final class NumberParser {
     }
 
     /**
-     * How many digits the decimal {@code [from, end)}, whose exponent begins at {@code e}, has written out with no
-     * exponent, and no leading zero but one before the point. They are counted and never written: past the exponents
-     * {@link #exponent} answers exactly, they are more than any limit.
+     * Whether the decimal {@code [from, end)}, whose exponent begins at {@code e}, is a zero or has its leading digit at
+     * a power of ten from {@link #LEAST_EXPONENT} to {@link #GREATEST_EXPONENT}. It is judged from the text, before a
+     * value is made: past the exponents {@link #exponent} answers exactly, the power is past either.
      */
-    static long writtenOut(CharSequence text, int from, int e, int end) {
-        int digits = 0;
-        long places = 0;
-        boolean fraction = false;
+    static boolean withinDecimal128(CharSequence text, int from, int e, int end) {
+        int integerDigits = 0;
+        int fractionZeros = 0;
+        boolean point = false;
+        boolean nonZero = false;
         for (int i = from; i < e; i++) {
             char c = NumberScanner.charAt(text, i);
             if (c == '.') {
-                fraction = true;
+                if (nonZero) {
+                    break;
+                }
+                point = true;
             } else if (c >= '0' && c <= '9') {
-                digits += digits > 0 || c != '0' ? 1 : 0;
-                places += fraction ? 1 : 0;
+                nonZero |= c != '0';
+                if (point) {
+                    if (nonZero) {
+                        break;
+                    }
+                    fractionZeros++;
+                } else if (nonZero) {
+                    integerDigits++;
+                }
             }
         }
-        places -= exponent(text, e, end);
-        if (places > 0) {
-            return Math.max(digits, places + 1);
+        if (!nonZero) {
+            return true;
         }
-        return digits == 0 ? 1 : digits - places;
+        long leading = (integerDigits > 0 ? integerDigits - 1L : -1L - fractionZeros) + exponent(text, e, end);
+        return leading >= LEAST_EXPONENT && leading <= GREATEST_EXPONENT;
     }
 
     /**

@@ -2,12 +2,13 @@ package io.ltr8.number;
 
 /**
  * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when an
- * option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it holds, and a
- * parser's other options the value of a number its target holds. It is a different type from
- * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
- * a text the read cannot take. It has no index. {@link #constraint()} names the option; the message is for reading,
- * and may change. It states the option, and a length's figure where the read knows it, and holds nothing of the text
- * or its value, so that a refusal is safe to log.
+ * option or a limit refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it
+ * holds, a parser's other options the value of a number its target holds, and a {@code BigDecimal} read a value whose
+ * exponent is outside decimal128's. It is a different type from {@link NumberSyntaxException} so that a text of a
+ * length refused, or a value outside the options, is told apart from a text the read cannot take. It has no index.
+ * {@link #constraint()} names the option or the limit; the message is for reading, and may change. It states the
+ * option, and a length's figure where the read knows it, and holds nothing of the text or its value, so that a refusal
+ * is safe to log.
  */
 public final class NumberConstraintException extends IllegalArgumentException {
 
@@ -24,10 +25,17 @@ public final class NumberConstraintException extends IllegalArgumentException {
 
         /**
          * The text has more code points than the grammar's {@code maxLength}, and nothing more is said of it: it may
-         * be no number. Or, in a {@code BigInteger} or a {@code BigDecimal} read, the value of a text with an exponent has
-         * more digits than that when it is written out with none.
+         * be no number. Or, in a {@code BigInteger} read, the integer a text with an exponent names has more digits
+         * than that when it is written out with none.
          */
         MAX_LENGTH,
+
+        /**
+         * In a {@code BigDecimal} read, the value is not zero and the power of ten of its leading digit is outside
+         * IEEE 754 decimal128's, subnormals included: -6,176 to 6,144. It is a limit of the library, which no option
+         * sets or changes.
+         */
+        EXPONENT,
 
         /** The value is less than {@code min}. */
         MIN,
@@ -50,7 +58,10 @@ public final class NumberConstraintException extends IllegalArgumentException {
     NumberConstraintException(Constraint constraint) {
         this(constraint, switch (constraint) {
             case MIN_LENGTH -> "the text is shorter than minLength";
-            case MAX_LENGTH -> "the text is longer than maxLength, as written or when written out with no exponent";
+            case MAX_LENGTH -> "the text is longer than maxLength, or the integer it names has more digits than that "
+                    + "when written out";
+            case EXPONENT -> "the value's exponent is outside decimal128's range, " + NumberParser.LEAST_EXPONENT
+                    + " to " + NumberParser.GREATEST_EXPONENT;
             case MIN -> "the value is less than min";
             case EXCLUSIVE_MIN -> "the value is not greater than exclusiveMin";
             case MAX -> "the value is greater than max";

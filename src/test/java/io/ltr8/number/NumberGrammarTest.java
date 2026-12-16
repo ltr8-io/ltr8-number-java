@@ -1,14 +1,11 @@
 package io.ltr8.number;
 
 import org.junit.jupiter.api.Test;
-import java.math.BigDecimal;
-import java.util.List;
 import java.util.Optional;
 import static io.ltr8.number.TestGrammars.ALL_ON;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NumberGrammarTest {
@@ -22,31 +19,6 @@ class NumberGrammarTest {
     }
 
     // ── Integers ─────────────────────────────────────────────────────────
-
-    private static BigDecimal toBigDecimal(String text) {
-        return NumberForms.toBigDecimal((NumberForm.FloatForm) ALL_ON.tryParse(text).orElseThrow());
-    }
-
-    /** A form holds no limit, so its value is held to the greatest there is, whichever grammar read it. */
-    @Test
-    void aFormsValueOfMoreThanTheMostDigitsIsArithmeticNotAFormError() {
-        for (String text : List.of("1e1024", "-1e-1024", "0e-1024", "12e1023", "1.2e-1023", "1e2147483649",
-                "1.5e-2147483648", "1e9007199254740993")) {
-            assertEquals("the value has more than 1024 digits when written out",
-                    assertThrows(ArithmeticException.class, () -> toBigDecimal(text), text).getMessage());
-        }
-        for (String text : List.of("1e1023", "-1e-1023", "0e-1023", "12e1022", "1.2e-1022", "-1.50e3", "0.00")) {
-            assertEquals(new BigDecimal(text), toBigDecimal(text));
-        }
-        assertEquals(BigDecimal.ZERO, toBigDecimal("-0.0e2147483649"));
-        assertEquals(new BigDecimal("0.0"), toBigDecimal("0.00e1"));
-        NumberForm.FloatForm built = new NumberForm.FloatForm(Optional.empty(), Optional.of("1"),
-                Optional.of("0".repeat(1_024)), Optional.empty());
-        assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(built));
-        NumberForm.FloatForm wide = new NumberForm.FloatForm(Optional.empty(), Optional.of("1".repeat(1_024)),
-                Optional.of("5"), Optional.empty());
-        assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(wide));
-    }
 
     @Test
     void plainInteger() {
