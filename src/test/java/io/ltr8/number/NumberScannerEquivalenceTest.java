@@ -13,24 +13,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * The hand-written {@link NumberScanner} against the regexes it replaced, held here as an oracle.
+ * The hand-written {@link NumberScanner} against the grammar written a second way, as regexes, held here as an oracle.
  *
- * <p>Replacing a grammar implementation is exactly the change unit tests are worst at: they cover the cases
- * someone thought of, and a scanner's mistakes live in the cases nobody did -- a backtracking corner, a
- * longest-alternative tie, an underscore at an edge. So the patterns are kept verbatim below (this is their
- * only remaining copy) and both implementations are run over the same inputs: every string up to length four
- * over an alphabet chosen to be all significant characters of the numeric grammar, then a fuzz over longer
- * ones. Equality is over the whole {@link NumberForm}, not just match/no-match, so a difference in an
+ * <p>A scanner's mistakes live in the cases nobody thought of -- a longest-alternative tie, an underscore at an edge,
+ * a refusal's index one character out -- which tests of chosen cases miss. So both are run over the same texts: every
+ * string of up to three characters over an alphabet of the grammar's significant characters, then a seeded fuzz over
+ * longer ones. Equality is over the whole {@link NumberForm}, not just match or no match, so a difference in an
  * extracted digit group fails too; and a refusal's index is the end of the longest prefix the patterns can still
  * match, which {@link Matcher#hitEnd} tells. Each text is read whole and as a range of a larger buffer, as a
  * {@code String} and as other {@link CharSequence}s.
  *
- * <p>If a future change to the grammar makes these disagree <em>deliberately</em>, the oracle is what has to
- * be updated first, and the diff will say what changed.
+ * <p>A deliberate change to the grammar changes the patterns first, so the two still agree and the diff says what
+ * changed.
  */
 class NumberScannerEquivalenceTest {
 
-    // ── The patterns this replaced, verbatim ────────────────────────────
+    // ── The grammar, as patterns ────────────────────────────────────────
 
     private static final String DIGITS = "[0-9](?:_?[0-9])*";
     private static final String DECIMAL_NATURAL = "0|[1-9](?:_?[0-9])*";
@@ -58,15 +56,9 @@ class NumberScannerEquivalenceTest {
     private static final Pattern RATIONAL = Pattern.compile(
             "(?<sign>[+-])?(?<num>" + DECIMAL_NATURAL + ")/(?<den>[1-9](?:_?[0-9])*)");
     /**
-     * <b>One character differs from the original, and it is a bug fix.</b> {@code DECIMAL_NATURAL} is
-     * {@code "0|[1-9](?:_?[0-9])*"} -- an unparenthesized alternation -- and every other pattern here wraps
-     * it in a named group, which parenthesizes it. This one deliberately has no group (a named group cannot
-     * repeat, and a magnitude appears twice), so concatenating it spliced a bare {@code |} into a larger
-     * alternation and the {@code 0} branch terminated the whole first alternative. The effect: a complex
-     * value whose magnitude is zero-led with anything after it -- {@code 0.5i}, {@code 0e3i}, {@code 0.5-1i}
-     * -- was refused, while {@code 1.5i} worked, which is why it went unnoticed. The scanner reads the ABNF,
-     * so it accepts them; the oracle is wrapped in {@code (?:...)} here to agree, and
-     * {@link NumberGrammarTest} carries the regression test.
+     * Parenthesized, unlike every other use of {@code DECIMAL_NATURAL}, which a named group wraps: a magnitude appears
+     * twice and a named group cannot repeat, and the bare {@code |} of {@code "0|[1-9]..."} would end the whole first
+     * alternative at its {@code 0}, refusing {@code 0.5i}, {@code 0e3i} and {@code 0.5-1i}.
      */
     private static final String MAGNITUDE =
             "(?:(?:" + DECIMAL_NATURAL + ")(?:\\." + DIGITS + ")?(?:[eE][+-]?" + DIGITS + ")?"
@@ -76,7 +68,7 @@ class NumberScannerEquivalenceTest {
     private static final Pattern COMPLEX_IMAGINARY_ONLY = Pattern.compile(
             "(?<sign1>[+-])?(?<mag1>" + MAGNITUDE + ")(?<unit>[ij])");
 
-    // ── The oracle: the old NumberGrammar, unchanged ────────────────────
+    // ── The oracle: the patterns read to forms ──────────────────────────
 
     private static Optional<NumberForm> oracleParse(String text) {
         if (NAN.matcher(text).matches()) {
@@ -262,7 +254,7 @@ class NumberScannerEquivalenceTest {
         }
     }
 
-    /** Exhaustive to length three: 8,420 strings, every one of them a case someone would have to think of. */
+    /** Exhaustive to length three: 8,421 strings, the empty one among them. */
     @Test
     void agreesOnEveryShortStringOverTheGrammarsOwnAlphabet() {
         List<String> all = new ArrayList<>(List.of(""));
