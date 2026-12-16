@@ -45,7 +45,7 @@ public final class NumberForms {
 
     /**
      * The exact value of {@code f}, its scale as written, but that a zero's is from 0 to 6,176. A form does not hold the
-     * limit of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent to
+     * bound of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent to
      * the range a {@link NumberParser#parseBigDecimal} read holds it to.
      *
      * @throws ArithmeticException where the form holds more than 1,024 digits, its leading zeros among them and its
@@ -72,7 +72,7 @@ public final class NumberForms {
         if (digits > NumberGrammar.GREATEST_MAX_LENGTH) {
             throw new ArithmeticException("the form has more than " + NumberGrammar.GREATEST_MAX_LENGTH + " digits");
         }
-        if (!NumberParser.withinDecimal128(sb, 0, e, sb.length())) {
+        if (NumberParser.decimal128EndPast(sb, 0, e, sb.length()) != 0) {
             throw new ArithmeticException("the value's exponent is outside decimal128's range, "
                     + NumberParser.LEAST_EXPONENT + " to " + NumberParser.GREATEST_EXPONENT);
         }

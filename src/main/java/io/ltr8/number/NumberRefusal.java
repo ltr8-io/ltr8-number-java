@@ -1,6 +1,7 @@
 package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.util.Objects;
 
@@ -14,9 +15,10 @@ import java.util.Objects;
  * <p>Each method receives the sequence and the range the read was given, so a function capturing nothing serves every
  * call, and calling it allocates nothing. The sequence must not be retained past the call. A {@code long},
  * {@code double} or {@code float} read unboxes what it returns: a box held in a field costs nothing, and a literal is
- * boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). Neither method has a default: every
- * grammar has a limit on a text's length, so {@link #constraint} may be called whether or not the parser has a bound.
- * {@link #of} makes a refusal of a function for each.
+ * boxed by the function, not the read ({@code Long.valueOf} caches -128 to 127). No method has a default: every
+ * grammar has a bound on a text's length, so {@link #constraint} may be called whether or not the parser has a
+ * {@code min} or a {@code max}, and {@link #limit} by a {@code long} or a {@code BigDecimal} read. {@link #of} makes a
+ * refusal of a function for each.
  *
  * <p>Besides what the function allocates, a refusal costs what the read allocated before it refused. That is nothing
  * for a text of a length the grammar refuses or no number of it, for a special value, for a decimal where integral
@@ -41,22 +43,35 @@ public interface NumberRefusal<T> {
      * Answers {@code [begin, end)} of {@code text}, which breaks {@code constraint}, the first option in judging order
      * it breaks. For {@link Constraint#MIN_LENGTH} and {@link Constraint#MAX_LENGTH} it is the text's length that
      * breaks the grammar's option, and the text may be no number; or, for {@code MAX_LENGTH}, the integer the text
-     * names has more digits than that when written out. For {@link Constraint#EXPONENT}, the decimal's exponent is
-     * outside the range a {@code BigDecimal} read takes. For any other, it is a number its target holds, and its value
-     * breaks the option.
+     * names has more digits than that when written out. For any other, it is a number, and its value breaks the
+     * option.
      *
+     * @param bound the {@code minLength} or {@code maxLength} the text broke, and -1 for any other constraint:
+     *        {@link NumberConstraintException#bound()}
      * @return the read's result
      */
-    T constraint(CharSequence text, int begin, int end, Constraint constraint);
+    T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound);
 
     /**
-     * The refusal that calls {@code syntax} for a text the read cannot take and {@code constraint} for one an option
-     * refuses, passing what the method it answers receives. A kind the caller does not answer itself it passes on to
-     * {@link #throwing()}'s, as {@code NumberRefusal.<T>throwing()::constraint}.
+     * Answers {@code [begin, end)} of {@code text}, a number whose value is past {@code limit}, which no option moves.
+     *
+     * @param bound the end of the limit's range the value is past: {@link NumberLimitException#bound()}
+     * @param index the index into {@code text} that {@code limit} names, or -1: {@link NumberLimitException#index()}
+     * @return the read's result
      */
-    static <T> NumberRefusal<T> of(SyntaxFunction<T> syntax, ConstraintFunction<T> constraint) {
+    T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index);
+
+    /**
+     * The refusal that calls {@code syntax} for a text the read cannot take, {@code constraint} for one an option
+     * refuses and {@code limit} for a value past a limit, passing what the method it answers receives. A kind the
+     * caller does not answer itself it passes on to {@link #throwing()}'s, as
+     * {@code NumberRefusal.<T>throwing()::limit}.
+     */
+    static <T> NumberRefusal<T> of(SyntaxFunction<T> syntax, ConstraintFunction<T> constraint,
+                                   LimitFunction<T> limit) {
         Objects.requireNonNull(syntax, "syntax");
         Objects.requireNonNull(constraint, "constraint");
+        Objects.requireNonNull(limit, "limit");
         return new NumberRefusal<>() {
             @Override
             public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
@@ -64,18 +79,22 @@ public interface NumberRefusal<T> {
             }
 
             @Override
-            public T constraint(CharSequence text, int begin, int end, Constraint option) {
-                return constraint.constraint(text, begin, end, option);
+            public T constraint(CharSequence text, int begin, int end, Constraint option, int bound) {
+                return constraint.constraint(text, begin, end, option, bound);
+            }
+
+            @Override
+            public T limit(CharSequence text, int begin, int end, Limit passed, long bound, int index) {
+                return limit.limit(text, begin, end, passed, bound, index);
             }
         };
     }
 
     /**
      * The refusal a parser reads with where it is given none: it throws a {@link NumberSyntaxException} for a text the
-     * read cannot take and a {@link NumberConstraintException} for a text or a value the options refuse, each with the
-     * reason, index, constraint and message they give, and returns nothing, so it serves a read of any type. Called by
-     * a caller, as through {@link #of}, its {@link #constraint} names a length's option without its figure, which it
-     * is not given.
+     * read cannot take, a {@link NumberConstraintException} for a text or a value the options refuse and a
+     * {@link NumberLimitException} for a value past a limit, each with what the method it answers is given, and
+     * returns nothing, so it serves a read of any type.
      */
     @SuppressWarnings("unchecked")
     static <T> NumberRefusal<T> throwing() {
@@ -91,6 +110,12 @@ public interface NumberRefusal<T> {
     /** {@link NumberRefusal#constraint} as a function of its own, which {@link #of} takes. */
     @FunctionalInterface
     interface ConstraintFunction<T> {
-        T constraint(CharSequence text, int begin, int end, Constraint constraint);
+        T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound);
+    }
+
+    /** {@link NumberRefusal#limit} as a function of its own, which {@link #of} takes. */
+    @FunctionalInterface
+    interface LimitFunction<T> {
+        T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index);
     }
 }

@@ -77,7 +77,7 @@ class NumberSyntaxExceptionTest {
         assertEquals("a character out of place at index 50", refusal(() -> ALL_ON.parse(run)).getMessage());
         assertEquals("a special value at index 0, which the target does not hold",
                 refusal(() -> NumberParser.builder(ALL_ON).build().parseLong(".inf")).getMessage());
-        assertEquals("a value at index 0 outside the range the target holds",
-                refusal(() -> NumberParser.builder(ALL_ON).refuseOverflow(true).build().parseDouble("1e400")).getMessage());
+        assertEquals("a decimal, written so at index 1, where an integer is read",
+                refusal(() -> NumberParser.builder(ALL_ON).build().parseLong("1.5")).getMessage());
     }
 }

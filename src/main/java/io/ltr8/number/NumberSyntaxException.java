@@ -2,22 +2,23 @@ package io.ltr8.number;
 
 /**
  * Thrown by a {@code parse} of {@link NumberGrammar}, and by {@link NumberRefusal#throwing()} in any read of
- * {@link NumberParser} given it, when a text is not of the grammar's form or names a value the read's target does not
- * hold. {@link #reason()} and {@link #index()} say what was wrong and where, and are the same in every port of this
- * library; the message is for reading, and may change. It states the reason and the index and holds nothing of the
- * text, so that a refusal is safe to log; a caller that shows its text quotes it itself.
+ * {@link NumberParser} given it, when a text is not of the grammar's form, or names a decimal or a special value
+ * where the read's target takes none. {@link #reason()} and {@link #index()} say what was wrong and where, and are
+ * the same in every port of this library; the message is for reading, and may change. It states the reason and the
+ * index and holds nothing of the text, so that a refusal is safe to log; a caller that shows its text quotes it
+ * itself.
  *
  * <p>An index counts from the start of the sequence given, so where a range of it was read the index is into the
  * caller's own buffer. Every character of the text before it is ASCII, so its offset into the text is the same counted
  * in UTF-16 units, in code points or in UTF-8 bytes.
  */
-public final class NumberSyntaxException extends IllegalArgumentException {
-
-    private static final long serialVersionUID = 1L;
+public final class NumberSyntaxException extends NumberParserException {
 
     /**
-     * What was wrong with the text: the first two of its form, the other three of its value. A
-     * minor version may add a reason; a caller that matches every reason keeps a default arm.
+     * What was wrong with the text: the first two of its form, the other two of its value. A minor
+     * version may add a reason; a caller that matches every reason keeps a default arm. A new kind of refusal, a new
+     * subclass of {@link NumberParserException}, is a change a caller sees: it breaks a switch over that base with no
+     * default.
      */
     public enum Reason {
 
@@ -46,14 +47,7 @@ public final class NumberSyntaxException extends IllegalArgumentException {
          * A special value, {@code .nan} or an infinity, read to a target that has none: a {@code long}, a
          * {@code BigInteger} or a {@code BigDecimal}. The index is the number's first character.
          */
-        SPECIAL_VALUE,
-
-        /**
-         * A value the target does not hold: one outside a {@code long}'s range, or, where
-         * {@link NumberParser.Builder#refuseOverflow} is on, one that rounds to an infinity as a {@code double} or a
-         * {@code float}. The index is the number's first character.
-         */
-        RANGE
+        SPECIAL_VALUE
     }
 
     private final Reason reason;
@@ -65,7 +59,6 @@ public final class NumberSyntaxException extends IllegalArgumentException {
             case END -> "the text ends at index " + index + " before its form is complete";
             case DECIMAL -> "a decimal, written so at index " + index + ", where an integer is read";
             case SPECIAL_VALUE -> "a special value at index " + index + ", which the target does not hold";
-            case RANGE -> "a value at index " + index + " outside the range the target holds";
         });
         this.reason = reason;
         this.index = index;

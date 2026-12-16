@@ -60,12 +60,12 @@ import java.util.Optional;
  * its value.
  *
  * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} code points is refused for its length</b> by every entry
- * point but {@code scan}, unless {@link Builder#maxLength} sets another limit, of {@value #GREATEST_MAX_LENGTH} at most.
- * The limit is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone
+ * point but {@code scan}, unless {@link Builder#maxLength} sets another bound, of {@value #GREATEST_MAX_LENGTH} at most.
+ * The bound is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone
  * surrogate counts one: a text past it is refused with a {@link NumberConstraintException}
  * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
  * {@link NumberSyntaxException}. {@link Builder#minLength} refuses a text in the same way, where a caller sets it. Each
- * limits the text: {@code 1e999} is five code points. A limit of n reads at most 2n UTF-16 units of a text to judge it,
+ * bounds the text: {@code 1e999} is five code points. A bound of n reads at most 2n UTF-16 units of a text to judge it,
  * and none of a longer one. A {@code BigInteger} read of a {@link NumberParser} holds the second on the integer's
  * digits too.
  *
@@ -90,7 +90,7 @@ public final class NumberGrammar {
 
     /**
      * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} code points or fewer: every switch off
-     * and the default limit. {@link #builder()} builds the same grammar under another limit.
+     * and the default bound. {@link #builder()} builds the same grammar under another bound.
      */
     public static final NumberGrammar JSON = builder().build();
 
@@ -113,7 +113,7 @@ public final class NumberGrammar {
         this.maxLength = builder.maxLength;
     }
 
-    /** A builder with every switch off and a limit of {@value #DEFAULT_MAX_LENGTH} code points. */
+    /** A builder with every switch off and a bound of {@value #DEFAULT_MAX_LENGTH} code points. */
     public static Builder builder() {
         return new Builder();
     }
@@ -312,18 +312,19 @@ public final class NumberGrammar {
 
     /**
      * What {@code refusal} answers of {@code [begin, end)}, {@code refused} being an index, or what it is refused for
-     * where it is none. A caller's refusal is not given the limit, so the one that throws is answered here, where its
-     * message can state it.
+     * where it is none. The one that throws is answered here, where its message can say which of the text and the
+     * integer written out {@code maxLength} refused.
      */
     <T> T refuse(NumberRefusal<T> refusal, CharSequence text, int begin, int end, int refused) {
         if (refused >= begin) {
             return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
         }
         Constraint broken = refused == TOO_SHORT ? Constraint.MIN_LENGTH : Constraint.MAX_LENGTH;
+        int bound = refused == TOO_SHORT ? minLength : maxLength;
         if (!(refusal instanceof ThrowingRefusal)) {
-            return refusal.constraint(text, begin, end, broken);
+            return refusal.constraint(text, begin, end, broken, bound);
         }
-        throw new NumberConstraintException(broken, switch (refused) {
+        throw new NumberConstraintException(broken, bound, switch (refused) {
             case TOO_SHORT -> "the text is shorter than minLength, " + minLength + " code points";
             case TOO_LONG -> "the text is longer than maxLength, " + maxLength + " code points";
             default -> "the integer has more digits than maxLength, " + maxLength + ", when written out";
@@ -397,13 +398,13 @@ public final class NumberGrammar {
         /**
          * The most code points a text may have, or the range where one is read: signs, points, separators, prefixes and
          * letters, and both parts of a {@code rational} or a {@code complex}. A character past ASCII is one, a surrogate
-         * pair one, and a lone surrogate one. The limit is 1 to
+         * pair one, and a lone surrogate one. The bound is 1 to
          * {@value #GREATEST_MAX_LENGTH}, and {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is
          * not held to it.
          *
          * <p>{@link NumberParser#parseBigInteger} holds it on its value's digits too, where a decimal is read as an
          * integer, since a short text writes many: under the default, {@code 1e127} is read and {@code 1e128} is
-         * refused. To limit the size of a value, set the parser's {@code max}.
+         * refused. To bound the size of a value, set the parser's {@code max}.
          */
         public Builder maxLength(int codePoints) {
             maxLength = codePoints;

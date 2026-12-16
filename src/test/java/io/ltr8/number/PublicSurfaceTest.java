@@ -12,7 +12,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-/** A parser's refusals are bound on its builder: no read takes one, and no reader binds them. */
+/**
+ * A parser's refusals are bound on its builder: no read takes one, and no reader binds them. A refusal answers each
+ * kind, syntax, constraint and limit, by a method of its own, with the figure where the kind has one.
+ */
 class PublicSurfaceTest {
 
     private static Set<String> publicMethods(Class<?> type) {
@@ -70,5 +73,30 @@ class PublicSurfaceTest {
                 "longRefusal(NumberRefusal)", "doubleRefusal(NumberRefusal)", "floatRefusal(NumberRefusal)",
                 "bigIntegerRefusal(NumberRefusal)", "bigDecimalRefusal(NumberRefusal)", "build()"),
                 publicMethods(NumberParser.Builder.class));
+    }
+
+    @Test
+    void theRefusalAnswersEachKindByAMethodOfItsOwn() {
+        assertEquals(Set.of("syntax(CharSequence, int, int, Reason, int)",
+                "constraint(CharSequence, int, int, Constraint, int)",
+                "limit(CharSequence, int, int, Limit, long, int)",
+                "of(SyntaxFunction, ConstraintFunction, LimitFunction)", "throwing()"),
+                publicMethods(NumberRefusal.class));
+        assertEquals(Set.of("syntax(CharSequence, int, int, Reason, int)"),
+                publicMethods(NumberRefusal.SyntaxFunction.class));
+        assertEquals(Set.of("constraint(CharSequence, int, int, Constraint, int)"),
+                publicMethods(NumberRefusal.ConstraintFunction.class));
+        assertEquals(Set.of("limit(CharSequence, int, int, Limit, long, int)"),
+                publicMethods(NumberRefusal.LimitFunction.class));
+    }
+
+    @Test
+    void eachRefusalCarriesItsKindsDataAndTheLimitsItsFigure() {
+        assertEquals(Set.of("reason()", "index()"), publicMethods(NumberSyntaxException.class));
+        assertEquals(Set.of("constraint()", "bound()"), publicMethods(NumberConstraintException.class));
+        assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
+        assertEquals(Set.of(), publicMethods(NumberParserException.class));
+        assertEquals(List.of("EXPONENT", "RANGE"),
+                Arrays.stream(NumberLimitException.Limit.values()).map(Enum::name).toList());
     }
 }

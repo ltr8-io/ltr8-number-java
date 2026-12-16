@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Grammars the library does not name, which the tests' oracles read. Each has the greatest limit on a text's length
- * there is, as no oracle has one: {@link LengthLimitTest} holds the limit.
+ * Grammars the library does not name, which the tests' oracles read. Each has the greatest bound on a text's length
+ * there is, as no oracle has one: {@link LengthBoundTest} holds the bound.
  */
 final class TestGrammars {
 
@@ -18,7 +18,7 @@ final class TestGrammars {
             .maxLength(1_024)
             .build();
 
-    /** {@link NumberGrammar#JSON} but for its limit. */
+    /** {@link NumberGrammar#JSON} but for its bound. */
     static final NumberGrammar JSON = NumberGrammar.builder().maxLength(1_024).build();
 
     private TestGrammars() {

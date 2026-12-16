@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import io.ltr8.unicode.units.Quote;
 import java.io.IOException;
@@ -27,15 +28,17 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 /**
- * The limit on a text's length, through each entry point that holds it: what it counts, that it comes before every other
+ * The bound on a text's length, through each entry point that holds it: what it counts, that it comes before every other
  * refusal, that no more of a text is read than tells it, that a {@code BigInteger} read holds it on its value's digits,
- * and the options that move it. The suite holds the texts at the limit and past it; what no case states is here.
+ * that every refusal for it carries its figure, and the options that move it. The suite holds the texts at the bound
+ * and past it; what no case states is here.
  */
-class LengthLimitTest {
+class LengthBoundTest {
 
     /** U+1D7D8, a digit of no grammar: one character, and two {@code char}s. */
     private static final String PAIR = "𝟘";
-    private static final String TOO_LONG = "MAX_LENGTH";
+    /** The refusal of a text past the default {@code maxLength}, with its figure. */
+    private static final String TOO_LONG = "MAX_LENGTH 128";
 
     private static NumberGrammar.Builder all() {
         return NumberGrammar.builder().allowPlusSign(true).allowLeadingPoint(true).allowSeparators(true)
@@ -44,6 +47,15 @@ class LengthLimitTest {
 
     private static NumberParser integral(NumberGrammar grammar) {
         return NumberParser.builder(grammar).allowIntegralDecimals(true).build();
+    }
+
+    /** What refused a text, with its index or its figure where it has one. */
+    private static String constraint(Constraint constraint, int bound) {
+        return bound < 0 ? constraint.name() : constraint + " " + bound;
+    }
+
+    private static String limit(Limit limit, int index, long bound) {
+        return limit + (index < 0 ? "" : " " + index) + " past " + bound;
     }
 
     /** Answers a refusal as the text of what refused it. */
@@ -63,8 +75,14 @@ class LengthLimitTest {
         }
 
         @Override
-        public T constraint(CharSequence text, int begin, int end, Constraint constraint) {
-            told = constraint.name();
+        public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+            told = LengthBoundTest.constraint(constraint, bound);
+            return sentinel;
+        }
+
+        @Override
+        public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+            told = LengthBoundTest.limit(limit, index < 0 ? -1 : index - begin, bound);
             return sentinel;
         }
     }
@@ -86,7 +104,9 @@ class LengthLimitTest {
         } catch (NumberSyntaxException e) {
             return e.reason() + " " + (e.index() - begin);
         } catch (NumberConstraintException e) {
-            return e.constraint().name();
+            return constraint(e.constraint(), e.bound());
+        } catch (NumberLimitException e) {
+            return limit(e.limit(), e.index() < 0 ? -1 : e.index() - begin, e.bound());
         }
     }
 
@@ -159,7 +179,7 @@ class LengthLimitTest {
     }
 
     @Test
-    void everyReadRefusesATextPastTheLimitForItsLengthWhateverItHolds() {
+    void everyReadRefusesATextPastTheBoundForItsLengthWhateverItHolds() {
         for (NumberGrammar grammar : List.of(NumberGrammar.JSON, all().build())) {
             assertRefusedByEveryRead(grammar, "1".repeat(129), TOO_LONG);
             assertRefusedByEveryRead(grammar, "x".repeat(129), TOO_LONG);
@@ -167,12 +187,12 @@ class LengthLimitTest {
         }
         NumberGrammar five = all().maxLength(5).build();
         for (String text : List.of("0x1.p9", "1/2345", "1+234i", ".infinity", "1.2345", "-00000", "      ")) {
-            assertRefusedByEveryRead(five, text, TOO_LONG);
+            assertRefusedByEveryRead(five, text, "MAX_LENGTH 5");
         }
     }
 
     @Test
-    void eachFormIsReadAtTheLimit() {
+    void eachFormIsReadAtTheBound() {
         String run = "1".repeat(128);
         assertEquals(new BigInteger(run), NumberParser.builder(NumberGrammar.JSON).build().parseBigInteger(run));
         assertTrue(NumberGrammar.JSON.isValid(run));
@@ -205,9 +225,9 @@ class LengthLimitTest {
         assertEquals("CHARACTER 0", raised(1, () -> two.parse(buffer, 1, 4)));
         assertEquals("CHARACTER 0", raised(0, () -> two.parse(buffer, 0, 2)));
         assertEquals("CHARACTER 0", raised(2, () -> two.parse(buffer, 2, 4)));
-        assertEquals("MIN_LENGTH", raised(1, () -> two.parse(buffer, 1, 3)));
-        assertEquals("MIN_LENGTH", raised(1, () -> two.parse(buffer, 1, 2)));
-        assertEquals(TOO_LONG, raised(0, () -> two.parse(buffer, 0, 4)));
+        assertEquals("MIN_LENGTH 2", raised(1, () -> two.parse(buffer, 1, 3)));
+        assertEquals("MIN_LENGTH 2", raised(1, () -> two.parse(buffer, 1, 2)));
+        assertEquals("MAX_LENGTH 2", raised(0, () -> two.parse(buffer, 0, 4)));
     }
 
     /** The rule, with no shortcut: each code point one, a lone surrogate among them. */
@@ -234,7 +254,7 @@ class LengthLimitTest {
             while (other < text.length() && text.charAt(other) == '1') {
                 other++;
             }
-            String expected = length < min ? "MIN_LENGTH" : length > max ? TOO_LONG
+            String expected = length < min ? "MIN_LENGTH " + min : length > max ? "MAX_LENGTH " + max
                     : other < text.length() ? "CHARACTER " + other : "read " + text;
             String of = Quote.of(text) + ", " + length + " code points, min " + min + ", max " + max;
             NumberParser parser = integral(grammar);
@@ -272,13 +292,13 @@ class LengthLimitTest {
 
         @Override
         public CharSequence subSequence(int start, int end) {
-            throw new AssertionError("a text past the limit was copied");
+            throw new AssertionError("a text past the bound was copied");
         }
     }
 
-    /** Each code point is one or two units, so a text of more than twice the limit in units is refused unread. */
+    /** Each code point is one or two units, so a text of more than twice the bound in units is refused unread. */
     @Test
-    void noCharacterIsReadOfATextOfMoreThanTwiceTheLimit() {
+    void noCharacterIsReadOfATextOfMoreThanTwiceTheBound() {
         for (int length : new int[] {257, 1 << 20, Integer.MAX_VALUE}) {
             Watched text = new Watched(length, "1");
             assertNothingQuiet(NumberGrammar.JSON, text, 0, length);
@@ -288,13 +308,13 @@ class LengthLimitTest {
     }
 
     /**
-     * A text of 129 to 256 units is read only while its pairs could still bring it within the limit, one unit at a
+     * A text of 129 to 256 units is read only while its pairs could still bring it within the bound, one unit at a
      * time and a pair's two: 256 units of {@code 1} are told by the first, 200 by the 57th, when too few are left to
      * hold the 72 pairs it needs, and 129 by the 128th. 256 units of pairs are 128 code points, fewer than a least
-     * length of 129, and are counted to their end; no text has more than twice the limit read.
+     * length of 129, and are counted to their end; no text has more than twice the bound read.
      */
     @Test
-    void aTextIsCountedNoFurtherThanTheLimit() {
+    void aTextIsCountedNoFurtherThanTheBound() {
         NumberParser parser = integral(NumberGrammar.JSON);
         for (int[] each : new int[][] {{256, 1}, {200, 57}, {129, 128}}) {
             Watched text = new Watched(each[0], "1");
@@ -304,7 +324,8 @@ class LengthLimitTest {
         }
         Watched pairs = new Watched(256, PAIR);
         NumberParser least = integral(NumberGrammar.builder().minLength(129).maxLength(1_024).build());
-        assertEquals("MIN_LENGTH", told(-1L, r -> Parsers.builderOf(least).longRefusal(r).build().parseLong(pairs, 0, 256)));
+        assertEquals("MIN_LENGTH 129",
+                told(-1L, r -> Parsers.builderOf(least).longRefusal(r).build().parseLong(pairs, 0, 256)));
         assertEquals(256, pairs.read);
     }
 
@@ -320,7 +341,7 @@ class LengthLimitTest {
     }
 
     @Test
-    void aScanHasNoLimit() {
+    void aScanHasNoBound() {
         String run = "1".repeat(5_000);
         assertEquals(5_000, NumberGrammar.JSON.scan(run, 0, 5_000));
         assertEquals(~5_001, NumberGrammar.JSON.scan(run + ".x", 0, 5_002));
@@ -338,7 +359,7 @@ class LengthLimitTest {
     }
 
     @Test
-    void anIntegerReadFromADecimalIsHeldToTheLimitOnItsDigits() {
+    void anIntegerReadFromADecimalIsHeldToTheBoundOnItsDigits() {
         NumberParser parser = integral(all().build());
         assertEquals("read " + BigInteger.TEN.pow(127), integer(parser, "1e127"));
         assertEquals(TOO_LONG, integer(parser, "1e128"));
@@ -364,7 +385,7 @@ class LengthLimitTest {
         assertEquals("MAX", integer(bounded, "1e127"));
         assertEquals("DECIMAL 1", integer(NumberParser.builder(NumberGrammar.JSON).build(), "1e128"));
         NumberParser parser = integral(NumberGrammar.JSON);
-        assertEquals("RANGE 0", raised(0, () -> parser.parseLong("1e128")));
+        assertEquals("RANGE 0 past 9223372036854775807", raised(0, () -> parser.parseLong("1e128")));
         assertEquals(1e128, parser.parseDouble("1e128"));
         assertEquals(1e-300, parser.parseDouble("1e-300"));
         assertEquals("MAX", decimal(bounded, "1e128"));
@@ -382,17 +403,17 @@ class LengthLimitTest {
     }
 
     @Test
-    void theDigitsFollowTheLimitTheGrammarIsGiven() {
+    void theDigitsFollowTheBoundTheGrammarIsGiven() {
         NumberParser five = integral(NumberGrammar.builder().maxLength(5).build());
         assertEquals("read 10000", integer(five, "1e4"));
-        assertEquals(TOO_LONG, integer(five, "1e5"));
+        assertEquals("MAX_LENGTH 5", integer(five, "1e5"));
         NumberParser widest = integral(NumberGrammar.builder().maxLength(1_024).build());
         assertEquals("read 1" + "0".repeat(1_023), integer(widest, "1e1023"));
-        assertEquals(TOO_LONG, integer(widest, "1e1024"));
-        assertEquals(TOO_LONG, integer(widest, "1e99999999999"));
+        assertEquals("MAX_LENGTH 1024", integer(widest, "1e1024"));
+        assertEquals("MAX_LENGTH 1024", integer(widest, "1e99999999999"));
         String opening = "1" + "0".repeat(1_000);
         assertEquals("read " + opening + "0".repeat(23), integer(widest, opening + "e23"));
-        assertEquals(TOO_LONG, integer(widest, opening + "e24"));
+        assertEquals("MAX_LENGTH 1024", integer(widest, opening + "e24"));
         assertEquals("DECIMAL 1001", integer(widest, opening + "e-1001"));
         assertEquals("read 1", integer(widest, opening + "e-1000"));
     }
@@ -415,7 +436,7 @@ class LengthLimitTest {
                     for (int n = Math.max(1, end - 1); n <= end + 1; n++) {
                         String digits = "1".repeat(n);
                         String of = n + " bytes, min " + min + ", max " + max;
-                        String refusal = n < min ? "MIN_LENGTH" : n > max ? "MAX_LENGTH" : null;
+                        String refusal = n < min ? "MIN_LENGTH " + min : n > max ? "MAX_LENGTH " + max : null;
                         assertEquals(refusal == null, grammar.isValid(digits), of);
                         assertEquals(refusal == null ? "read " + digits : refusal,
                                 raised(0, () -> integral(grammar).parseBigInteger(digits)), of);
@@ -431,7 +452,7 @@ class LengthLimitTest {
     void everyReadRefusesATextTooShort() {
         NumberGrammar fiveOrMore = all().minLength(5).build();
         for (String text : List.of("", "1", "x", "0x1p", "1/23", "1+2i")) {
-            assertRefusedByEveryRead(fiveOrMore, text, "MIN_LENGTH");
+            assertRefusedByEveryRead(fiveOrMore, text, "MIN_LENGTH 5");
         }
         assertRefusedByEveryRead(fiveOrMore, "xxxxx", "CHARACTER 0");
         assertRefusedByEveryRead(all().minLength(0).build(), "", "END 0");
@@ -463,7 +484,7 @@ class LengthLimitTest {
     }
 
     @Test
-    void aBoundsLengthRaisesNoLimitOfTheText() {
+    void aBoundsDigitsRaiseNoBoundOnTheText() {
         BigDecimal bound = new BigDecimal("1".repeat(1_024));
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON).min(bound).build();
         assertEquals(TOO_LONG, raised(0, () -> parser.parseBigInteger("1".repeat(1_024))));
@@ -471,7 +492,7 @@ class LengthLimitTest {
     }
 
     @Test
-    void aRefusalStatesTheLimitInForceAndNothingOfTheText() {
+    void aRefusalStatesTheBoundInForceAndNothingOfTheText() {
         NumberGrammar grammar = NumberGrammar.builder().minLength(5).maxLength(40).build();
         NumberParser parser = integral(grammar);
         assertMessage("the text is shorter than minLength, 5 code points", () -> grammar.parse("1234"));
@@ -488,23 +509,24 @@ class LengthLimitTest {
         assertEquals(message, assertThrows(NumberConstraintException.class, read::get).getMessage());
     }
 
-    /** A length passed on to the throwing refusal's {@code constraint} is thrown without its figure, not given it. */
+    /** A length passed on to the throwing refusal's {@code constraint} is thrown with the figure it is given. */
     @Test
     void aLengthPassedOnToTheThrowingRefusalIsThrown() {
         NumberRefusal<Long> lambda = NumberRefusal.of((text, begin, end, reason, index) -> -1L,
-                NumberRefusal.<Long>throwing()::constraint);
+                NumberRefusal.<Long>throwing()::constraint, NumberRefusal.<Long>throwing()::limit);
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
                 () -> Parsers.builderOf(integral(NumberGrammar.JSON)).longRefusal(lambda).build()
                         .parseLong("1".repeat(129), 0, 129));
         assertEquals(Constraint.MAX_LENGTH, e.constraint());
+        assertEquals(128, e.bound());
         NumberRefusal<BigInteger> other = NumberRefusal.of((text, begin, end, reason, index) -> null,
-                NumberRefusal.<BigInteger>throwing()::constraint);
-        assertMessage("the text is longer than maxLength, or the integer it names has more digits than that when "
-                + "written out",
+                NumberRefusal.<BigInteger>throwing()::constraint, NumberRefusal.<BigInteger>throwing()::limit);
+        assertMessage("the text is longer than maxLength, 128 code points, or the integer it names has more digits "
+                + "than that when written out",
                 () -> Parsers.builderOf(integral(NumberGrammar.JSON)).bigIntegerRefusal(other).build()
                         .parseBigInteger("1e128", 0, 5));
         NumberGrammar two = NumberGrammar.builder().minLength(2).build();
-        assertMessage("the text is shorter than minLength",
+        assertMessage("the text is shorter than minLength, 2 code points",
                 () -> Parsers.builderOf(integral(two)).bigIntegerRefusal(other).build().parseBigInteger("1", 0, 1));
     }
 
@@ -515,33 +537,42 @@ class LengthLimitTest {
         NumberRefusal<BigDecimal> refusal = NumberRefusal.of((text, begin, end, reason, index) -> {
             told.add("syntax " + reason + " " + index);
             return BigDecimal.ONE;
-        }, (text, begin, end, constraint) -> {
-            told.add("constraint " + constraint + " " + begin + " " + end);
+        }, (text, begin, end, constraint, bound) -> {
+            told.add("constraint " + constraint + " " + begin + " " + end + " " + bound);
             return BigDecimal.TEN;
+        }, (text, begin, end, limit, bound, index) -> {
+            told.add("limit " + limit + " " + begin + " " + end + " " + bound + " " + index);
+            return BigDecimal.TWO;
         });
         NumberParser bounded = NumberParser.builder(NumberGrammar.builder().minLength(2).build())
                 .max(new BigDecimal("100")).bigDecimalRefusal(refusal).build();
         assertEquals(BigDecimal.ONE, bounded.parseBigDecimal("[12x]", 1, 4));
         assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[1]", 1, 2));
         assertEquals(BigDecimal.TEN, bounded.parseBigDecimal("[150]", 1, 4));
-        assertEquals(List.of("syntax CHARACTER 3", "constraint MIN_LENGTH 1 2", "constraint MAX 1 4"), told);
-        assertThrows(NullPointerException.class, () -> NumberRefusal.of(null, NumberRefusal.throwing()::constraint));
-        assertThrows(NullPointerException.class, () -> NumberRefusal.of(NumberRefusal.throwing()::syntax, null));
+        assertEquals(BigDecimal.TWO, bounded.parseBigDecimal("[1e6145]", 1, 7));
+        assertEquals(List.of("syntax CHARACTER 3", "constraint MIN_LENGTH 1 2 2", "constraint MAX 1 4 -1",
+                "limit EXPONENT 1 7 6144 -1"), told);
+        NumberRefusal<Object> throwing = NumberRefusal.throwing();
+        assertThrows(NullPointerException.class,
+                () -> NumberRefusal.of(null, throwing::constraint, throwing::limit));
+        assertThrows(NullPointerException.class, () -> NumberRefusal.of(throwing::syntax, null, throwing::limit));
+        assertThrows(NullPointerException.class,
+                () -> NumberRefusal.of(throwing::syntax, throwing::constraint, null));
     }
 
-    /** A refusal of functions that never throw never throws, for a text past every grammar's limit on its length. */
+    /** A refusal of functions that never throw never throws, for a text past every grammar's bound on its length. */
     @Test
     void aRefusalMadeByOfNeverThrowsForALongText() {
         String longest = "1".repeat(100_000);
         NumberParser parser = NumberParser.builder(NumberGrammar.JSON)
                 .longRefusal(NumberRefusal.of((text, begin, end, reason, index) -> -1L,
-                        (text, begin, end, constraint) -> -1L))
+                        (text, begin, end, constraint, bound) -> -1L, (text, begin, end, limit, bound, index) -> -1L))
                 .doubleRefusal(NumberRefusal.of((text, begin, end, reason, index) -> -1.0,
-                        (text, begin, end, constraint) -> -1.0))
+                        (text, begin, end, constraint, bound) -> -1.0, (text, begin, end, limit, bound, index) -> -1.0))
                 .bigIntegerRefusal(NumberRefusal.of((text, begin, end, reason, index) -> null,
-                        (text, begin, end, constraint) -> null))
+                        (text, begin, end, constraint, bound) -> null, (text, begin, end, limit, bound, index) -> null))
                 .bigDecimalRefusal(NumberRefusal.of((text, begin, end, reason, index) -> null,
-                        (text, begin, end, constraint) -> null))
+                        (text, begin, end, constraint, bound) -> null, (text, begin, end, limit, bound, index) -> null))
                 .build();
         assertEquals(-1L, parser.parseLong(longest));
         assertEquals(-1.0, parser.parseDouble(longest, 0, longest.length()));
@@ -626,16 +657,16 @@ class LengthLimitTest {
     @Test
     void theReadmeStatesTheDefault() throws IOException {
         String readme = Files.readString(Path.of("README.md"));
-        int limit = NumberGrammar.DEFAULT_MAX_LENGTH;
-        assertTrue(NumberGrammar.JSON.isValid("1".repeat(limit)));
-        assertEquals(TOO_LONG, raised(0, () -> NumberGrammar.JSON.parse("1".repeat(limit + 1))));
+        int most = NumberGrammar.DEFAULT_MAX_LENGTH;
+        assertTrue(NumberGrammar.JSON.isValid("1".repeat(most)));
+        assertEquals(TOO_LONG, raised(0, () -> NumberGrammar.JSON.parse("1".repeat(most + 1))));
         List<String> defaults = readme.lines().dropWhile(line -> !line.startsWith("| What is read | Default | At most |"))
                 .skip(2).takeWhile(line -> line.startsWith("|")).map(row -> row.split("\\|"))
                 .map(cells -> cells[2].strip() + " to " + cells[3].strip()).toList();
-        String stated = limit + " to " + String.format(Locale.ROOT, "%,d", NumberGrammar.GREATEST_MAX_LENGTH);
+        String stated = most + " to " + String.format(Locale.ROOT, "%,d", NumberGrammar.GREATEST_MAX_LENGTH);
         assertEquals(List.of(stated, stated), defaults);
-        assertTrue(readme.contains("A text of more than " + limit + " code points is refused for its length"));
-        assertTrue(readme.contains("to " + limit + " code points unless"));
+        assertTrue(readme.contains("A text of more than " + most + " code points is refused for its length"));
+        assertTrue(readme.contains("to " + most + " code points unless"));
     }
 
     /** The README's examples, as they stand there. */
@@ -650,13 +681,13 @@ class LengthLimitTest {
         assertEquals(TOO_LONG, raised(0, () -> NumberParser.builder(NumberGrammar.JSON).build()
                 .parseBigInteger("1".repeat(617))));
         assertTrue(readme.contains("`1e6144`, `9.99e6144` and `1e-6176` are read, and `1e6145`\nand `1e-6177` are "
-                + "refused as the constraint `EXPONENT`"));
+                + "refused as the limit `EXPONENT`"));
         NumberParser json = NumberParser.builder(NumberGrammar.JSON).build();
         for (String text : List.of("1e6144", "9.99e6144", "1e-6176", "1e-300", "1e4932")) {
             assertEquals("read " + new BigDecimal(text), decimal(json, text));
         }
-        assertEquals("EXPONENT", decimal(json, "1e6145"));
-        assertEquals("EXPONENT", decimal(json, "1e-6177"));
+        assertEquals("EXPONENT past 6144", decimal(json, "1e6145"));
+        assertEquals("EXPONENT past -6176", decimal(json, "1e-6177"));
         assertEquals("read 0E-6176", decimal(json, "0e-9999"));
         assertTrue(readme.contains("form.isEmpty() && grammar.scan(token, 0, token.length()) == token.length()"));
         for (String token : List.of("1".repeat(129), "x".repeat(129))) {

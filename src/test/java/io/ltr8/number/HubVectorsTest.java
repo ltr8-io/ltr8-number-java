@@ -1,14 +1,18 @@
 package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import io.ltr8.vectors.HubSuite;
 import io.ltr8.vectors.HubSuite.Case;
 import io.ltr8.vectors.HubSuite.Counts;
 import io.ltr8.vectors.HubSuite.Format;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.CharBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,12 +26,17 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * The hub's conformance suite ({@code ltr8-number/conformance/cases/}), every case judged through each entry point of
  * {@link NumberGrammar}, {@link NumberParser} and {@link NumberForms#floatToken}: whole, as a {@code String} and as a
- * {@code CharBuffer}, and over a range of a larger text, raising and answering quietly.
+ * {@code CharBuffer}, and over a range of a larger text, raising and answering quietly. A refusal the hub's README
+ * lists under {@code ## The limits} is held to be this port's {@link NumberLimitException}, and every limit and length
+ * refusal to carry its figure.
  */
 class HubVectorsTest {
 
@@ -37,6 +46,12 @@ class HubVectorsTest {
     private static final Set<String> LIMITS = Set.of("max_length");
     private static final Set<String> GRAMMAR = union(SWITCHES, LENGTHS);
     private static final Set<String> BOUNDS = Set.of("min", "exclusive_min", "max", "exclusive_max", "multiple_of");
+    /** The refusals the hub's README lists as limits, each as this port's {@link Limit}. */
+    private static final Map<String, Limit> PORT_LIMITS = Map.of("exponent", Limit.EXPONENT, "RANGE", Limit.RANGE);
+    /** The hub's {@code ## The limits} table as it stands: each refusal, the reads it applies to, and its range. */
+    private static final List<List<String>> THE_LIMITS = List.of(
+            List.of("`exponent`", "`decimal`", "-6,176 to 6,144"),
+            List.of("`RANGE`", "`int64`", "-2^63 to 2^63 - 1"));
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
     private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
             "SPECIAL_VALUE", true, "RANGE", true);
@@ -52,10 +67,10 @@ class HubVectorsTest {
             Map.entry("complex", SYNTACTIC),
             Map.entry("int64", typed("allow_integral_decimals")),
             Map.entry("integer", typed("allow_integral_decimals")),
-            Map.entry("binary64", typed("refuse_overflow")),
-            Map.entry("binary32", typed("refuse_overflow")),
-            Map.entry("hex-float", typed("refuse_overflow")),
-            Map.entry("hex-float32", typed("refuse_overflow")),
+            Map.entry("binary64", withRule(typed("refuse_overflow"), "refuse_overflow")),
+            Map.entry("binary32", withRule(typed("refuse_overflow"), "refuse_overflow")),
+            Map.entry("hex-float", withRule(typed("refuse_overflow"), "refuse_overflow")),
+            Map.entry("hex-float32", withRule(typed("refuse_overflow"), "refuse_overflow")),
             Map.entry("decimal", withRule(typed(), "exponent")),
             Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())));
 
@@ -72,7 +87,7 @@ class HubVectorsTest {
                 .writingNothing();
     }
 
-    /** {@code format}, whose parser holds every value to {@code rule} too, which no option sets. */
+    /** {@code format}, whose parser may refuse for {@code rule} too: an option of its own, or none. */
     private static Format withRule(Format format, String rule) {
         return new Format(format.options(), format.reasons(), union(format.constraints(), Set.of(rule)),
                 format.limits(), format.whether(), format.writes());
@@ -93,6 +108,37 @@ class HubVectorsTest {
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
         return HubSuite.tests("ltr8-number", FORMATS, LACKS, COUNTS, HubVectorsTest::judge);
+    }
+
+    /** The limits this port maps are the hub's list, so a limit the hub adds or moves is seen here. */
+    @Test
+    void theLimitsAreTheHubsList() throws IOException {
+        List<List<String>> rows = Files.readString(Path.of(".suite", "cases", "README.md")).lines()
+                .dropWhile(line -> !line.equals("## The limits"))
+                .dropWhile(line -> !line.startsWith("| Refusal | Reads |")).skip(2)
+                .takeWhile(line -> line.startsWith("|"))
+                .map(line -> List.of(line.split("\\|")).subList(1, 5)).map(cells -> List.of(cells.get(0).strip(),
+                        cells.get(1).strip(), cells.get(3).strip()))
+                .toList();
+        assertEquals(THE_LIMITS, rows);
+        assertEquals(PORT_LIMITS.keySet(), Set.copyOf(rows.stream().map(row -> row.get(0).replace("`", "")).toList()));
+    }
+
+    /** The figure a limit's refusal carries for a case's text: the end of its range the value is past. */
+    private static long limitBound(Limit limit, String text) {
+        return switch (limit) {
+            case RANGE -> text.startsWith("-") ? Long.MIN_VALUE : Long.MAX_VALUE;
+            case EXPONENT -> text.toLowerCase(Locale.ROOT).contains("e-") ? -6_176 : 6_144;
+        };
+    }
+
+    /** The figure a constraint's refusal carries for a case: its length's, or -1. */
+    private static int constraintBound(Case c, Constraint constraint) {
+        return switch (constraint) {
+            case MIN_LENGTH -> HubSuite.integer(c.option("min_length"));
+            case MAX_LENGTH -> c.option("max_length") == null ? 128 : HubSuite.integer(c.option("max_length"));
+            case REFUSE_OVERFLOW, MIN, EXCLUSIVE_MIN, MAX, EXCLUSIVE_MAX, MULTIPLE_OF -> -1;
+        };
     }
 
     private static List<String> judge(Case c) {
@@ -173,7 +219,8 @@ class HubVectorsTest {
     /** Whether the case's text has its format's form and a length admitted, a refusal of its value being none of either. */
     private static boolean hasItsForm(Case c) {
         return c.accepted() != null || "RANGE".equals(c.refused().reason())
-                || c.refused().constraint() != null && BOUNDS.contains(c.refused().constraint());
+                || c.refused().constraint() != null && (BOUNDS.contains(c.refused().constraint())
+                        || "refuse_overflow".equals(c.refused().constraint()));
     }
 
     /** One raising entry point, whose index counts from {@code offset}. */
@@ -182,16 +229,15 @@ class HubVectorsTest {
 
     /** What a {@link NumberRefusal} answered, thrown so that one read stands for every type. */
     private static final class Answered extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-        final Reason reason;
+        final Enum<?> refusal;
         final int index;
-        final Constraint constraint;
+        final long bound;
 
-        Answered(Reason reason, int index, Constraint constraint) {
+        Answered(Enum<?> refusal, int index, long bound) {
             super(null, null, false, false);
-            this.reason = reason;
+            this.refusal = refusal;
             this.index = index;
-            this.constraint = constraint;
+            this.bound = bound;
         }
     }
 
@@ -199,12 +245,17 @@ class HubVectorsTest {
         return new NumberRefusal<>() {
             @Override
             public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
-                throw new Answered(reason, index, null);
+                throw new Answered(reason, index, -1);
             }
 
             @Override
-            public T constraint(CharSequence text, int begin, int end, Constraint constraint) {
-                throw new Answered(null, -1, constraint);
+            public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+                throw new Answered(constraint, -1, bound);
+            }
+
+            @Override
+            public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+                throw new Answered(limit, index, bound);
             }
         };
     }
@@ -332,14 +383,17 @@ class HubVectorsTest {
         Object value;
         try {
             value = read.call().get();
-        } catch (NumberSyntaxException e) {
-            refusal(c, name, e.reason(), e.index() - read.offset(), null, differences);
-            return;
-        } catch (NumberConstraintException e) {
-            refusal(c, name, null, -1, e.constraint(), differences);
+        } catch (NumberParserException e) {
+            switch (e) {
+                case NumberSyntaxException s -> refusal(c, name, s.reason(), s.index() - read.offset(), differences);
+                case NumberConstraintException k -> refusal(c, name, k.constraint(), -1, k.bound(), differences);
+                case NumberLimitException l ->
+                        refusal(c, name, l.limit(), l.index() < 0 ? -1 : l.index() - read.offset(), l.bound(),
+                                differences);
+            }
             return;
         } catch (Answered a) {
-            refusal(c, name, a.reason, a.reason == null ? -1 : a.index - read.offset(), a.constraint, differences);
+            refusal(c, name, a.refusal, a.index < 0 ? -1 : a.index - read.offset(), a.bound, differences);
             return;
         } catch (RuntimeException e) {
             differences.add(name + " raised " + e + ", expected " + answer(c));
@@ -353,20 +407,38 @@ class HubVectorsTest {
         }
     }
 
-    private static void refusal(Case c, String name, Reason reason, int index, Constraint constraint,
+    private static void refusal(Case c, String name, Reason reason, int index, List<String> differences) {
+        refusal(c, name, reason, index, -1, differences);
+    }
+
+    /**
+     * {@code refused}, a {@link Reason}, {@link Constraint} or {@link Limit}, with its index or -1 and its figure or -1,
+     * against the case: a refusal the hub lists as a limit is this port's limit, with the figure of its end, and a
+     * length's carries its option's figure.
+     */
+    private static void refusal(Case c, String name, Enum<?> refused, int index, long bound,
                                 List<String> differences) {
         HubSuite.Refusal expected = c.refused();
-        String actual = reason != null ? reason + " at " + Case.codePoints(c.input(), index)
-                : "the constraint " + constraint.name();
+        String actual = (refused instanceof Constraint ? "the constraint " + refused.name() : refused.name())
+                + (index < 0 ? "" : " at " + Case.codePoints(c.input(), index))
+                + (refused instanceof Limit || bound >= 0 ? ", bound " + bound : "");
         if (expected == null) {
             differences.add(name + " refused " + actual + ", expected " + answer(c));
-        } else if (reason != null) {
-            if (!reason.name().equals(expected.reason())
-                    || !Objects.equals(Case.codePoints(c.input(), index), expected.index())) {
-                differences.add(name + " refused " + actual + ", expected " + answer(c));
-            }
-        } else if (expected.constraint() == null
-                || !constraint.name().equals(expected.constraint().toUpperCase(Locale.ROOT))) {
+            return;
+        }
+        String named = expected.reason() != null ? expected.reason() : expected.constraint();
+        Limit limit = named == null ? null : PORT_LIMITS.get(named);
+        boolean same = switch (refused) {
+            case Reason r -> limit == null && r.name().equals(expected.reason())
+                    && Objects.equals(Case.codePoints(c.input(), index), expected.index());
+            case Constraint k -> limit == null && expected.constraint() != null
+                    && k.name().equals(expected.constraint().toUpperCase(Locale.ROOT)) && bound == constraintBound(c, k);
+            case Limit l -> l == limit && bound == limitBound(l, c.input())
+                    && (expected.index() == null ? index < 0
+                    : Objects.equals(Case.codePoints(c.input(), index), expected.index()));
+            default -> false;
+        };
+        if (!same) {
             differences.add(name + " refused " + actual + ", expected " + answer(c));
         }
     }
@@ -385,7 +457,7 @@ class HubVectorsTest {
         }
         int index = ~answer - offset;
         Reason reason = index == text.length() ? Reason.END : Reason.CHARACTER;
-        refusal(c, name, reason, index, null, differences);
+        refusal(c, name, reason, index, differences);
     }
 
     private static Object form(Object read) {
@@ -417,7 +489,7 @@ class HubVectorsTest {
                     form.put("exponent", e.digits());
                     sign(form, "exponent_sign", e.sign());
                 });
-                // The form's own digits and places: its value keeps no power of ten of a zero, and has a limit.
+                // The form's own digits and places: its value keeps no power of ten of a zero, and has a bound.
                 String fraction = f.fractionDigits().orElse("");
                 BigInteger unscaled = new BigInteger((f.integerPart().orElse("") + fraction).replace("_", ""));
                 form.put("unscaled", (f.sign().equals(Optional.of(NumberForm.Sign.MINUS)) ? unscaled.negate()

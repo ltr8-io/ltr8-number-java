@@ -29,8 +29,11 @@ class FloatReadsTest {
     private static final NumberParser REFUSING = NumberParser.builder(TestGrammars.ALL_ON).refuseOverflow(true).build();
 
     private static String refusal(Runnable read) {
-        NumberSyntaxException e = assertThrows(NumberSyntaxException.class, read::run);
-        return e.reason() + " " + e.index();
+        return switch (assertThrows(NumberParserException.class, read::run)) {
+            case NumberSyntaxException e -> e.reason() + " " + e.index();
+            case NumberConstraintException e -> e.constraint() + " " + e.bound();
+            case NumberLimitException e -> e.limit() + " " + e.bound();
+        };
     }
 
     private static String bits(float value) {
@@ -149,7 +152,7 @@ class FloatReadsTest {
                 assertEquals(by * greatest, plain.apply(sign + edge.below()).doubleValue(), edge.below());
                 assertEquals(by * greatest, refusing.apply(sign + edge.below()).doubleValue(), edge.below());
                 assertEquals(by * Double.POSITIVE_INFINITY, plain.apply(sign + edge.at()).doubleValue(), edge.at());
-                assertEquals("RANGE 0", refusal(() -> refusing.apply(sign + edge.at())), edge.at());
+                assertEquals("REFUSE_OVERFLOW -1", refusal(() -> refusing.apply(sign + edge.at())), edge.at());
             }
         }
     }
@@ -167,29 +170,33 @@ class FloatReadsTest {
         assertEquals(Float.NaN, REFUSING.parseBinary32(".nan"));
     }
 
-    /** The function is given the range's start, as each other refusal counts from the caller's own sequence. */
+    /** The option is a constraint, named for itself, with no figure: no range moves it but the option's own. */
     @Test
-    void anOverflowIsRefusedAtTheNumbersFirstCharacter() {
+    void anOverflowIsRefusedAsTheConstraintOfItsOption() {
         Double held = -7.25;
         List<String> told = new ArrayList<>();
-        NumberRefusal<Double> refusal = NumberRefusal.of((text, begin, end, reason, index) -> {
-            told.add(reason + " " + index + " of " + begin + " to " + end);
-            return held;
-        }, NumberRefusal.<Double>throwing()::constraint);
+        NumberRefusal<Double> refusal = NumberRefusal.of(NumberRefusal.<Double>throwing()::syntax,
+                (text, begin, end, constraint, bound) -> {
+                    told.add(constraint + " " + bound + " of " + begin + " to " + end);
+                    return held;
+                }, NumberRefusal.<Double>throwing()::limit);
         NumberParser doubles = Parsers.builderOf(REFUSING).doubleRefusal(refusal).build();
         assertEquals(held, doubles.parseDouble("[-1e999]", 1, 7));
         assertEquals(held, doubles.parseHexFloat("[-0x1p9999]", 1, 10));
-        assertEquals(List.of("RANGE 1 of 1 to 7", "RANGE 1 of 1 to 10"), told);
+        assertEquals(List.of("REFUSE_OVERFLOW -1 of 1 to 7", "REFUSE_OVERFLOW -1 of 1 to 10"), told);
         Float heldFloat = -7.25f;
-        NumberRefusal<Float> single = NumberRefusal.of((text, begin, end, reason, index) -> {
-            told.add(reason + " " + index + " of " + begin + " to " + end);
-            return heldFloat;
-        }, NumberRefusal.<Float>throwing()::constraint);
+        NumberRefusal<Float> single = NumberRefusal.of(NumberRefusal.<Float>throwing()::syntax,
+                (text, begin, end, constraint, bound) -> {
+                    told.add(constraint + " " + bound + " of " + begin + " to " + end);
+                    return heldFloat;
+                }, NumberRefusal.<Float>throwing()::limit);
         told.clear();
         NumberParser floats = Parsers.builderOf(REFUSING).floatRefusal(single).build();
         assertEquals(heldFloat, floats.parseBinary32("[-1e99]", 1, 6));
         assertEquals(heldFloat, floats.parseHexFloat32("[-0x1p999]", 1, 9));
-        assertEquals(List.of("RANGE 1 of 1 to 6", "RANGE 1 of 1 to 9"), told);
+        assertEquals(List.of("REFUSE_OVERFLOW -1 of 1 to 6", "REFUSE_OVERFLOW -1 of 1 to 9"), told);
+        assertEquals("the value rounds to an infinity, which refuseOverflow refuses",
+                assertThrows(NumberConstraintException.class, () -> REFUSING.parseDouble("1e999")).getMessage());
     }
 
     @Test
@@ -223,9 +230,9 @@ class FloatReadsTest {
         double wide = exact.abs().doubleValue();
         float single = exact.abs().floatValue();
         String context = text + " under " + options + ", overflow refused " + parser.refuseOverflow();
-        assertEquals(parser.refuseOverflow() && Double.isInfinite(wide) ? "RANGE 0" : broken != null ? broken.name()
+        assertEquals(parser.refuseOverflow() && Double.isInfinite(wide) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
                 : String.valueOf(negative ? -wide : wide), verdict(parser::parseHexFloat, text), context);
-        assertEquals(parser.refuseOverflow() && Float.isInfinite(single) ? "RANGE 0" : broken != null ? broken.name()
+        assertEquals(parser.refuseOverflow() && Float.isInfinite(single) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
                 : String.valueOf(negative ? -single : single), verdict(parser::parseHexFloat32, text), context);
         return broken;
     }
@@ -402,10 +409,10 @@ class FloatReadsTest {
             assertEquals("CHARACTER 5", verdict(read.apply(refusing), "0x1p9x"));
             assertEquals("MAX", verdict(read.apply(plain), "0x1p9"));
         }
-        assertEquals("RANGE 0", verdict(refusing::parseBinary32, "1e99"));
+        assertEquals("REFUSE_OVERFLOW", verdict(refusing::parseBinary32, "1e99"));
         assertEquals("MAX", verdict(plain::parseBinary32, "1e99"));
         assertEquals("MAX", verdict(refusing::parseDouble, "1e99"));
-        assertEquals("RANGE 0", verdict(refusing::parseDouble, "1e999"));
+        assertEquals("REFUSE_OVERFLOW", verdict(refusing::parseDouble, "1e999"));
         assertEquals("MAX", verdict(plain::parseDouble, "1e999"));
         assertEquals("MULTIPLE_OF", verdict(plain::parseDouble, "-1"));
         assertEquals("-Infinity", verdict(plain::parseDouble, "-1e999"));
@@ -474,7 +481,7 @@ class FloatReadsTest {
         assertEquals("MAX", verdict(wide::parseDouble, "1e401"));
         assertEquals("MAX", verdict(wide::parseDouble, ".inf"));
         assertEquals("MAX", verdict(wide::parseBinary32, ".inf"));
-        assertEquals(Reason.RANGE + " 0", verdict(NumberParser.builder(TestGrammars.ALL_ON).refuseOverflow(true)
+        assertEquals("REFUSE_OVERFLOW", verdict(NumberParser.builder(TestGrammars.ALL_ON).refuseOverflow(true)
                 .max(new BigDecimal("1e400")).build()::parseDouble, "1e350"));
     }
 }

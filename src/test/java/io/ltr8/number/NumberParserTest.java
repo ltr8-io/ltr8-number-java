@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -23,15 +25,25 @@ class NumberParserTest {
 
     enum Target { LONG, DOUBLE, FLOAT, BIG_INTEGER, BIG_DECIMAL }
 
-    /** A read's answer: its value, or the reason and index it was refused for. */
-    record Outcome(Object value, Reason reason, int index) {
+    /**
+     * A read's answer: its value, or the reason, limit or constraint it was refused for, with the index, -1 where
+     * there is none, and the bound, -1 where there is none.
+     */
+    record Outcome(Object value, Enum<?> refusal, int index, long bound) {
+
+        static final Outcome OVERFLOW = new Outcome(null, Constraint.REFUSE_OVERFLOW, -1, -1);
 
         static Outcome of(Object value) {
-            return new Outcome(value, null, -1);
+            return new Outcome(value, null, -1, -1);
         }
 
         static Outcome refused(Reason reason, int index) {
-            return new Outcome(null, reason, index);
+            return new Outcome(null, reason, index, -1);
+        }
+
+        /** Past a {@code long}'s range, on the side of {@code negative}. */
+        static Outcome range(boolean negative) {
+            return new Outcome(null, Limit.RANGE, 0, negative ? Long.MIN_VALUE : Long.MAX_VALUE);
         }
     }
 
@@ -45,8 +57,9 @@ class NumberParserTest {
     private static final class Recorder<T> implements NumberRefusal<T> {
 
         private final T sentinel;
-        Reason reason;
+        Enum<?> refusal;
         int index;
+        long bound;
         CharSequence text;
         int begin;
         int end;
@@ -57,17 +70,27 @@ class NumberParserTest {
 
         @Override
         public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
-            this.text = text;
-            this.begin = begin;
-            this.end = end;
-            this.reason = reason;
-            this.index = index;
-            return sentinel;
+            return record(text, begin, end, reason, index, -1);
         }
 
         @Override
-        public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint) {
-            return NumberRefusal.<T>throwing().constraint(text, begin, end, constraint);
+        public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+            return record(text, begin, end, constraint, -1, bound);
+        }
+
+        @Override
+        public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+            return record(text, begin, end, limit, index, bound);
+        }
+
+        private T record(CharSequence text, int begin, int end, Enum<?> refusal, int index, long bound) {
+            this.text = text;
+            this.begin = begin;
+            this.end = end;
+            this.refusal = refusal;
+            this.index = index;
+            this.bound = bound;
+            return sentinel;
         }
     }
 
@@ -106,13 +129,13 @@ class NumberParserTest {
                 recorder = r;
             }
         }
-        if (recorder.reason == null) {
+        if (recorder.refusal == null) {
             return Outcome.of(value);
         }
         assertSame(text, recorder.text);
         assertEquals(begin, recorder.begin);
         assertEquals(end, recorder.end);
-        return Outcome.refused(recorder.reason, recorder.index - begin);
+        return new Outcome(null, recorder.refusal, recorder.index < 0 ? -1 : recorder.index - begin, recorder.bound);
     }
 
     /** {@code target}'s whole-text read, which throws. */
@@ -125,8 +148,13 @@ class NumberParserTest {
                 case BIG_INTEGER -> parser.parseBigInteger(text);
                 case BIG_DECIMAL -> parser.parseBigDecimal(text);
             });
-        } catch (NumberSyntaxException e) {
-            return Outcome.refused(e.reason(), e.index());
+        } catch (NumberParserException e) {
+            return switch (e) {
+                case NumberSyntaxException syntax -> Outcome.refused(syntax.reason(), syntax.index());
+                case NumberConstraintException constraint ->
+                        new Outcome(null, constraint.constraint(), -1, constraint.bound());
+                case NumberLimitException limit -> new Outcome(null, limit.limit(), limit.index(), limit.bound());
+            };
         }
     }
 
@@ -134,7 +162,7 @@ class NumberParserTest {
 
     /**
      * What {@code target}'s read of {@code text} must answer, from its form; empty for a {@code BigInteger} or a
-     * {@code BigDecimal} of more than {@link #MOST_DIGITS} digits, which is refused for them: {@link LengthLimitTest}
+     * {@code BigDecimal} of more than {@link #MOST_DIGITS} digits, which is refused for them: {@link LengthBoundTest}
      * holds that.
      */
     static Optional<Outcome> expected(NumberParser parser, Target target, String text) {
@@ -159,7 +187,7 @@ class NumberParserTest {
         };
     }
 
-    /** The limit of the grammars of {@link TestGrammars}, on a text and on the digits of its value. */
+    /** The bound of the grammars of {@link TestGrammars}, on a text and on the digits of its value. */
     private static final int MOST_DIGITS = 1_024;
 
     /** The value {@code f} writes, by the JDK's reading of it; empty where its scale is beyond an {@code int}. */
@@ -206,7 +234,7 @@ class NumberParserTest {
                 case FLOAT -> flt(parser, zero || shrinks ? 0 : Float.POSITIVE_INFINITY, negative);
                 default -> !parser.allowIntegralDecimals() ? Outcome.refused(Reason.DECIMAL, marker)
                         : zero ? integer(parser, BigInteger.ZERO, target, negative)
-                        : shrinks ? Outcome.refused(Reason.DECIMAL, marker) : Outcome.refused(Reason.RANGE, 0);
+                        : shrinks ? Outcome.refused(Reason.DECIMAL, marker) : Outcome.range(negative);
             });
         }
         if (target == Target.BIG_DECIMAL) {
@@ -223,7 +251,7 @@ class NumberParserTest {
             return Optional.of(Outcome.refused(Reason.DECIMAL, marker));
         }
         if (value.signum() != 0 && value.precision() - value.scale() > MOST_DIGITS) {
-            return target == Target.LONG ? Optional.of(Outcome.refused(Reason.RANGE, 0)) : Optional.empty();
+            return target == Target.LONG ? Optional.of(Outcome.range(negative)) : Optional.empty();
         }
         return Optional.of(integer(parser, value.toBigIntegerExact(), target, negative));
     }
@@ -231,7 +259,7 @@ class NumberParserTest {
     private static Outcome integer(NumberParser parser, BigInteger value, Target target, boolean negative) {
         return switch (target) {
             case LONG -> value.bitLength() < Long.SIZE ? Outcome.of(value.longValue())
-                    : Outcome.refused(Reason.RANGE, 0);
+                    : Outcome.range(value.signum() < 0);
             case BIG_INTEGER -> Outcome.of(value);
             case BIG_DECIMAL -> Outcome.of(new BigDecimal(value));
             case DOUBLE -> dbl(parser, new BigDecimal(value).abs().doubleValue(), negative);
@@ -241,12 +269,12 @@ class NumberParserTest {
 
     /** A {@code double} keeps the sign written on a zero, which the exact value has lost. */
     private static Outcome dbl(NumberParser parser, double magnitude, boolean negative) {
-        return Double.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.refused(Reason.RANGE, 0)
+        return Double.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.OVERFLOW
                 : Outcome.of(negative ? -magnitude : magnitude);
     }
 
     private static Outcome flt(NumberParser parser, float magnitude, boolean negative) {
-        return Float.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.refused(Reason.RANGE, 0)
+        return Float.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.OVERFLOW
                 : Outcome.of(negative ? -magnitude : magnitude);
     }
 
@@ -392,9 +420,9 @@ class NumberParserTest {
     void aLongReadRefusesWhatALongDoesNotHold() {
         assertEquals(Long.MAX_VALUE, ALL_ON.parseLong("9223372036854775807"));
         assertEquals(Long.MIN_VALUE, ALL_ON.parseLong("-9223372036854775808"));
-        assertRefused(ALL_ON, Target.LONG, "9223372036854775808", Reason.RANGE, 0);
-        assertRefused(ALL_ON, Target.LONG, "-9223372036854775809", Reason.RANGE, 0);
-        assertRefused(ALL_ON, Target.LONG, "100000000000000000000000000000", Reason.RANGE, 0);
+        assertRange(ALL_ON, "9223372036854775808");
+        assertRange(ALL_ON, "-9223372036854775809");
+        assertRange(ALL_ON, "100000000000000000000000000000");
         assertEquals(Long.MAX_VALUE, ALL_ON.parseLong("+9_223_372_036_854_775_807"));
         assertEquals(0L, ALL_ON.parseLong("-0"));
     }
@@ -408,12 +436,13 @@ class NumberParserTest {
         assertEquals(1_000_000L, ALL_ON.parseLong("1_000_000"));
         assertEquals(Long.MAX_VALUE, ALL_ON.parseLong("0x7fff_ffff_ffff_ffff"));
         assertEquals(Long.MIN_VALUE, ALL_ON.parseLong("-0x8000000000000000"));
-        assertRefused(ALL_ON, Target.LONG, "0x8000000000000000", Reason.RANGE, 0);
-        assertRefused(ALL_ON, Target.LONG, "0xFFFFFFFFFFFFFFFFe", Reason.RANGE, 0);
+        assertRange(ALL_ON, "0x8000000000000000");
+        assertRange(ALL_ON, "-0x8000000000000001");
+        assertRange(ALL_ON, "0xFFFFFFFFFFFFFFFFe");
         assertEquals(Long.MAX_VALUE, ALL_ON.parseLong("0b" + "1".repeat(63)));
-        assertRefused(ALL_ON, Target.LONG, "0b1" + "0".repeat(63), Reason.RANGE, 0);
+        assertRange(ALL_ON, "0b1" + "0".repeat(63));
         assertEquals(Long.MAX_VALUE, ALL_ON.parseLong("0o777777777777777777777"));
-        assertRefused(ALL_ON, Target.LONG, "0o1000000000000000000000", Reason.RANGE, 0);
+        assertRange(ALL_ON, "0o1000000000000000000000");
         assertEquals(new BigInteger("ffffffffffffffffff", 16), ALL_ON.parseBigInteger("0xFFFF_FFFF_FFFF_FFFF_FF"));
         assertEquals(new BigDecimal("255"), ALL_ON.parseBigDecimal("0xFF"));
         assertEquals(1.8446744073709552E19, ALL_ON.parseDouble("0xFFFFFFFFFFFFFFFF"));
@@ -472,9 +501,10 @@ class NumberParserTest {
         assertEquals(0L, INTEGRAL.parseLong("-0.0e-99999999999"));
         assertEquals(1_000_000_1L, INTEGRAL.parseLong("1.000_000_1e7"));
         assertEquals(Long.MIN_VALUE, INTEGRAL.parseLong("-9.223372036854775808e18"));
-        assertRefused(INTEGRAL, Target.LONG, "9.223372036854775808e18", Reason.RANGE, 0);
-        assertRefused(INTEGRAL, Target.LONG, "1e19", Reason.RANGE, 0);
-        assertRefused(INTEGRAL, Target.LONG, "1e99999999999", Reason.RANGE, 0);
+        assertRange(INTEGRAL, "9.223372036854775808e18");
+        assertRange(INTEGRAL, "1e19");
+        assertRange(INTEGRAL, "-1e19");
+        assertRange(INTEGRAL, "1e99999999999");
         assertEquals(BigInteger.TEN.pow(40), INTEGRAL.parseBigInteger("1e40"));
         assertEquals(BigInteger.TEN.pow(40).negate(), INTEGRAL.parseBigInteger("-0.0001e44"));
     }
@@ -517,14 +547,15 @@ class NumberParserTest {
         NumberParser recording = NumberParser.builder(TestGrammars.ALL_ON).longRefusal(recorder).build();
         assertEquals(12L, recording.parseLong(buffer, 1, 3));
         assertEquals(LONG_SENTINEL, recording.parseLong(buffer, 5, 8));
-        assertEquals(Reason.DECIMAL, recorder.reason);
+        assertEquals(Reason.DECIMAL, recorder.refusal);
         assertEquals(6, recorder.index);
         assertSame(buffer, recorder.text);
         assertEquals(5, recorder.begin);
         assertEquals(8, recorder.end);
         assertEquals(LONG_SENTINEL, recording.parseLong(buffer, 10, 29));
-        assertEquals(Reason.RANGE, recorder.reason);
+        assertEquals(Limit.RANGE, recorder.refusal);
         assertEquals(10, recorder.index);
+        assertEquals(Long.MAX_VALUE, recorder.bound);
         NumberSyntaxException e = assertThrows(NumberSyntaxException.class,
                 () -> ALL_ON.parseLong(buffer, 5, 8));
         assertEquals(Reason.DECIMAL, e.reason());
@@ -534,8 +565,16 @@ class NumberParserTest {
     }
 
     private static void assertRefused(NumberParser parser, Target target, String text, Reason reason, int index) {
-        assertEquals(Outcome.refused(reason, index), readThrowing(parser, target, text), () -> target + " " + text);
-        assertEquals(Outcome.refused(reason, index), read(parser, target, text, 0, text.length()),
-                () -> target + " " + text);
+        assertAnswers(parser, target, text, Outcome.refused(reason, index));
+    }
+
+    /** {@code text} is past a {@code long}'s range, on its sign's side, through both the raising and the bound read. */
+    private static void assertRange(NumberParser parser, String text) {
+        assertAnswers(parser, Target.LONG, text, Outcome.range(text.startsWith("-")));
+    }
+
+    private static void assertAnswers(NumberParser parser, Target target, String text, Outcome expected) {
+        assertEquals(expected, readThrowing(parser, target, text), () -> target + " " + text);
+        assertEquals(expected, read(parser, target, text, 0, text.length()), () -> target + " " + text);
     }
 }

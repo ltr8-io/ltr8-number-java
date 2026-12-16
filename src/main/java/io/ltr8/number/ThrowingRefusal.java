@@ -17,7 +17,14 @@ final class ThrowingRefusal implements NumberRefusal<Object> {
     }
 
     @Override
-    public Object constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint) {
-        throw new NumberConstraintException(constraint);
+    public Object constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint,
+                             int bound) {
+        throw new NumberConstraintException(constraint, bound);
+    }
+
+    @Override
+    public Object limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit, long bound,
+                        int index) {
+        throw new NumberLimitException(limit, bound, index);
     }
 }
