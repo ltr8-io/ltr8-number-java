@@ -46,7 +46,8 @@ public interface NumberRefusal<T> {
      * names has more digits than that when written out. For any other, it is a number, and its value breaks the
      * option.
      *
-     * @param bound the figure the option held the text to: {@link NumberConstraintException#bound()}
+     * @param bound the {@code minLength} or {@code maxLength} the text broke, and -1 for any other constraint:
+     *        {@link NumberConstraintException#bound()}
      * @return the read's result
      */
     T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound);

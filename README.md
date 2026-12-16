@@ -153,7 +153,7 @@ receiver must do:
 | Kind | The receiver | Carries |
 |---|---|---|
 | `NumberSyntaxException` | changes the text: it is no number the read takes | `reason()`, `index()` |
-| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()` |
+| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's figure, and -1 for any other constraint |
 | `NumberLimitException` | stores the value another way, or reads it with another read: no option moves it ([below](#the-limits)) | `limit()`, `bound()`, `index()` |
 
 A caller catches the one type and switches over it with no `default`, which the compiler checks covers the three, or
@@ -311,7 +311,7 @@ NumberParser parser = NumberParser.builder(NumberGrammar.JSON)   // a grammar, a
         .refuseOverflow(true)                                    // of a double or a float: 1e999 is refused
         .build();                                                // immutable; safe to share between threads, as its
                                                                  // refusals are the library's throwing ones (below)
-long id = parser.parseLong("1234567890123");                     // NumberSyntaxException if not
+long id = parser.parseLong("1234567890123");                     // a NumberParserException if not
 double d = parser.parseDouble(buffer, begin, end);               // a range of a larger CharSequence
 BigDecimal price = parser.parseBigDecimal("19.90");              // scale 2
 ```

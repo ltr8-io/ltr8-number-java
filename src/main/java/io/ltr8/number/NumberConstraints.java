@@ -90,11 +90,11 @@ final class NumberConstraints {
      */
     static NumberConstraints of(BigDecimal min, BigDecimal exclusiveMin, BigDecimal max, BigDecimal exclusiveMax,
             BigDecimal multipleOf) {
-        limited("min", min);
-        limited("exclusiveMin", exclusiveMin);
-        limited("max", max);
-        limited("exclusiveMax", exclusiveMax);
-        limited("multipleOf", multipleOf);
+        requireWithinSize("min", min);
+        requireWithinSize("exclusiveMin", exclusiveMin);
+        requireWithinSize("max", max);
+        requireWithinSize("exclusiveMax", exclusiveMax);
+        requireWithinSize("multipleOf", multipleOf);
         if (min != null && exclusiveMin != null) {
             throw new IllegalArgumentException("min " + min + " and exclusiveMin " + exclusiveMin
                     + " are both set, and a lower bound is one or the other");
@@ -139,7 +139,7 @@ final class NumberConstraints {
         return new NumberConstraints(lower, exclusiveMin != null, upper, exclusiveMax != null, multipleOf);
     }
 
-    private static void limited(String option, BigDecimal value) {
+    private static void requireWithinSize(String option, BigDecimal value) {
         if (value != null && (value.precision() > MOST_DIGITS || Math.abs((long) value.scale()) > MOST_EXPONENT)) {
             throw new IllegalArgumentException(option + " has " + value.precision() + " digits and the exponent "
                     + -(long) value.scale() + ", and an option has at most " + MOST_DIGITS + " and one of -"
