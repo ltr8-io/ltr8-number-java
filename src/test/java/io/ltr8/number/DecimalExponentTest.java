@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
@@ -16,12 +17,15 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A {@code BigDecimal} read, and {@link NumberForms#toBigDecimal}, hold a value's exponent, the power of ten of its
- * leading digit, to decimal128's, -6,176 to 6,144, and not its digits written out; a {@code BigInteger} read keeps the
- * limit on its digits written out. The suite holds the texts at each end and past it; what no case states is here.
+ * leading digit, to decimal128's, -6,176 to 6,144, and not its digits written out, refusing one past either as the
+ * limit {@link Limit#EXPONENT} with the end it is past; a {@code BigInteger} read keeps the bound on its digits written
+ * out. The suite holds the texts at each end and past it; what no case states is here.
  */
 class DecimalExponentTest {
 
-    private static final String EXPONENT = "EXPONENT";
+    /** A refusal past the greatest exponent, and past the least. */
+    private static final String ABOVE = "EXPONENT 6144";
+    private static final String BELOW = "EXPONENT -6176";
     private static final Random RANDOM = new Random(6_144);
 
     private static NumberGrammar.Builder all() {
@@ -39,6 +43,9 @@ class DecimalExponentTest {
             raised = "read " + parser.parseBigDecimal(text).toString();
         } catch (NumberConstraintException e) {
             raised = e.constraint().name();
+        } catch (NumberLimitException e) {
+            assertEquals(-1, e.index());
+            raised = e.limit() + " " + e.bound();
         }
         String[] told = {null};
         String buffer = "[" + text + "]";
@@ -46,8 +53,11 @@ class DecimalExponentTest {
                 (t, b, e, reason, index) -> {
                     told[0] = reason.name();
                     return null;
-                }, (t, b, e, constraint) -> {
+                }, (t, b, e, constraint, bound) -> {
                     told[0] = constraint.name();
+                    return null;
+                }, (t, b, e, limit, bound, index) -> {
+                    told[0] = limit + " " + bound + (index < 0 ? "" : " at " + index);
                     return null;
                 })).build().parseBigDecimal(buffer, 1, 1 + text.length());
         assertEquals(raised, told[0] != null ? told[0] : "read " + value, text);
@@ -78,17 +88,19 @@ class DecimalExponentTest {
         for (String text : List.of("1e6145", "-1e6145", "10e6144", "0.1e6146", "1e-6177", "-1e-6177", "9.99e-6177",
                 "0.1e-6176", "1e9007199254740993", "-1e-9007199254740993", "1e18446744073709551617",
                 "1e99999999999999999999999999")) {
-            assertEquals(EXPONENT, decimal(DEFAULT, text));
+            assertEquals(text.contains("e-") ? BELOW : ABOVE, decimal(DEFAULT, text));
             assertEquals("the value's exponent is outside decimal128's range, -6176 to 6144",
                     assertThrows(ArithmeticException.class, () -> toBigDecimal(text), text).getMessage());
         }
-        NumberConstraintException e = assertThrows(NumberConstraintException.class,
-                () -> DEFAULT.parseBigDecimal("1e6145"));
-        assertEquals(Constraint.EXPONENT, e.constraint());
-        assertEquals("the value's exponent is outside decimal128's range, -6176 to 6144", e.getMessage());
+        NumberLimitException e = assertThrows(NumberLimitException.class, () -> DEFAULT.parseBigDecimal("1e6145"));
+        assertEquals(Limit.EXPONENT, e.limit());
+        assertEquals(6_144, e.bound());
+        assertEquals(-1, e.index());
+        assertEquals("the value's exponent is past 6144, the end of decimal128's range, -6176 to 6144", e.getMessage());
+        assertEquals(-6_176, assertThrows(NumberLimitException.class, () -> DEFAULT.parseBigDecimal("1e-6177")).bound());
     }
 
-    /** The limit on digits written out is gone for a decimal: these were each refused for it. */
+    /** The bound on digits written out is gone for a decimal: these were each refused for it. */
     @Test
     void aDecimalIsReadWhateverItsDigitsWrittenOut() {
         for (String text : List.of("1e128", "1e200", "-1e-200", "1e1024", "1e-1024", "1e4932", "12e127", "1.2e-127")) {
@@ -99,9 +111,9 @@ class DecimalExponentTest {
         assertEquals(read("1e999"), decimal(five, "1e999"));
         assertEquals("MAX_LENGTH", decimal(five, "1e6145"));
         assertEquals(read("1E+6144"), decimal(ALL_ON, "+1e6_144"));
-        assertEquals(EXPONENT, decimal(ALL_ON, "+1e6_145"));
+        assertEquals(ABOVE, decimal(ALL_ON, "+1e6_145"));
         assertEquals(read("1e-6176"), decimal(ALL_ON, ".1e-6_175"));
-        assertEquals(EXPONENT, decimal(ALL_ON, ".1e-6_176"));
+        assertEquals(BELOW, decimal(ALL_ON, ".1e-6_176"));
     }
 
     /** A zero's exponent is held to decimal128's for a zero, 0 at most and -6,176 at least, as decimal128 holds it. */
@@ -123,9 +135,9 @@ class DecimalExponentTest {
     void theExponentIsJudgedAfterTheLengthAndBeforeTheBounds() {
         NumberParser bounded = NumberParser.builder(NumberGrammar.JSON).min(BigDecimal.ZERO).max(BigDecimal.TEN)
                 .multipleOf(new BigDecimal("3")).build();
-        assertEquals(EXPONENT, decimal(bounded, "1e6145"));
-        assertEquals(EXPONENT, decimal(bounded, "-1e6145"));
-        assertEquals(EXPONENT, decimal(bounded, "1e-6177"));
+        assertEquals(ABOVE, decimal(bounded, "1e6145"));
+        assertEquals(ABOVE, decimal(bounded, "-1e6145"));
+        assertEquals(BELOW, decimal(bounded, "1e-6177"));
         assertEquals("MAX", decimal(bounded, "1e6144"));
         assertEquals("MIN", decimal(bounded, "-1e6144"));
         assertEquals("MULTIPLE_OF", decimal(bounded, "1e-6176"));
@@ -133,7 +145,7 @@ class DecimalExponentTest {
     }
 
     @Test
-    void anIntegerKeepsTheLimitOnItsDigitsWrittenOut() {
+    void anIntegerKeepsTheBoundOnItsDigitsWrittenOut() {
         NumberParser integral = NumberParser.builder(NumberGrammar.JSON).allowIntegralDecimals(true).build();
         assertEquals(BigInteger.TEN.pow(127), integral.parseBigInteger("1e127"));
         for (String text : List.of("1e128", "1e129", "-1e129", "1e200", "1e6144")) {
@@ -158,7 +170,7 @@ class DecimalExponentTest {
             BigDecimal value = new BigDecimal(text);
             long leading = value.precision() - (long) value.scale() - 1;
             boolean read = value.signum() == 0 || leading >= -6_176 && leading <= 6_144;
-            String expected = !read ? EXPONENT : value.signum() != 0 ? "read " + value
+            String expected = !read ? leading > 0 ? ABOVE : BELOW : value.signum() != 0 ? "read " + value
                     : "read " + BigDecimal.valueOf(0, Math.min(6_176, Math.max(0, value.scale())));
             assertEquals(expected, decimal(parser, text), text);
             answered[read ? 0 : 1]++;
@@ -204,8 +216,8 @@ class DecimalExponentTest {
 
     /**
      * The two values farthest apart that a read answers: the greatest, and the one whose last digit is the least a text
-     * of the limit reaches, its leading digit at the least exponent. Their sum has 12,442 digits under the default
-     * limit and 13,338 under the greatest, and takes microseconds. Without the range, {@code 1e999999999} and 1 make a
+     * of the bound reaches, its leading digit at the least exponent. Their sum has 12,442 digits under the default
+     * bound and 13,338 under the greatest, and takes microseconds. Without the range, {@code 1e999999999} and 1 make a
      * sum of a billion digits.
      */
     @Test
@@ -215,9 +227,9 @@ class DecimalExponentTest {
         BigDecimal small = DEFAULT.parseBigDecimal("9".repeat(122) + "e-6297");
         BigDecimal least = widest.parseBigDecimal("9".repeat(1_018) + "e-7193");
         assertEquals("MAX_LENGTH", decimal(DEFAULT, "9".repeat(123) + "e-6298"));
-        assertEquals(EXPONENT, decimal(DEFAULT, "9".repeat(122) + "e-6298"));
+        assertEquals(BELOW, decimal(DEFAULT, "9".repeat(122) + "e-6298"));
         assertEquals("MAX_LENGTH", decimal(widest, "9".repeat(1_019) + "e-7194"));
-        assertEquals(EXPONENT, decimal(widest, "9".repeat(1_018) + "e-7194"));
+        assertEquals(BELOW, decimal(widest, "9".repeat(1_018) + "e-7194"));
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             for (int i = 0; i < 1_000; i++) {
                 assertEquals(12_442, large.add(small).precision());

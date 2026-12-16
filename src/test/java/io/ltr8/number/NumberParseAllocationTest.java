@@ -53,7 +53,13 @@ class NumberParseAllocationTest {
         }
 
         @Override
-        public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint broken) {
+        public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint broken,
+                            int bound) {
+            return value;
+        }
+
+        @Override
+        public T limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit, long bound, int index) {
             return value;
         }
     }
@@ -162,7 +168,7 @@ class NumberParseAllocationTest {
         ledger.none("parseLong refused by max, a held sentinel",
                 () -> longSink = BELOW_INTEGER_HELD.parseLong(BUFFER, INTEGER_BEGIN, INTEGER_END));
         ledger.throwsExactly("parseLong refused by max", NumberConstraintException.class,
-                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_792);
+                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_800);
         ledger.sameAs("parseDouble, bounds", () -> doubleSink = BOUNDED.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
         BigDecimal bound = new BigDecimal(DECIMAL);
@@ -218,7 +224,7 @@ class NumberParseAllocationTest {
 
     private static final String TOO_LONG = "1".repeat(129);
 
-    /** A text past the limit on its length costs nothing to refuse, however long it is. */
+    /** A text past the bound on its length costs nothing to refuse, however long it is. */
     @Test
     void refusedForItsLength() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refused for its length, a held sentinel");
@@ -239,7 +245,7 @@ class NumberParseAllocationTest {
             ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
         }
         ledger.throwsExactly("parse refused for its length", NumberConstraintException.class,
-                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_888);
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_896);
     }
 
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
@@ -314,8 +320,8 @@ class NumberParseAllocationTest {
     }
 
     /**
-     * A validating parser's refusal: it keeps the reason, the index and the constraint, and answers a value it holds,
-     * so that whether a text was read is whether it has a reason or a constraint.
+     * A validating parser's refusal: it keeps the reason, the index, the constraint and the limit, and answers a value
+     * it holds, so that whether a text was read is whether it has one of them.
      */
     private static final class Kept<T> implements NumberRefusal<T> {
 
@@ -323,6 +329,7 @@ class NumberParseAllocationTest {
         NumberSyntaxException.Reason reason;
         int index = -1;
         NumberConstraintException.Constraint constraint;
+        NumberLimitException.Limit limit;
 
         Kept(T held) {
             this.held = held;
@@ -332,6 +339,7 @@ class NumberParseAllocationTest {
             reason = null;
             index = -1;
             constraint = null;
+            limit = null;
         }
 
         @Override
@@ -342,8 +350,16 @@ class NumberParseAllocationTest {
         }
 
         @Override
-        public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint) {
+        public T constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint,
+                            int bound) {
             this.constraint = constraint;
+            return held;
+        }
+
+        @Override
+        public T limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit, long bound, int index) {
+            this.limit = limit;
+            this.index = index;
             return held;
         }
     }

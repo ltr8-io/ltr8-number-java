@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberParserTest.Outcome;
 import io.ltr8.number.NumberParserTest.Target;
 import io.ltr8.number.NumberSyntaxException.Reason;
@@ -28,19 +29,30 @@ import org.junit.jupiter.api.Test;
  */
 class NumberConstraintsTest {
 
-    /** A read's answer: its value, the reason and index of a refusal of the text, or the constraint it breaks. */
-    record Verdict(Object value, Reason reason, int index, Constraint constraint) {
+    /**
+     * A read's answer: its value, or the reason, limit or constraint it was refused for, with the index, -1 where there
+     * is none.
+     */
+    record Verdict(Object value, Enum<?> refusal, int index) {
 
         static Verdict of(Object value) {
-            return new Verdict(value, null, -1, null);
+            return new Verdict(value, null, -1);
         }
 
         static Verdict refused(Reason reason, int index) {
-            return new Verdict(null, reason, index, null);
+            return new Verdict(null, reason, index);
         }
 
         static Verdict broken(Constraint constraint) {
-            return new Verdict(null, null, -1, constraint);
+            return new Verdict(null, constraint, -1);
+        }
+
+        static Verdict past(Limit limit, int index) {
+            return new Verdict(null, limit, index);
+        }
+
+        Constraint constraint() {
+            return refusal instanceof Constraint constraint ? constraint : null;
         }
     }
 
@@ -151,8 +163,8 @@ class NumberConstraintsTest {
             return Optional.empty();
         }
         Outcome outcome = unconstrained.get();
-        if (outcome.reason() != null) {
-            return Optional.of(Verdict.refused(outcome.reason(), outcome.index()));
+        if (outcome.refusal() != null) {
+            return Optional.of(new Verdict(null, outcome.refusal(), outcome.index()));
         }
         Constraint broken;
         switch (parser.grammar().parse(text)) {
@@ -193,9 +205,16 @@ class NumberConstraintsTest {
         }
 
         @Override
-        public T constraint(CharSequence text, int begin, int end, Constraint constraint) {
+        public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
             assertRange(text, begin, end);
             verdict = Verdict.broken(constraint);
+            return sentinel;
+        }
+
+        @Override
+        public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+            assertRange(text, begin, end);
+            verdict = Verdict.past(limit, index < 0 ? -1 : index - begin);
             return sentinel;
         }
 
@@ -254,6 +273,8 @@ class NumberConstraintsTest {
             return Verdict.refused(e.reason(), e.index());
         } catch (NumberConstraintException e) {
             return Verdict.broken(e.constraint());
+        } catch (NumberLimitException e) {
+            return Verdict.past(e.limit(), e.index());
         }
     }
 
@@ -335,7 +356,7 @@ class NumberConstraintsTest {
             assertEquals(expected.get(), readThrowing(parser, target, text), () -> context + ", throwing");
             if (expected.get().constraint() != null) {
                 admittedAndBroken[1]++;
-            } else if (expected.get().reason() == null) {
+            } else if (expected.get().refusal() == null) {
                 admittedAndBroken[0]++;
             }
         }
@@ -364,12 +385,20 @@ class NumberConstraintsTest {
         }
     }
 
+    /** Every read of {@code text} under {@code parser} is past {@code limit}, by both forms. */
+    private static void assertPast(NumberParser parser, String text, Limit limit, Target... targets) {
+        Verdict past = Verdict.past(limit, limit == Limit.RANGE ? 0 : -1);
+        for (Target target : targets) {
+            assertEquals(past, readThrowing(parser, target, text), () -> target + " " + text);
+            assertEquals(past, read(parser, target, text, 0, text.length()), () -> target + " " + text);
+        }
+    }
+
     /** Every read of {@code text} under {@code parser} admits it. */
     private static void assertAdmitted(NumberParser parser, String text, Target... targets) {
         for (Target target : targets.length == 0 ? Target.values() : targets) {
             Verdict verdict = readThrowing(parser, target, text);
-            assertEquals(null, verdict.constraint(), () -> target + " " + text);
-            assertEquals(null, verdict.reason(), () -> target + " " + text);
+            assertEquals(null, verdict.refusal(), () -> target + " " + text);
             assertEquals(verdict, read(parser, target, text, 0, text.length()), () -> target + " " + text);
         }
     }
@@ -562,11 +591,11 @@ class NumberConstraintsTest {
     void theTextsRefusalComesBeforeTheValues() {
         NumberParser bounded = strict().min(d("10")).max(d("20")).build();
         assertEquals(Verdict.refused(Reason.DECIMAL, 1), readThrowing(bounded, Target.LONG, "1.5"));
-        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(bounded, Target.LONG, "9223372036854775808"));
+        assertEquals(Verdict.past(Limit.RANGE, 0), readThrowing(bounded, Target.LONG, "9223372036854775808"));
         assertBroken(bounded, "1e400", Constraint.MAX, Target.DOUBLE, Target.FLOAT);
         NumberParser refusing = strict().min(d("10")).max(d("20")).multipleOf(d("3")).refuseOverflow(true).build();
-        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(refusing, Target.DOUBLE, "1e400"));
-        assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(refusing, Target.FLOAT, "-1e40"));
+        assertBroken(refusing, "1e400", Constraint.REFUSE_OVERFLOW, Target.DOUBLE);
+        assertBroken(refusing, "-1e40", Constraint.REFUSE_OVERFLOW, Target.FLOAT);
         assertBroken(refusing, "1e40", Constraint.MAX, Target.DOUBLE);
         assertBroken(refusing, ".inf", Constraint.MAX, Target.DOUBLE, Target.FLOAT);
         assertEquals(Verdict.refused(Reason.CHARACTER, 1), readThrowing(bounded, Target.LONG, "1x"));
@@ -583,8 +612,8 @@ class NumberConstraintsTest {
             for (String exponent : List.of("100000000", "2147483647", "99999999999")) {
                 for (NumberParser each : List.of(bounded, tenth, seven, power)) {
                     assertBroken(each, "1e" + exponent, Constraint.MAX_LENGTH, Target.BIG_INTEGER);
-                    assertBroken(each, "1e" + exponent, Constraint.EXPONENT, Target.BIG_DECIMAL);
-                    assertBroken(each, "-14e-" + exponent, Constraint.EXPONENT, Target.BIG_DECIMAL);
+                    assertPast(each, "1e" + exponent, Limit.EXPONENT, Target.BIG_DECIMAL);
+                    assertPast(each, "-14e-" + exponent, Limit.EXPONENT, Target.BIG_DECIMAL);
                 }
                 assertBroken(tenth, "1e-" + exponent, Constraint.MULTIPLE_OF, Target.DOUBLE);
                 assertAdmitted(tenth, "0e-" + exponent, Target.DOUBLE);
@@ -607,7 +636,7 @@ class NumberConstraintsTest {
         NumberParser integral = all().allowIntegralDecimals(true).build();
         NumberParser above = all().allowIntegralDecimals(true).exclusiveMin(d("1e-400")).build();
         for (String exponent : List.of("4294967297", "4294967296", "18446744073709551619")) {
-            assertEquals(Verdict.refused(Reason.RANGE, 0), readThrowing(integral, Target.LONG, "1e" + exponent));
+            assertPast(integral, "1e" + exponent, Limit.RANGE, Target.LONG);
             assertBroken(integral, "1e" + exponent, Constraint.MAX_LENGTH, Target.BIG_INTEGER);
             assertEquals(Verdict.refused(Reason.DECIMAL, 4),
                     readThrowing(integral, Target.BIG_INTEGER, "1000e-" + exponent));
@@ -733,7 +762,7 @@ class NumberConstraintsTest {
         String buffer = "[150]";
         NumberParser sentinel = NumberParser.builder(NumberGrammar.JSON).max(d("100"))
                 .longRefusal(NumberRefusal.of((text, begin, end, reason, index) -> -1L,
-                        NumberRefusal.<Long>throwing()::constraint))
+                        NumberRefusal.<Long>throwing()::constraint, NumberRefusal.<Long>throwing()::limit))
                 .build();
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
                 () -> sentinel.parseLong(buffer, 1, 4));

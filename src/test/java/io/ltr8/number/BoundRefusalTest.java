@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -30,8 +31,11 @@ class BoundRefusalTest {
         return NumberRefusal.of((text, begin, end, reason, index) -> {
             calls.add(name + " " + identity(text) + " " + begin + " " + end + " " + reason + " " + index);
             return held;
-        }, (text, begin, end, constraint) -> {
-            calls.add(name + " " + identity(text) + " " + begin + " " + end + " " + constraint);
+        }, (text, begin, end, constraint, bound) -> {
+            calls.add(name + " " + identity(text) + " " + begin + " " + end + " " + constraint + " " + bound);
+            return held;
+        }, (text, begin, end, limit, bound, index) -> {
+            calls.add(name + " " + identity(text) + " " + begin + " " + end + " " + limit + " " + bound + " " + index);
             return held;
         });
     }
@@ -86,6 +90,7 @@ class BoundRefusalTest {
         NumberParser parser = recordingAll().max(BigDecimal.TEN).refuseOverflow(true).build();
         assertEquals(LONG, parser.parseLong(".nan"));
         assertEquals(LONG, parser.parseLong("1.5"));
+        assertEquals(LONG, parser.parseLong("-10000000000000000000"));
         assertEquals(DOUBLE, parser.parseDouble("1e999"));
         assertEquals(FLOAT, parser.parseBinary32("11"));
         assertSame(BIG_INTEGER, parser.parseBigInteger("1" + "0".repeat(200)));
@@ -93,10 +98,11 @@ class BoundRefusalTest {
         assertEquals(List.of(
                 "long another 0 4 SPECIAL_VALUE 0",
                 "long another 0 3 DECIMAL 1",
-                "double another 0 5 RANGE 0",
-                "float another 0 2 MAX",
-                "bigInteger another 0 201 MAX_LENGTH",
-                "bigDecimal another 0 6 EXPONENT"), calls);
+                "long another 0 21 RANGE -9223372036854775808 0",
+                "double another 0 5 REFUSE_OVERFLOW -1",
+                "float another 0 2 MAX -1",
+                "bigInteger another 0 201 MAX_LENGTH 128",
+                "bigDecimal another 0 6 EXPONENT 6144 -1"), calls);
     }
 
     @Test
@@ -166,6 +172,7 @@ class BoundRefusalTest {
         Reason reason;
         int index = -1;
         Constraint constraint;
+        Limit limit;
 
         Why(T held) {
             this.held = held;
@@ -175,10 +182,11 @@ class BoundRefusalTest {
             reason = null;
             index = -1;
             constraint = null;
+            limit = null;
         }
 
         boolean refused() {
-            return reason != null || constraint != null;
+            return reason != null || constraint != null || limit != null;
         }
 
         @Override
@@ -189,8 +197,15 @@ class BoundRefusalTest {
         }
 
         @Override
-        public T constraint(CharSequence text, int begin, int end, Constraint constraint) {
+        public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
             this.constraint = constraint;
+            return held;
+        }
+
+        @Override
+        public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+            this.limit = limit;
+            this.index = index;
             return held;
         }
     }
@@ -199,8 +214,8 @@ class BoundRefusalTest {
     private static String validate(NumberParser validating, Why<Long> why, String text) {
         why.clear();
         long value = validating.parseLong(text);
-        return why.refused() ? "refused " + why.reason + " " + why.index + " " + why.constraint
-                : "read " + value + " " + why.reason + " " + why.index + " " + why.constraint;
+        String kept = why.reason + " " + why.index + " " + why.constraint + " " + why.limit;
+        return why.refused() ? "refused " + kept : "read " + value + " " + kept;
     }
 
     /**
@@ -212,11 +227,12 @@ class BoundRefusalTest {
         Why<Long> why = new Why<>(0L);
         NumberParser validating = NumberParser.builder(NumberGrammar.JSON).min(BigDecimal.ZERO).longRefusal(why)
                 .build();
-        assertEquals("read 12 null -1 null", validate(validating, why, "12"));
-        assertEquals("refused DECIMAL 1 null", validate(validating, why, "1.5"));
-        assertEquals("read 12 null -1 null", validate(validating, why, "12"));
-        assertEquals("refused null -1 MIN", validate(validating, why, "-1"));
-        assertEquals("refused CHARACTER 2 null", validate(validating, why, "12x"));
-        assertEquals("read 0 null -1 null", validate(validating, why, "0"));
+        assertEquals("read 12 null -1 null null", validate(validating, why, "12"));
+        assertEquals("refused DECIMAL 1 null null", validate(validating, why, "1.5"));
+        assertEquals("read 12 null -1 null null", validate(validating, why, "12"));
+        assertEquals("refused null -1 MIN null", validate(validating, why, "-1"));
+        assertEquals("refused null 0 null RANGE", validate(validating, why, "9223372036854775808"));
+        assertEquals("refused CHARACTER 2 null null", validate(validating, why, "12x"));
+        assertEquals("read 0 null -1 null null", validate(validating, why, "0"));
     }
 }

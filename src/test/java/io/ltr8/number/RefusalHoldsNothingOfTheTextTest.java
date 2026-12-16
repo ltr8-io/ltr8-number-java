@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -22,7 +23,7 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * A refusal holds nothing of the text, nor of a value made from it, and is safe to log. By every read, whole and
- * ranged, syntax, length and constraint, no message and no accessor holds three characters in a row of the refused
+ * ranged, syntax, length, constraint and limit, no message and no accessor holds three characters in a row of the refused
  * text, and there is no cause and no suppressed exception. The refused texts are chosen to share no three characters
  * with the library's own wording or with the options' values, which a message may state.
  */
@@ -104,42 +105,48 @@ class RefusalHoldsNothingOfTheTextTest {
     void noRefusalHoldsTheTextOrACause() {
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         Set<Constraint> constraints = EnumSet.noneOf(Constraint.class);
+        Set<Limit> limits = EnumSet.noneOf(Limit.class);
         int refusals = 0;
         for (Case each : cases()) {
             String buffer = "«" + each.text() + "»";
             int end = 1 + each.text().length();
             NumberRefusal<Object> passedOn = NumberRefusal.of(NumberRefusal.throwing()::syntax,
-                    NumberRefusal.throwing()::constraint);
+                    NumberRefusal.throwing()::constraint, NumberRefusal.throwing()::limit);
             List<Executable> reads = List.of(each.whole(),
                     () -> each.ranged().read(each.text(), 0, each.text().length(), NumberRefusal.throwing()),
                     () -> each.ranged().read(buffer, 1, end, NumberRefusal.throwing()),
                     () -> each.ranged().read(new StringBuilder(buffer), 1, end, NumberRefusal.throwing()),
                     () -> each.ranged().read(CharBuffer.wrap(buffer), 1, end, passedOn));
             for (Executable read : reads) {
-                RuntimeException thrown = assertThrows(IllegalArgumentException.class, read, each::text);
+                NumberParserException thrown = assertThrows(NumberParserException.class, read, each::text);
                 assertHoldsNothingOf(each.text(), thrown);
-                if (thrown instanceof NumberSyntaxException syntax) {
-                    reasons.add(syntax.reason());
-                } else {
-                    constraints.add(((NumberConstraintException) thrown).constraint());
+                switch (thrown) {
+                    case NumberSyntaxException syntax -> reasons.add(syntax.reason());
+                    case NumberConstraintException constraint -> constraints.add(constraint.constraint());
+                    case NumberLimitException limit -> limits.add(limit.limit());
                 }
                 refusals++;
             }
         }
         assertEquals(EnumSet.allOf(Reason.class), reasons);
         assertEquals(EnumSet.allOf(Constraint.class), constraints);
+        assertEquals(EnumSet.allOf(Limit.class), limits);
         assertEquals(110, refusals);
     }
 
     @Test
-    void aMessageStatesTheReasonTheIndexAndTheLimitAlone() {
+    void aMessageStatesTheReasonTheIndexAndTheFigureAlone() {
         assertEquals("a character out of place at index 4", message(() -> ALL_ON.parse("7654x")));
         assertEquals("a character out of place at index 5", message(() -> ALL_ON.parse("«7654x»", 1, 6)));
         assertEquals("the text is shorter than minLength, 20 code points", message(() -> LEAST.parse("7654")));
         assertEquals("the integer has more digits than maxLength, 128, when written out",
                 message(() -> JSON.parseBigInteger("7e999")));
-        assertEquals("the value's exponent is outside decimal128's range, -6176 to 6144",
+        assertEquals("the value's exponent is past 6144, the end of decimal128's range, -6176 to 6144",
                 message(() -> JSON.parseBigDecimal("7e7777")));
+        assertEquals("a value at index 0 past -9223372036854775808, the end of the range a long holds",
+                message(() -> JSON.parseLong("-77777777777777777777")));
+        assertEquals("the value rounds to an infinity, which refuseOverflow refuses",
+                message(() -> PARSER.parseDouble("9e999")));
         assertEquals("the value is less than min", message(() -> NumberParser.builder(NumberGrammar.JSON)
                 .min(new BigDecimal("100")).build().parseLong("77")));
     }
@@ -167,7 +174,7 @@ class RefusalHoldsNothingOfTheTextTest {
             }
             if (answer instanceof String string) {
                 said.add(string);
-            } else if (!(answer instanceof Enum<?>) && !(answer instanceof Integer)) {
+            } else if (!(answer instanceof Enum<?>) && !(answer instanceof Integer) && !(answer instanceof Long)) {
                 fail(method + " answers " + answer + ", which may be made from the input");
             }
         }

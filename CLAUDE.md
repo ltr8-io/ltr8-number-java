@@ -7,7 +7,7 @@ ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units 
 of it. Where the JDK answers one of those questions alike and faster,
 ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
-`NumberGrammar` reads a text of a limited length against a grammar of five switches, whole or as a
+`NumberGrammar` reads a text of a bounded length against a grammar of five switches, whole or as a
 range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
 `ComplexForm`), or a scan's end; `NumberForms` reads a form to its exact value; `NumberParser` reads
 a text straight to a `long`, `double`, `float`, `BigInteger` or `BigDecimal`, and a hex float to a
@@ -176,26 +176,32 @@ Each is easy to break silently; the test that holds it is named.
   and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
-- **A text's length comes before every other refusal, and every read but `scan` has a limit**, 128
+- **A text's length comes before every other refusal, and every read but `scan` has a bound**, 128
   code points until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
-  is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, and has
-  no index. `parseBigInteger` holds `maxLength` on the digits of a decimal's integer written out,
-  after `DECIMAL` and before the bounds. `LengthLimitTest` holds each, and the figure the README
-  states.
+  is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, has
+  no index, and carries the option's figure as `bound()`. `parseBigInteger` holds `maxLength` on the
+  digits of a decimal's integer written out, after `DECIMAL` and before the bounds. `LengthBoundTest`
+  holds each, and the figure the README states.
+- **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must
+  change, a constraint where an option moves it, and a limit where none does (ltr8-io-standards'
+  `docs/limits.md`). The sealed `NumberParserException` permits exactly the three, and the limits
+  are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its range it is past
+  (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, and every case of
+  `HubVectorsTest`, by its kind and figure).
 - **A decimal's size is its exponent, not its digits written out.** `parseBigDecimal` and
   `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to decimal128's, subnormals
   included, -6,176 to 6,144, judged from the text before a value is made, after the length and before
-  the bounds, as the constraint `EXPONENT`, which no option moves. A zero is read whatever its
+  the bounds, as the limit `EXPONENT`, which no option moves. A zero is read whatever its
   exponent, its scale held to 0 to 6,176 (`DecimalExponentTest`).
 - **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `CodePoints.isShorterThan`
   and `CodePoints.isLongerThan`, a lone surrogate one code point and a pair one. Neither answers a number. Each
-  reads no more of the text than tells, at most 2n UTF-16 units under a limit of n, and none of a text of more
-  (`LengthLimitTest`, through every read, against the count written out, and by a count of the units read).
-- **A text at the greatest limit is read by the code that reads a short one.** A limit whose texts
-  need a path of their own is too high, and the hub is told so (`LengthLimitTest`,
+  reads no more of the text than tells, at most 2n UTF-16 units under a bound of n, and none of a text of more
+  (`LengthBoundTest`, through every read, against the count written out, and by a count of the units read).
+- **A text at the greatest bound is read by the code that reads a short one.** A bound whose texts
+  need a path of their own is too high, and the hub is told so (`LengthBoundTest`,
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
 - **Only a published standard gets a named grammar.** `NumberGrammar.JSON`, every switch off, is RFC 8259 §6's
-  `number` exactly, within the limit on a text's length, which is the library's
+  `number` exactly, within the bound on a text's length, which is the library's
   (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
   switch only adds texts: a text two grammars both read is read to one form (`NumberGrammarSwitchesTest`).
 - **A form is the text as written; a value is the number's.** `NumberGrammar` and `NumberForm` convert nothing; the
@@ -205,17 +211,18 @@ Each is easy to break silently; the test that holds it is named.
   caller's sequence**, a range's counted from the start of the caller's buffer; the message is this
   port's own (`NumberSyntaxExceptionTest`, and every case of `HubVectorsTest`, read whole and as a range).
 - **A refusal holds nothing of the text, and is safe to log**: no message or accessor holds a character of it or a
-  value read from it, a syntax refusal's and a constraint's alike, and there is no cause, no suppressed exception and
-  no host exception's message (`RefusalHoldsNothingOfTheTextTest`).
+  value read from it, a syntax refusal's, a constraint's and a limit's alike, and there is no cause, no suppressed
+  exception and no host exception's message (`RefusalHoldsNothingOfTheTextTest`).
 - **No method of `NumberRefusal` has a default**, so a refusal of lambdas throws only where they do; `of` makes one of
-  a function for each (`LengthLimitTest.everyRefusalMethodIsRequired`).
+  a function for each (`LengthBoundTest.everyRefusalMethodIsRequired`).
 - **A parser's refusals are bound on its builder, one for each type a read answers**, and a read, whole or ranged,
   refuses through its own type's and no other: the hex float reads through the `double` and `float` ones. No read
   takes a refusal, and the parser is not generic, so a `long`, `double` or `float` read boxes nothing on success
   (`BoundRefusalTest`, `PublicSurfaceTest`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
-  a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
-  form and before the bounds, and never a special value or a zero (`FloatReadsTest`).
+  a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, as the
+  constraint `REFUSE_OVERFLOW`, after the text's form and before the bounds, and never a special value or a zero
+  (`FloatReadsTest`).
 - **A read of a `number` takes no hex float**, and a hex float is read by its own two reads (`FloatReadsTest`).
 - **A constraint judges the exact value the text writes**, whatever the read's target, so the reads of one text
   agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
@@ -224,11 +231,11 @@ Each is easy to break silently; the test that holds it is named.
   multiplies none, and a constraint none past what its own size settles. That is 10^3402 at most for
   a decimal, and for a hex float fewer than 31,400 decimal places, as many as its digits and the
   options' places have bits (`FloatReadsTest`, `aHexFloatsExponentIsNotMultipliedOutToJudgeIt`). The
-  limit refuses `1e100000000` before a `BigInteger` is built, and the exponent's range before a
+  bound refuses `1e100000000` before a `BigInteger` is built, and the exponent's range before a
   `BigDecimal` is. A parser's bounds
   and step have at most 1,024 digits and an exponent of 8,192 either way (`NumberConstraintsTest`,
-  `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`; `LengthLimitTest`,
-  `theDigitsFollowTheLimitTheGrammarIsGiven`).
+  `anExponentIsNotMultipliedOutToJudgeIt` and `theWidestOptionsBuildAtOnce`; `LengthBoundTest`,
+  `theDigitsFollowTheBoundTheGrammarIsGiven`).
 - **A character of a text is read by `NumberScanner.charAt`**, never by the sequence's own method,
   which is an interface call in a program that passes sequences of several types, and several times as
   slow for a `String` (`CharacterReadTest`, over the sources).
