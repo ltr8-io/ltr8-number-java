@@ -48,8 +48,9 @@ public final class NumberForms {
      * limit of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent to
      * the range a {@link NumberParser#parseBigDecimal} read holds it to.
      *
-     * @throws ArithmeticException where the form has more than 1,024 digits, or the value is not zero and the power of
-     *         ten of its leading digit is outside decimal128's, -6,176 to 6,144: {@code 1e6145}, {@code 1e-6177}
+     * @throws ArithmeticException where the form holds more than 1,024 digits, its leading zeros among them and its
+     *         separators not, or the value is not zero and the power of ten of its leading digit is outside
+     *         decimal128's, -6,176 to 6,144: {@code 1e6145}, {@code 1e-6177}
      */
     public static BigDecimal toBigDecimal(NumberForm.FloatForm f) {
         StringBuilder sb = new StringBuilder();
@@ -67,7 +68,7 @@ public final class NumberForms {
             sb.append(exp.digits().replace("_", ""));
         });
         int e = NumberParser.exponentAt(sb, 0, sb.length());
-        int digits = e - (negative ? 1 : 0) - (f.fractionDigits().isPresent() ? 1 : 0);
+        int digits = e - (negative ? 1 : 0) - (f.fractionDigits().isPresent() ? 1 : 0) - (f.integerPart().isEmpty() ? 1 : 0);
         if (digits > NumberGrammar.GREATEST_MAX_LENGTH) {
             throw new ArithmeticException("the form has more than " + NumberGrammar.GREATEST_MAX_LENGTH + " digits");
         }

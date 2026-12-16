@@ -67,6 +67,9 @@ Changed:
   the constraint `EXPONENT`. A zero is read whatever its exponent, its scale held to 0 to 6,176.
 - `NumberForms.toBigDecimal` follows the same rule, and throws `ArithmeticException` for a value
   past it, or for a form of more than 1,024 digits.
+- `NumberForms.toBigDecimal` counts only the digits the form holds, its leading zeros among them:
+  a form of 1,024 fraction digits and no integer part is read, where the `0` written before its
+  fraction was counted and refused it.
 - `parseBigInteger` keeps `maxLength` on its integer's digits written out, and its message says
   so: `the integer has more digits than maxLength, 128, when written out`.
 

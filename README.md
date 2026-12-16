@@ -250,8 +250,10 @@ text, which are not held to decimal128's 34. A zero is read whatever its exponen
 fixed, and no option moves it.
 
 So `1e-300`, which a `double` reads, is read as a `BigDecimal` under the default limit too, and so
-is `1e4932`, about the greatest binary128. The slowest sum of two values read, `9e6144` and
-`9e-6176`, has 12,321 digits and takes about 35 microseconds.
+is `1e4932`, about the greatest binary128. The slowest sum of two values read is of `9e6144` and
+the value whose last digit is the least a text reaches: 122 nines and `e-6297` under the default
+limit, a sum of 12,442 digits, and 1,018 nines and `e-7193` under a limit of 1,024, a sum of 13,338
+digits. On JDK 25 each takes under 100 microseconds.
 
 No bound moves the limit: a `min` of 1,000 digits builds a parser, whose reads still refuse a text of
 129 code points.
@@ -424,8 +426,8 @@ A parser holding a refusal that keeps what it is given is as safe to share betwe
 
 - `NumberForms.toBigInteger` and `toBigDecimal` read an integer, based-integer or float form to its exact value;
   `toBigDecimal` answers a zero as `parseBigDecimal` does, and throws `ArithmeticException` for a value whose
-  exponent is outside decimal128's (`1e6145`), and for a form of more than 1,024 digits, since a form does not hold
-  the limit of the grammar that read it.
+  exponent is outside decimal128's (`1e6145`), and for a form that holds more than 1,024 digits, its leading zeros
+  among them, since a form does not hold the limit of the grammar that read it.
   `floatToken` writes a `float` or `double` back in the grammar with every switch on, the special values as `.nan`,
   `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
   does not hold. The limit is on a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer
