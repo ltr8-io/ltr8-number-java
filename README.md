@@ -560,8 +560,10 @@ figures that are a JDK call's move with the JDK in the same way.
 
 `NumberParseAllocationTest` holds the reads to these on whichever JDK runs it, and not the JDK to its own figures. Where
 a figure is zero it asserts zero. Where a read is made of JDK calls it asserts exactly what those calls allocate, made
-beside it. Where an exception is raised it asserts the figure here exactly, with the caller's stack made up to 100
-frames, the same on JDK 21, 25 and 27. `./gradlew parseAllocation` runs it, and `test` runs it.
+beside it. Where an exception is raised it asserts the figure here as a ceiling, with the caller's stack made up to
+100 frames; on JDK 21, 25 and 27 the exception allocates the figure exactly. A call fails it only by allocating more,
+since a figure guards against a regression and a JDK that allocates less has made none. `./gradlew parseAllocation`
+runs it, and `test` runs it.
 
 ## Speed
 

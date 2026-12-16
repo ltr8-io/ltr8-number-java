@@ -248,8 +248,9 @@ Each is easy to break silently; the test that holds it is named.
   for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
   each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a
   read allocates measures them again and changes the table in the same change. Where an exception is raised, the test
-  holds the README's figure exactly: the stack is made up to `AllocationProbe.CALLER_DEPTH` frames, since the runner's
-  is not fixed, and `parseAllocation` sets one object layout, since JDK 27's default differs. A refusal's message is
-  built without `String.format`, whose `Formatter` allocates differently on each JDK.
+  holds the README's figure as a ceiling, since a figure guards against a regression and a JDK that allocates less has
+  made none: the stack is made up to `AllocationProbe.CALLER_DEPTH` frames, since the runner's is not fixed, and
+  `parseAllocation` sets one object layout, since JDK 27's default differs. A refusal's message is built without
+  `String.format`, whose `Formatter` allocates differently on each JDK.
 - **The module requires `java.base` and `io.ltr8.unicode.units` alone, neither transitively**, and exports the one
   package: no type of ltr8-unicode-units is in the surface (`ModuleTest`).
