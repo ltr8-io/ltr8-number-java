@@ -125,7 +125,7 @@ read is read to one form.
 ## Use
 
 ```java
-NumberForm form = grammar.parse("0x1F");                       // NumberSyntaxException if not
+NumberForm form = grammar.parse("0x1F");                       // a NumberParserException if not
 Optional<NumberForm> maybe = grammar.tryParse(text);
 boolean isOne = grammar.isValid(buffer, begin, end);           // a range of a larger CharSequence
 RationalForm half = grammar.parseRational("1/2");              // and tryParseRational, isRational
