@@ -72,6 +72,15 @@ class DecimalExponentTest {
         return NumberForms.toBigDecimal((NumberForm.FloatForm) TestGrammars.ALL_ON.parse(text));
     }
 
+    private static String converted(String text) {
+        try {
+            return "read " + toBigDecimal(text);
+        } catch (NumberLimitException e) {
+            assertEquals(-1, e.index());
+            return e.limit() + " " + e.bound();
+        }
+    }
+
     @Test
     void decimal128sGreatestAndLeastExponentAreRead() {
         for (String text : List.of("1e6144", "-1e6144", "9.99e6144", "10e6143", "0.1e6145", "1e-6143", "-1e-6143",
@@ -89,8 +98,7 @@ class DecimalExponentTest {
                 "0.1e-6176", "1e9007199254740993", "-1e-9007199254740993", "1e18446744073709551617",
                 "1e99999999999999999999999999")) {
             assertEquals(text.contains("e-") ? BELOW : ABOVE, decimal(DEFAULT, text));
-            assertEquals("the value's exponent is outside decimal128's range, -6176 to 6144",
-                    assertThrows(ArithmeticException.class, () -> toBigDecimal(text), text).getMessage());
+            assertEquals(text.contains("e-") ? BELOW : ABOVE, converted(text));
         }
         NumberLimitException e = assertThrows(NumberLimitException.class, () -> DEFAULT.parseBigDecimal("1e6145"));
         assertEquals(Limit.EXPONENT, e.limit());
@@ -98,6 +106,22 @@ class DecimalExponentTest {
         assertEquals(-1, e.index());
         assertEquals("the value's exponent is past 6144, the end of decimal128's range, -6176 to 6144", e.getMessage());
         assertEquals(-6_176, assertThrows(NumberLimitException.class, () -> DEFAULT.parseBigDecimal("1e-6177")).bound());
+    }
+
+    @Test
+    void aFormPastEitherIsRefusedAsTheReadRefusesItsText() {
+        for (String text : List.of("1e6145", "1e-6177")) {
+            NumberLimitException read = assertThrows(NumberLimitException.class, () -> DEFAULT.parseBigDecimal(text));
+            NumberLimitException converted = assertThrows(NumberLimitException.class, () -> toBigDecimal(text));
+            assertEquals(Limit.EXPONENT, converted.limit());
+            assertEquals(text.contains("e-") ? -6_176 : 6_144, converted.bound());
+            assertEquals(-1, converted.index());
+            assertEquals(read.getMessage(), converted.getMessage());
+        }
+        assertEquals(new BigDecimal("1e6144"), toBigDecimal("1e6144"));
+        assertEquals(new BigDecimal("1e-6176"), toBigDecimal("1e-6176"));
+        assertEquals(BigDecimal.ZERO, toBigDecimal("0e99999999999"));
+        assertEquals(BigDecimal.valueOf(0, 6_176), toBigDecimal("0e-99999999999"));
     }
 
     /** The bound on digits written out is gone for a decimal: these were each refused for it. */
@@ -201,8 +225,9 @@ class DecimalExponentTest {
         assertEquals(1_024, NumberForms.toBigDecimal(fraction).precision());
         NumberForm.FloatForm longer = new NumberForm.FloatForm(Optional.of(NumberForm.Sign.MINUS), Optional.empty(),
                 Optional.of("1".repeat(1_025)), Optional.empty());
-        assertEquals("the form has more than 1024 digits",
-                assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(longer)).getMessage());
+        ArithmeticException tooMany = assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(longer));
+        assertEquals(ArithmeticException.class, tooMany.getClass());
+        assertEquals("the form has more than 1024 digits", tooMany.getMessage());
         NumberForm.FloatForm zeros = new NumberForm.FloatForm(Optional.empty(), Optional.of("0".repeat(1_023) + "1"),
                 Optional.empty(), Optional.empty());
         assertEquals(BigDecimal.ONE, NumberForms.toBigDecimal(zeros));
