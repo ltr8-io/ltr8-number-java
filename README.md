@@ -376,8 +376,8 @@ held in a field costs nothing, and a literal is boxed by the function, not the r
 
 - `NumberForms.toBigInteger` and `toBigDecimal` read an integer, based-integer or float form to its exact value;
   `toBigDecimal` answers a zero as `parseBigDecimal` does, and throws `ArithmeticException` for a value whose
-  exponent is outside decimal128's (`1e6145`), and for a form of more than 1,024 digits, since a form does not hold
-  the limit of the grammar that read it.
+  exponent is outside decimal128's (`1e6145`), and for a form that holds more than 1,024 digits, its leading zeros
+  among them, since a form does not hold the limit of the grammar that read it.
   `floatToken` writes a `float` or `double` back in the grammar with every switch on, the special values as `.nan`,
   `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
   does not hold. The limit is on a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer

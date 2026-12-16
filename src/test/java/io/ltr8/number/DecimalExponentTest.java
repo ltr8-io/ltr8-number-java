@@ -181,6 +181,27 @@ class DecimalExponentTest {
         assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(wide));
     }
 
+    /** The digits counted are the form's own: its leading zeros, and no {@code 0} written before a fraction it holds. */
+    @Test
+    void aFormsDigitsAreTheDigitsItHolds() {
+        NumberForm.FloatForm fraction = new NumberForm.FloatForm(Optional.empty(), Optional.empty(),
+                Optional.of("1".repeat(1_024)), Optional.empty());
+        assertEquals(1_024, NumberForms.toBigDecimal(fraction).precision());
+        NumberForm.FloatForm longer = new NumberForm.FloatForm(Optional.of(NumberForm.Sign.MINUS), Optional.empty(),
+                Optional.of("1".repeat(1_025)), Optional.empty());
+        assertEquals("the form has more than 1024 digits",
+                assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(longer)).getMessage());
+        NumberForm.FloatForm zeros = new NumberForm.FloatForm(Optional.empty(), Optional.of("0".repeat(1_023) + "1"),
+                Optional.empty(), Optional.empty());
+        assertEquals(BigDecimal.ONE, NumberForms.toBigDecimal(zeros));
+        NumberForm.FloatForm moreZeros = new NumberForm.FloatForm(Optional.empty(),
+                Optional.of("0".repeat(1_024) + "1"), Optional.empty(), Optional.empty());
+        assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(moreZeros));
+        NumberForm.FloatForm separated = new NumberForm.FloatForm(Optional.empty(), Optional.empty(),
+                Optional.of("1_".repeat(1_023) + "1"), Optional.empty());
+        assertEquals(1_024, NumberForms.toBigDecimal(separated).precision());
+    }
+
     /**
      * The two values farthest apart that a read answers: their sum has 12,321 digits, and takes microseconds. Without
      * the range, {@code 1e999999999} and 1 make a sum of a billion digits.
