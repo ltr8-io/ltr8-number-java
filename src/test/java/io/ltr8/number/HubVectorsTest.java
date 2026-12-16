@@ -9,7 +9,6 @@ import io.ltr8.vectors.HubSuite.Format;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.CharBuffer;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -88,21 +87,12 @@ class HubVectorsTest {
     /** The capability this port lacks, as the hub's {@code docs/differences.md} declares it: it reads characters. */
     private static final Set<String> LACKS = Set.of("octets");
 
-    /**
-     * Cases the hub is to take and does not hold at {@code SUITE_PIN}, judged with the suite's and in place of those of
-     * their ids. The pin's move empties it.
-     */
-    private static final Path PENDING = Path.of("src", "test", "hub-pending");
-
-    /**
-     * What the suite at {@code SUITE_PIN} and the pending cases come to: the cases asked, and those skipped. It changes
-     * with the pin.
-     */
+    /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
     private static final Counts COUNTS = new Counts(7213, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
-        return HubSuite.tests("ltr8-number", FORMATS, c -> List.of(), LACKS, COUNTS, PENDING, HubVectorsTest::judge);
+        return HubSuite.tests("ltr8-number", FORMATS, LACKS, COUNTS, HubVectorsTest::judge);
     }
 
     private static List<String> judge(Case c) {

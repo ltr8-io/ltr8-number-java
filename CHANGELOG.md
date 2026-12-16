@@ -5,6 +5,9 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+The conformance suite's pin moves to the hub's f105400, which holds the decimal128 cases
+(ltr8-io/ltr8-number#50); the pending cases this port carried for them are gone.
+
 ### What breaks
 
 A parser's refusals are bound on its builder, one for each type a read answers, and the ranged

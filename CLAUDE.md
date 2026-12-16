@@ -77,11 +77,6 @@ entry point. It skips the cases of octets that are no UTF-8, which no `CharSeque
 `docs/differences.md` declares. Moving the pin is a change of its own, and the report gives the count of cases run and
 of those skipped, which `HubVectorsTest` asserts.
 
-A change that moves an answer before the hub holds it carries the hub's cases as they are to be in
-`src/test/hub-pending/`, files of the suite's shape: a pending case takes the place of the suite's of its id, or is
-added, and is counted with the suite's. A pending case the suite at the pin states alike fails the run, so the pin's
-move to the hub's change empties the directory.
-
 That count is not in the build's output, as Gradle does not show what a test prints. The suite's last test prints it,
 and it is kept in the test's result: `grep "cases run" build/test-results/test/*HubVectorsTest.xml`.
 

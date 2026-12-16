@@ -192,17 +192,6 @@ public final class HubSuite {
      */
     public static List<DynamicTest> tests(String hub, Map<String, Format> formats, Function<Case, List<String>> marks,
                                           Set<String> lacks, Counts counts, Judge judge) {
-        return tests(hub, formats, marks, lacks, counts, null, judge);
-    }
-
-    /**
-     * As {@link #tests(String, Map, Function, Set, Counts, Judge)}, with the cases of {@code pending} besides: files
-     * of the suite's shape holding cases the hub is to take and does not yet hold at the pin. A case of a file the suite
-     * holds too takes the place of the suite's case of its id, or is added to that file, and a file the suite does not
-     * hold is added whole. A pending case the suite already states alike is a fault, so that the pin's move removes it.
-     */
-    public static List<DynamicTest> tests(String hub, Map<String, Format> formats, Function<Case, List<String>> marks,
-                                          Set<String> lacks, Counts counts, Path pending, Judge judge) {
         long start = System.nanoTime();
         Path cases = casesDirectory(hub);
         String refused = version(cases);
@@ -212,14 +201,7 @@ public final class HubSuite {
         Map<String, String> ids = new HashMap<>();
         Totals totals = new Totals();
         List<DynamicTest> tests = new ArrayList<>();
-        List<Path> files = new ArrayList<>(suiteFiles(cases));
-        Map<String, Path> held = new TreeMap<>();
-        if (pending != null) {
-            suiteFiles(pending).forEach(path -> held.put(path.getFileName().toString(), path));
-            files.stream().map(path -> path.getFileName().toString()).forEach(held::remove);
-            files.addAll(held.values());
-        }
-        Map<String, String> pendingIds = new HashMap<>();
+        List<Path> files = suiteFiles(cases);
         List<String> faults = new ArrayList<>();
         int irregular = 0;
         Set<String> marked = new TreeSet<>();
@@ -230,10 +212,7 @@ public final class HubSuite {
                 irregular++;
                 continue;
             }
-            SuiteFile read = read(path, formats, marks, ids);
-            Path replacing = pending == null || held.containsValue(path) ? null : pending.resolve(path.getFileName());
-            SuiteFile file = replacing != null && Files.isRegularFile(replacing, LinkOption.NOFOLLOW_LINKS)
-                    ? overlay(read, read(replacing, formats, marks, pendingIds), pending) : read;
+            SuiteFile file = read(path, formats, marks, ids);
             file.cases().forEach(m -> marked.addAll(m.marks()));
             tests.add(dynamicTest(file.name(), () -> run(file, lacks, judge, totals)));
         }
@@ -389,28 +368,6 @@ public final class HubSuite {
         int skips = skipped.values().stream().mapToInt(Integer::intValue).sum();
         return run + " cases run, " + passed + " passed, " + skips + " skipped"
                 + (skipped.isEmpty() ? "" : " " + skipped) + ", " + failed + " failed, " + faults + " faults";
-    }
-
-    /** {@code file} with the cases of {@code pending}'s file of its name in place of, or after, its own. */
-    private static SuiteFile overlay(SuiteFile file, SuiteFile held, Path pending) {
-        List<String> faults = new ArrayList<>(file.faults());
-        held.faults().forEach(fault -> faults.add("of " + pending + ": " + fault));
-        List<Marked> cases = new ArrayList<>(file.cases());
-        Map<String, Integer> at = new HashMap<>();
-        for (int i = 0; i < cases.size(); i++) {
-            at.put(cases.get(i).c().id(), i);
-        }
-        for (Marked m : held.cases()) {
-            Integer i = at.get(m.c().id());
-            if (i == null) {
-                cases.add(m);
-            } else if (m.c().equals(cases.get(i).c())) {
-                faults.add(m.c().id() + " is pending in " + pending + ", and the suite states it alike: delete it there");
-            } else {
-                cases.set(i, m);
-            }
-        }
-        return new SuiteFile(file.name(), faults, cases);
     }
 
     // Reading the shape of a file
