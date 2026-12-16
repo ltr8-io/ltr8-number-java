@@ -5,7 +5,31 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+The conformance suite's pin moves to the hub's f105400, which holds the decimal128 cases
+(ltr8-io/ltr8-number#50); the pending cases this port carried for them are gone.
+
 ### What breaks
+
+A parser's refusals are bound on its builder, one for each type a read answers, and the ranged
+reads no longer take one (ltr8-io/ltr8-number#52). Every read, whole or ranged, refuses through
+the refusal of its own type, `NumberRefusal.throwing()` where none is given.
+
+```java
+// before
+long n = parser.parseLong(buffer, begin, end, refusal);
+double d = parser.parseDouble(buffer, begin, end, NumberRefusal.throwing());
+// after
+NumberParser parser = NumberParser.builder(grammar).longRefusal(refusal).build();
+long n = parser.parseLong(buffer, begin, end);
+double d = parser.parseDouble(buffer, begin, end);
+```
+
+Removed: the `NumberRefusal` parameter of the seven ranged reads, `parseLong`, `parseDouble`,
+`parseBinary32`, `parseHexFloat`, `parseHexFloat32`, `parseBigInteger` and `parseBigDecimal`.
+
+Added: `NumberParser.Builder`'s `longRefusal`, `doubleRefusal` (of `parseDouble` and
+`parseHexFloat`), `floatRefusal` (of `parseBinary32` and `parseHexFloat32`), `bigIntegerRefusal` and
+`bigDecimalRefusal`. A whole read now refuses through them too.
 
 A refusal holds nothing of the input, and every refusal method is required
 (ltr8-io/ltr8-number#45, after ltr8-io/ltr8-io-standards#64). Compile again; where a

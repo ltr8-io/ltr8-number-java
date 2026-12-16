@@ -5,9 +5,11 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 import java.util.Objects;
 
 /**
- * Answers a read's refusal, given as arguments and not as an exception: what a ranged read of {@link NumberParser}
- * calls in place of throwing, so that the caller decides what a refusal is. Each method returns the read's result or
- * throws: the caller's own exception, or a value standing for the refused one. What it returns is not judged again.
+ * Answers a read's refusal, given as arguments and not as an exception: what a read of a {@link NumberParser} calls in
+ * place of throwing, so that the caller decides what a refusal is. A parser is built with one for each type its reads
+ * answer, {@link NumberParser.Builder#longRefusal} and the others, and calls the one of the read's type. Each method
+ * returns the read's result or throws: the caller's own exception, or a value standing for the refused one. What it
+ * returns is not judged again.
  *
  * <p>Each method receives the sequence and the range the read was given, so a function capturing nothing serves every
  * call, and calling it allocates nothing. The sequence must not be retained past the call. A {@code long},
@@ -69,10 +71,11 @@ public interface NumberRefusal<T> {
     }
 
     /**
-     * The refusal the whole-text reads use: it throws a {@link NumberSyntaxException} for a text the read cannot take
-     * and a {@link NumberConstraintException} for a text or a value the options refuse, each with the reason, index,
-     * constraint and message they give, and returns nothing, so it serves a read of any type. Called by a caller, as
-     * through {@link #of}, its {@link #constraint} names a length's option without its figure, which it is not given.
+     * The refusal a parser reads with where it is given none: it throws a {@link NumberSyntaxException} for a text the
+     * read cannot take and a {@link NumberConstraintException} for a text or a value the options refuse, each with the
+     * reason, index, constraint and message they give, and returns nothing, so it serves a read of any type. Called by
+     * a caller, as through {@link #of}, its {@link #constraint} names a length's option without its figure, which it
+     * is not given.
      */
     @SuppressWarnings("unchecked")
     static <T> NumberRefusal<T> throwing() {

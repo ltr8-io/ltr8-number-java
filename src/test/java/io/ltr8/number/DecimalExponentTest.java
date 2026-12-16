@@ -42,14 +42,14 @@ class DecimalExponentTest {
         }
         String[] told = {null};
         String buffer = "[" + text + "]";
-        BigDecimal value = parser.parseBigDecimal(buffer, 1, 1 + text.length(), NumberRefusal.of(
+        BigDecimal value = Parsers.builderOf(parser).bigDecimalRefusal(NumberRefusal.of(
                 (t, b, e, reason, index) -> {
                     told[0] = reason.name();
                     return null;
                 }, (t, b, e, constraint) -> {
                     told[0] = constraint.name();
                     return null;
-                }));
+                })).build().parseBigDecimal(buffer, 1, 1 + text.length());
         assertEquals(raised, told[0] != null ? told[0] : "read " + value, text);
         return raised;
     }

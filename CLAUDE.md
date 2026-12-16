@@ -77,11 +77,6 @@ entry point. It skips the cases of octets that are no UTF-8, which no `CharSeque
 `docs/differences.md` declares. Moving the pin is a change of its own, and the report gives the count of cases run and
 of those skipped, which `HubVectorsTest` asserts.
 
-A change that moves an answer before the hub holds it carries the hub's cases as they are to be in
-`src/test/hub-pending/`, files of the suite's shape: a pending case takes the place of the suite's of its id, or is
-added, and is counted with the suite's. A pending case the suite at the pin states alike fails the run, so the pin's
-move to the hub's change empties the directory.
-
 That count is not in the build's output, as Gradle does not show what a test prints. The suite's last test prints it,
 and it is kept in the test's result: `grep "cases run" build/test-results/test/*HubVectorsTest.xml`.
 
@@ -214,6 +209,10 @@ Each is easy to break silently; the test that holds it is named.
   no host exception's message (`RefusalHoldsNothingOfTheTextTest`).
 - **No method of `NumberRefusal` has a default**, so a refusal of lambdas throws only where they do; `of` makes one of
   a function for each (`LengthLimitTest.everyRefusalMethodIsRequired`).
+- **A parser's refusals are bound on its builder, one for each type a read answers**, and a read, whole or ranged,
+  refuses through its own type's and no other: the hex float reads through the `double` and `float` ones. No read
+  takes a refusal, and the parser is not generic, so a `long`, `double` or `float` read boxes nothing on success
+  (`BoundRefusalTest`, `PublicSurfaceTest`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, after the text's
   form and before the bounds, and never a special value or a zero (`FloatReadsTest`).

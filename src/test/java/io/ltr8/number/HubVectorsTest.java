@@ -9,7 +9,6 @@ import io.ltr8.vectors.HubSuite.Format;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.CharBuffer;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -88,21 +87,12 @@ class HubVectorsTest {
     /** The capability this port lacks, as the hub's {@code docs/differences.md} declares it: it reads characters. */
     private static final Set<String> LACKS = Set.of("octets");
 
-    /**
-     * Cases the hub is to take and does not hold at {@code SUITE_PIN}, judged with the suite's and in place of those of
-     * their ids. The pin's move empties it.
-     */
-    private static final Path PENDING = Path.of("src", "test", "hub-pending");
-
-    /**
-     * What the suite at {@code SUITE_PIN} and the pending cases come to: the cases asked, and those skipped. It changes
-     * with the pin.
-     */
+    /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
     private static final Counts COUNTS = new Counts(7213, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
-        return HubSuite.tests("ltr8-number", FORMATS, c -> List.of(), LACKS, COUNTS, PENDING, HubVectorsTest::judge);
+        return HubSuite.tests("ltr8-number", FORMATS, LACKS, COUNTS, HubVectorsTest::judge);
     }
 
     private static List<String> judge(Case c) {
@@ -260,56 +250,65 @@ class HubVectorsTest {
             differences.add("the parser was built, and the case refuses its options");
             return;
         }
+        NumberParser refusing = builder.longRefusal(recorder()).doubleRefusal(recorder()).floatRefusal(recorder())
+                .bigIntegerRefusal(recorder()).bigDecimalRefusal(recorder()).build();
         List<Read> reads = switch (c.format()) {
             case "int64" -> List.of(
                     new Read("parseLong(String)", () -> parser.parseLong(text), 0),
                     new Read("parseLong(CharBuffer)", () -> parser.parseLong(CharBuffer.wrap(text)), 0),
-                    new Read("parseLong(String, from, to, throwing)",
-                            () -> parser.parseLong(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseLong(String, from, to, refusal)",
-                            () -> parser.parseLong(buffer, from, to, recorder()), from));
+                    new Read("parseLong(String, from, to)",
+                            () -> parser.parseLong(buffer, from, to), from),
+                    new Read("parseLong(String), bound refusal", () -> refusing.parseLong(text), 0),
+                    new Read("parseLong(String, from, to), bound refusal",
+                            () -> refusing.parseLong(buffer, from, to), from));
             case "binary64" -> List.of(
                     new Read("parseDouble(String)", () -> parser.parseDouble(text), 0),
                     new Read("parseDouble(CharBuffer)", () -> parser.parseDouble(CharBuffer.wrap(text)), 0),
-                    new Read("parseDouble(String, from, to, throwing)",
-                            () -> parser.parseDouble(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseDouble(String, from, to, refusal)",
-                            () -> parser.parseDouble(buffer, from, to, recorder()), from));
+                    new Read("parseDouble(String, from, to)",
+                            () -> parser.parseDouble(buffer, from, to), from),
+                    new Read("parseDouble(String), bound refusal", () -> refusing.parseDouble(text), 0),
+                    new Read("parseDouble(String, from, to), bound refusal",
+                            () -> refusing.parseDouble(buffer, from, to), from));
             case "binary32" -> List.of(
                     new Read("parseBinary32(String)", () -> parser.parseBinary32(text), 0),
                     new Read("parseBinary32(CharBuffer)", () -> parser.parseBinary32(CharBuffer.wrap(text)), 0),
-                    new Read("parseBinary32(String, from, to, throwing)",
-                            () -> parser.parseBinary32(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseBinary32(String, from, to, refusal)",
-                            () -> parser.parseBinary32(buffer, from, to, recorder()), from));
+                    new Read("parseBinary32(String, from, to)",
+                            () -> parser.parseBinary32(buffer, from, to), from),
+                    new Read("parseBinary32(String), bound refusal", () -> refusing.parseBinary32(text), 0),
+                    new Read("parseBinary32(String, from, to), bound refusal",
+                            () -> refusing.parseBinary32(buffer, from, to), from));
             case "hex-float" -> List.of(
                     new Read("parseHexFloat(String)", () -> parser.parseHexFloat(text), 0),
                     new Read("parseHexFloat(CharBuffer)", () -> parser.parseHexFloat(CharBuffer.wrap(text)), 0),
-                    new Read("parseHexFloat(String, from, to, throwing)",
-                            () -> parser.parseHexFloat(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseHexFloat(String, from, to, refusal)",
-                            () -> parser.parseHexFloat(buffer, from, to, recorder()), from));
+                    new Read("parseHexFloat(String, from, to)",
+                            () -> parser.parseHexFloat(buffer, from, to), from),
+                    new Read("parseHexFloat(String), bound refusal", () -> refusing.parseHexFloat(text), 0),
+                    new Read("parseHexFloat(String, from, to), bound refusal",
+                            () -> refusing.parseHexFloat(buffer, from, to), from));
             case "hex-float32" -> List.of(
                     new Read("parseHexFloat32(String)", () -> parser.parseHexFloat32(text), 0),
                     new Read("parseHexFloat32(CharBuffer)", () -> parser.parseHexFloat32(CharBuffer.wrap(text)), 0),
-                    new Read("parseHexFloat32(String, from, to, throwing)",
-                            () -> parser.parseHexFloat32(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseHexFloat32(String, from, to, refusal)",
-                            () -> parser.parseHexFloat32(buffer, from, to, recorder()), from));
+                    new Read("parseHexFloat32(String, from, to)",
+                            () -> parser.parseHexFloat32(buffer, from, to), from),
+                    new Read("parseHexFloat32(String), bound refusal", () -> refusing.parseHexFloat32(text), 0),
+                    new Read("parseHexFloat32(String, from, to), bound refusal",
+                            () -> refusing.parseHexFloat32(buffer, from, to), from));
             case "integer" -> List.of(
                     new Read("parseBigInteger(String)", () -> parser.parseBigInteger(text), 0),
                     new Read("parseBigInteger(CharBuffer)", () -> parser.parseBigInteger(CharBuffer.wrap(text)), 0),
-                    new Read("parseBigInteger(String, from, to, throwing)",
-                            () -> parser.parseBigInteger(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseBigInteger(String, from, to, refusal)",
-                            () -> parser.parseBigInteger(buffer, from, to, recorder()), from));
+                    new Read("parseBigInteger(String, from, to)",
+                            () -> parser.parseBigInteger(buffer, from, to), from),
+                    new Read("parseBigInteger(String), bound refusal", () -> refusing.parseBigInteger(text), 0),
+                    new Read("parseBigInteger(String, from, to), bound refusal",
+                            () -> refusing.parseBigInteger(buffer, from, to), from));
             default -> List.of(
                     new Read("parseBigDecimal(String)", () -> parser.parseBigDecimal(text), 0),
                     new Read("parseBigDecimal(CharBuffer)", () -> parser.parseBigDecimal(CharBuffer.wrap(text)), 0),
-                    new Read("parseBigDecimal(String, from, to, throwing)",
-                            () -> parser.parseBigDecimal(buffer, from, to, NumberRefusal.throwing()), from),
-                    new Read("parseBigDecimal(String, from, to, refusal)",
-                            () -> parser.parseBigDecimal(buffer, from, to, recorder()), from));
+                    new Read("parseBigDecimal(String, from, to)",
+                            () -> parser.parseBigDecimal(buffer, from, to), from),
+                    new Read("parseBigDecimal(String), bound refusal", () -> refusing.parseBigDecimal(text), 0),
+                    new Read("parseBigDecimal(String, from, to), bound refusal",
+                            () -> refusing.parseBigDecimal(buffer, from, to), from));
         };
         for (Read read : reads) {
             judge(c, read, HubVectorsTest::typedValue, differences);
