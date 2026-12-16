@@ -18,7 +18,7 @@ import java.util.Objects;
  *
  * <p>Besides what the function allocates, a refusal costs what the read allocated before it refused. That is nothing
  * for a text of a length the grammar refuses or no number of it, for a special value, for a decimal where integral
- * decimals are not allowed, for a decimal of more digits than a {@code BigDecimal} read takes, and, in a {@code long}
+ * decimals are not allowed, for a decimal whose exponent a {@code BigDecimal} read does not take, and, in a {@code long}
  * read, for an integer past a {@code long} or refused by a bound. Any other refusal follows the conversion it needed
  * and costs what that did.
  *
@@ -38,9 +38,10 @@ public interface NumberRefusal<T> {
     /**
      * Answers {@code [begin, end)} of {@code text}, which breaks {@code constraint}, the first option in judging order
      * it breaks. For {@link Constraint#MIN_LENGTH} and {@link Constraint#MAX_LENGTH} it is the text's length that
-     * breaks the grammar's option, and the text may be no number; or, for {@code MAX_LENGTH}, the integer or the
-     * decimal the text names has more digits than that when written out. For any other, it is a number its target
-     * holds, and its value breaks the option.
+     * breaks the grammar's option, and the text may be no number; or, for {@code MAX_LENGTH}, the integer the text
+     * names has more digits than that when written out. For {@link Constraint#EXPONENT}, the decimal's exponent is
+     * outside the range a {@code BigDecimal} read takes. For any other, it is a number its target holds, and its value
+     * breaks the option.
      *
      * @return the read's result
      */

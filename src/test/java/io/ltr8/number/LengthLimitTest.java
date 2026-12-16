@@ -365,8 +365,8 @@ class LengthLimitTest {
         assertEquals("RANGE 0", raised(0, () -> parser.parseLong("1e128")));
         assertEquals(1e128, parser.parseDouble("1e128"));
         assertEquals(1e-300, parser.parseDouble("1e-300"));
-        assertEquals(TOO_LONG, decimal(bounded, "1e128"));
-        assertEquals(TOO_LONG, decimal(bounded, "-1e-128"));
+        assertEquals("MAX", decimal(bounded, "1e128"));
+        assertEquals("MIN", decimal(bounded, "-1e-128"));
         assertEquals("MAX", decimal(bounded, "1e127"));
         assertEquals("MULTIPLE_OF", decimal(bounded, "1e-127"));
     }
@@ -377,78 +377,6 @@ class LengthLimitTest {
         assertEquals(answer, told(null, (RefusingRead<BigDecimal>) r -> parser.parseBigDecimal(buffer, 1,
                 1 + text.length(), r)), text);
         return answer;
-    }
-
-    /** The limit, the values of so many digits, each way an exponent and a zero may write them, and those of one more. */
-    @Test
-    void aDecimalIsHeldToTheLimitOnItsDigitsWrittenOut() {
-        for (int limit : new int[] {5, 128, 1_024}) {
-            NumberParser parser = NumberParser.builder(all().maxLength(limit).build()).build();
-            int most = limit - 1;
-            for (String text : List.of("1e" + most, "-1e-" + most, "0e-" + most, "9E+" + most)) {
-                if (text.length() <= limit) {
-                    assertEquals("read " + new BigDecimal(text), decimal(parser, text));
-                }
-            }
-            for (String text : List.of("1e" + limit, "1e-" + limit, "0e-" + limit, "1e-" + 10 * limit)) {
-                assertEquals(TOO_LONG, decimal(parser, text));
-            }
-            assertEquals("read 0", decimal(parser, "0e" + limit));
-        }
-        NumberParser parser = NumberParser.builder(all().build()).build();
-        assertEquals("read " + new BigDecimal("12e126"), decimal(parser, "1_2e1_26"));
-        assertEquals(TOO_LONG, decimal(parser, "12e127"));
-        assertEquals("read " + new BigDecimal("0.0012e130"), decimal(parser, "0.0012e130"));
-        assertEquals(TOO_LONG, decimal(parser, ".0012e131"));
-        assertEquals("read " + new BigDecimal("1.2e-126"), decimal(parser, "1.2e-126"));
-        assertEquals(TOO_LONG, decimal(parser, "1.2e-127"));
-        assertEquals("read " + new BigDecimal("0.00e-125"), decimal(parser, "0.00e-125"));
-        assertEquals(TOO_LONG, decimal(parser, "0.00e-126"));
-        // Its text alone is counted, and not its 152 digits.
-        assertEquals("read " + new BigInteger("f".repeat(126), 16), decimal(parser, "0x" + "f".repeat(126)));
-        for (String exponent : List.of("2147483647", "2147483648", "4294967296", "18446744073709551616")) {
-            assertEquals(TOO_LONG, decimal(parser, "1e" + exponent));
-            assertEquals(TOO_LONG, decimal(parser, "1e-" + exponent));
-            assertEquals(TOO_LONG, decimal(parser, "0e-" + exponent));
-            assertEquals("read 0", decimal(parser, "0.000e" + exponent));
-        }
-    }
-
-    /** Texts made at random, under limits about their own count, against the count of the JDK's plain string of each. */
-    @Test
-    void theDigitsOfADecimalAreThoseOfItsPlainString() {
-        int[] answered = new int[2];
-        for (int i = 0; i < 20_000; i++) {
-            String digits = (RANDOM.nextInt(3) == 0 ? "0" : digits(1 + RANDOM.nextInt(9), 10)) + (RANDOM.nextBoolean() ? ""
-                    : "." + "0".repeat(RANDOM.nextInt(6)) + RANDOM.nextInt(RANDOM.nextBoolean() ? 1 : 1_000));
-            String text = (RANDOM.nextBoolean() ? "-" : "") + digits + "e" + RANDOM.nextInt(-40, 41);
-            BigDecimal value = new BigDecimal(text);
-            String plain = value.abs().toPlainString();
-            int count = value.signum() == 0 && value.scale() <= 0 ? 1 : plain.replace(".", "").length();
-            int limit = Math.max(text.length(), count + RANDOM.nextInt(-2, 2));
-            NumberParser parser = NumberParser.builder(all().maxLength(limit).build()).build();
-            boolean read = count <= limit;
-            assertEquals(read ? "read " + (value.signum() == 0 && value.scale() < 0 ? "0" : value) : TOO_LONG,
-                    decimal(parser, text), () -> text + " under " + limit);
-            answered[read ? 0 : 1]++;
-        }
-        assertTrue(answered[0] > 2_000 && answered[1] > 2_000, () -> answered[0] + " read, " + answered[1] + " refused");
-    }
-
-    /**
-     * The two values farthest apart that a read answers: their sum has 2,047 digits, and takes microseconds. Without the
-     * limit, {@code 1e999999999} and 1 make a sum of a billion digits.
-     */
-    @Test
-    void theSlowestSumOfTwoDecimalsReadIsSoonMade() {
-        NumberParser parser = NumberParser.builder(all().maxLength(1_024).build()).build();
-        BigDecimal large = parser.parseBigDecimal("9e1023");
-        BigDecimal small = parser.parseBigDecimal("9e-1023");
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            for (int i = 0; i < 1_000; i++) {
-                assertEquals(2_047, large.add(small).precision());
-            }
-        });
     }
 
     @Test
@@ -548,12 +476,10 @@ class LengthLimitTest {
         assertMessage("the text is shorter than minLength, 5 code points", () -> parser.parseLong("éééé"));
         assertMessage("the text is longer than maxLength, 40 code points", () -> grammar.parse("1".repeat(41)));
         assertMessage("the text is longer than maxLength, 40 code points", () -> parser.parseDouble(PAIR.repeat(41)));
-        assertMessage("the value has more digits than maxLength, 40, when written out",
+        assertMessage("the integer has more digits than maxLength, 40, when written out",
                 () -> parser.parseBigInteger("12e39"));
-        assertMessage("the value has more digits than maxLength, 128, when written out", () -> integral(NumberGrammar.JSON)
-                .parseBigInteger("[1e128]", 1, 6, NumberRefusal.throwing()));
-        assertMessage("the value has more digits than maxLength, 128, when written out",
-                () -> integral(NumberGrammar.JSON).parseBigDecimal("1e-128"));
+        assertMessage("the integer has more digits than maxLength, 128, when written out",
+                () -> integral(NumberGrammar.JSON).parseBigInteger("[1e128]", 1, 6, NumberRefusal.throwing()));
     }
 
     private static void assertMessage(String message, Supplier<Object> read) {
@@ -570,7 +496,8 @@ class LengthLimitTest {
         assertEquals(Constraint.MAX_LENGTH, e.constraint());
         NumberRefusal<BigInteger> other = NumberRefusal.of((text, begin, end, reason, index) -> null,
                 NumberRefusal.<BigInteger>throwing()::constraint);
-        assertMessage("the text is longer than maxLength, as written or when written out with no exponent",
+        assertMessage("the text is longer than maxLength, or the integer it names has more digits than that when "
+                + "written out",
                 () -> integral(NumberGrammar.JSON).parseBigInteger("1e128", 0, 5, other));
         NumberGrammar two = NumberGrammar.builder().minLength(2).build();
         assertMessage("the text is shorter than minLength", () -> integral(two).parseBigInteger("1", 0, 1, other));
@@ -712,11 +639,15 @@ class LengthLimitTest {
         assertEquals(new BigInteger("1".repeat(617)), wide.parseBigInteger("1".repeat(617)));
         assertEquals(TOO_LONG, raised(0, () -> NumberParser.builder(NumberGrammar.JSON).build()
                 .parseBigInteger("1".repeat(617))));
-        assertTrue(readme.contains("`1e-300` has\n301 digits."));
-        NumberParser shortest = NumberParser.builder(NumberGrammar.builder().maxLength(6).build()).build();
-        assertEquals(1e-300, shortest.parseDouble("1e-300"));
-        assertEquals(TOO_LONG, decimal(NumberParser.builder(all().maxLength(300).build()).build(), "1e-300"));
-        assertEquals("read 1E-300", decimal(NumberParser.builder(all().maxLength(301).build()).build(), "1e-300"));
+        assertTrue(readme.contains("`1e6144`, `9.99e6144` and `1e-6176` are read, and `1e6145`\nand `1e-6177` are "
+                + "refused as the constraint `EXPONENT`"));
+        NumberParser json = NumberParser.builder(NumberGrammar.JSON).build();
+        for (String text : List.of("1e6144", "9.99e6144", "1e-6176", "1e-300", "1e4932")) {
+            assertEquals("read " + new BigDecimal(text), decimal(json, text));
+        }
+        assertEquals("EXPONENT", decimal(json, "1e6145"));
+        assertEquals("EXPONENT", decimal(json, "1e-6177"));
+        assertEquals("read 0E-6176", decimal(json, "0e-9999"));
         assertTrue(readme.contains("form.isEmpty() && grammar.scan(token, 0, token.length()) == token.length()"));
         for (String token : List.of("1".repeat(129), "x".repeat(129))) {
             assertEquals(Optional.empty(), NumberGrammar.JSON.tryParse(token));

@@ -582,13 +582,22 @@ class NumberConstraintsTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
             for (String exponent : List.of("100000000", "2147483647", "99999999999")) {
                 for (NumberParser each : List.of(bounded, tenth, seven, power)) {
-                    assertBroken(each, "1e" + exponent, Constraint.MAX_LENGTH, Target.BIG_INTEGER, Target.BIG_DECIMAL);
-                    assertBroken(each, "-14e-" + exponent, Constraint.MAX_LENGTH, Target.BIG_DECIMAL);
+                    assertBroken(each, "1e" + exponent, Constraint.MAX_LENGTH, Target.BIG_INTEGER);
+                    assertBroken(each, "1e" + exponent, Constraint.EXPONENT, Target.BIG_DECIMAL);
+                    assertBroken(each, "-14e-" + exponent, Constraint.EXPONENT, Target.BIG_DECIMAL);
                 }
                 assertBroken(tenth, "1e-" + exponent, Constraint.MULTIPLE_OF, Target.DOUBLE);
                 assertAdmitted(tenth, "0e-" + exponent, Target.DOUBLE);
                 assertAdmitted(tenth, "0e" + exponent);
             }
+            // The greatest and the least exponents a decimal read admits, judged as the farthest are.
+            assertBroken(bounded, "1e6144", Constraint.MAX, Target.BIG_DECIMAL, Target.DOUBLE);
+            assertBroken(bounded, "-9.99e6144", Constraint.MIN, Target.BIG_DECIMAL, Target.DOUBLE);
+            assertAdmitted(bounded, "1e-6176", Target.BIG_DECIMAL, Target.DOUBLE);
+            assertAdmitted(tenth, "1e6144", Target.BIG_DECIMAL, Target.DOUBLE);
+            assertAdmitted(power, "1e6144", Target.BIG_DECIMAL, Target.DOUBLE);
+            assertBroken(seven, "1e6144", Constraint.MULTIPLE_OF, Target.BIG_DECIMAL, Target.DOUBLE);
+            assertBroken(tenth, "1.5e-6176", Constraint.MULTIPLE_OF, Target.BIG_DECIMAL, Target.DOUBLE);
         });
     }
 

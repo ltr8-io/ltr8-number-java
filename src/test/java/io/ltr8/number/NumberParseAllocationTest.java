@@ -123,6 +123,8 @@ class NumberParseAllocationTest {
                 () -> sink = PARSER.parseBigInteger(REFUSED, 0, REFUSED.length(), BIG_INTEGER_SENTINEL));
         ledger.sameAs("parseBigDecimal \"2.5e3\"", () -> sink = PARSER.parseBigDecimal("2.5e3"),
                 () -> sink = exact("2.5", 3));
+        ledger.sameAs("parseBigDecimal \"9.99e6144\"", () -> sink = PARSER.parseBigDecimal("9.99e6144"),
+                () -> sink = exact("9.99", 6144));
         ledger.none("parseBigDecimal refused, a held sentinel",
                 () -> sink = PARSER.parseBigDecimal(REFUSED, 0, REFUSED.length(), BIG_DECIMAL_SENTINEL));
     }
@@ -200,6 +202,9 @@ class NumberParseAllocationTest {
                 () -> sink = PARSER.parseBigInteger(DECIMAL, 0, DECIMAL.length(), BIG_INTEGER_SENTINEL));
         ledger.none("parseBigDecimal \"1e99999999999\"",
                 () -> sink = PARSER.parseBigDecimal("1e99999999999", 0, 13, BIG_DECIMAL_SENTINEL));
+        ledger.none("parseBigDecimal \"1e6145\"", () -> sink = PARSER.parseBigDecimal("1e6145", 0, 6, BIG_DECIMAL_SENTINEL));
+        ledger.none("parseBigDecimal \"-1.5e-6177\"",
+                () -> sink = PARSER.parseBigDecimal("-1.5e-6177", 0, 10, BIG_DECIMAL_SENTINEL));
         ledger.none("parseBigInteger \"" + INTEGER + "\", max 1",
                 () -> sink = INTEGRAL.parseBigInteger(INTEGER, 0, INTEGER.length(), BIG_INTEGER_SENTINEL));
         ledger.none("parseBigDecimal \"" + INTEGER + "\", max 1",
