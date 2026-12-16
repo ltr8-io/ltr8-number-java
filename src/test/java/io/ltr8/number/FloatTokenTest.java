@@ -6,8 +6,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link NumberForms#floatToken} of a finite {@code Float} and {@code Double}; {@code HubVectorsTest} holds the special
- * values. Each value is one the other type's {@code toString} writes otherwise, so neither branch passes for the other.
+ * {@link NumberForms#floatToken} of a {@code Float} and of a finite {@code Double}; {@code HubVectorsTest} holds a
+ * {@code Double}'s special values. Each finite value is one the other type's {@code toString} writes otherwise, so
+ * neither branch passes for the other.
  */
 class FloatTokenTest {
 
@@ -15,6 +16,9 @@ class FloatTokenTest {
 
     @Test
     void aFloatIsWrittenAsTheTextThatReadsBackToIt() {
+        assertEquals(".nan", NumberForms.floatToken(Float.NaN));
+        assertEquals("+.inf", NumberForms.floatToken(Float.POSITIVE_INFINITY));
+        assertEquals("-.inf", NumberForms.floatToken(Float.NEGATIVE_INFINITY));
         assertEquals("0.1", NumberForms.floatToken(0.1f));
         assertEquals("3.4028235E38", NumberForms.floatToken(Float.MAX_VALUE));
         assertEquals("-1.4E-45", NumberForms.floatToken(-Float.MIN_VALUE));
