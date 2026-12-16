@@ -97,7 +97,7 @@ publishing {
                 description.set(
                     "Reads a number's text in full to its exact value: RFC 8259's number, and forms other standards define"
                 )
-                url.set("https://github.com/ltr8-io/ltr8-number-java")
+                url.set("https://ltr8.io/number/java/")
                 licenses {
                     license {
                         name.set("The Apache License, Version 2.0")
