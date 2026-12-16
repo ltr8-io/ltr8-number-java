@@ -215,6 +215,13 @@ class DecimalExponentTest {
         NumberForm.FloatForm wide = new NumberForm.FloatForm(Optional.empty(), Optional.of("1".repeat(1_024)),
                 Optional.of("5"), Optional.empty());
         assertThrows(ArithmeticException.class, () -> NumberForms.toBigDecimal(wide));
+        for (Optional<NumberForm.Sign> sign : List.of(Optional.<NumberForm.Sign>empty(),
+                Optional.of(NumberForm.Sign.MINUS))) {
+            NumberForm.FloatForm past = new NumberForm.FloatForm(Optional.empty(), Optional.of("1"),
+                    Optional.of("0".repeat(1_024)), Optional.of(new NumberForm.ExponentPart(sign, "9999")));
+            assertEquals(ArithmeticException.class,
+                    assertThrows(RuntimeException.class, () -> NumberForms.toBigDecimal(past)).getClass());
+        }
     }
 
     /** The digits counted are the form's own: its leading zeros, and no {@code 0} written before a fraction it holds. */
