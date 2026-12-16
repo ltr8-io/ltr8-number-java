@@ -123,9 +123,8 @@ Changed:
   the limit `EXPONENT` (above). A zero is read whatever its exponent, its scale held to 0 to 6,176.
 - `NumberForms.toBigDecimal` follows the same rule, and refuses a value past it as `parseBigDecimal`
   does, with a `NumberLimitException` of the limit `EXPONENT`, `bound()` -6,176 or 6,144 and
-  `index()` -1, where it threw `ArithmeticException`. A caller that catches `ArithmeticException` for
-  an exponent must now catch `NumberLimitException`, an `IllegalArgumentException`. A form of more
-  than 1,024 digits, which no grammar's text makes, is still an `ArithmeticException`.
+  `index()` -1. It refuses a form of more than 1,024 digits, which no grammar's text holds, with
+  `ArithmeticException`.
 - `NumberForms.toBigDecimal` counts only the digits the form holds, its leading zeros among them:
   a form of 1,024 fraction digits and no integer part is read, where the `0` written before its
   fraction was counted and refused it.
