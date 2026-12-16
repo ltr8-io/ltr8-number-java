@@ -321,11 +321,17 @@ class NumberParseAllocationTest {
 
         private final T held;
         NumberSyntaxException.Reason reason;
-        int index;
+        int index = -1;
         NumberConstraintException.Constraint constraint;
 
         Kept(T held) {
             this.held = held;
+        }
+
+        void clear() {
+            reason = null;
+            index = -1;
+            constraint = null;
         }
 
         @Override
@@ -352,18 +358,29 @@ class NumberParseAllocationTest {
                 () -> doubleSink = Double.parseDouble(DECIMAL));
         ledger.none("parseBigDecimal whole, refused, a held sentinel",
                 () -> sink = PARSER_HELD.parseBigDecimal(REFUSED));
-        ledger.none("validating parseLong", () -> longSink = VALIDATING.parseLong(INTEGER));
+        ledger.none("validating parseLong", () -> longSink = validate(INTEGER));
         ledger.none("validating parseLong ranged",
-                () -> longSink = VALIDATING.parseLong(BUFFER, INTEGER_BEGIN, INTEGER_END));
+                () -> longSink = validate(BUFFER, INTEGER_BEGIN, INTEGER_END));
         ledger.none("validating parseLong StringBuilder",
-                () -> longSink = VALIDATING.parseLong(INTEGER_BUILDER, 0, INTEGER.length()));
-        ledger.none("validating parseLong refused", () -> longSink = VALIDATING.parseLong(REFUSED));
+                () -> longSink = validate(INTEGER_BUILDER, 0, INTEGER.length()));
+        ledger.none("validating parseLong refused", () -> longSink = validate(REFUSED));
         ledger.none("validating parseLong refused, ranged",
-                () -> longSink = VALIDATING.parseLong(BUFFER, FRACTION_BEGIN, FRACTION_END));
+                () -> longSink = validate(BUFFER, FRACTION_BEGIN, FRACTION_END));
         ledger.none("validating parseLong refused, past a long",
-                () -> longSink = VALIDATING.parseLong(BUFFER, WIDE_BEGIN, WIDE_END));
-        ledger.none("validating parseLong refused by max", () -> longSink = VALIDATING.parseLong("9999999999999999"));
-        ledger.none("validating parseLong refused for its length", () -> longSink = VALIDATING.parseLong(TOO_LONG));
+                () -> longSink = validate(BUFFER, WIDE_BEGIN, WIDE_END));
+        ledger.none("validating parseLong refused by max", () -> longSink = validate("9999999999999999"));
+        ledger.none("validating parseLong refused for its length", () -> longSink = validate(TOO_LONG));
+    }
+
+    /** A validating read as the README writes it: what the refusal kept is cleared first. */
+    private static long validate(CharSequence text) {
+        KEPT.clear();
+        return VALIDATING.parseLong(text);
+    }
+
+    private static long validate(CharSequence text, int begin, int end) {
+        KEPT.clear();
+        return VALIDATING.parseLong(text, begin, end);
     }
 
     private static final Optional<NumberForm.Sign> MINUS = Optional.of(NumberForm.Sign.MINUS);
@@ -398,6 +415,7 @@ class NumberParseAllocationTest {
     private static final NumberParser REFUSING_OVERFLOW_HELD = held(REFUSING_OVERFLOW);
     private static final NumberParser STEPPED_HELD = held(STEPPED);
     private static final NumberParser UNBOUNDED_INTEGRAL_HELD = held(UNBOUNDED_INTEGRAL);
+    private static final Kept<Long> KEPT = new Kept<>(Long.valueOf(0));
     private static final NumberParser VALIDATING = NumberParser.builder(NumberGrammar.JSON).max(new BigDecimal("1e15"))
-            .longRefusal(new Kept<>(Long.valueOf(0))).build();
+            .longRefusal(KEPT).build();
 }

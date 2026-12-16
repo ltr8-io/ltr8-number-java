@@ -387,15 +387,19 @@ held in a field costs nothing, a literal is boxed by the function, not the read,
 `NullPointerException`.
 
 A parser that says why a text is refused, and is not thrown, keeps the reason in its refusal and answers a value it
-holds. Whether a read was refused is whether something was kept, since a `long` has no value to spare for a refusal:
+holds. A `long` has no value to spare for a refusal, so whether a read was refused is whether something was kept. The
+refusal is bound once and kept across reads, so **what it kept is cleared before each read**; otherwise a valid read
+after a refused one would still look refused:
 
 ```java
 final class Why<T> implements NumberRefusal<T> {
     private final T held;
     NumberSyntaxException.Reason reason;
-    int index;
+    int index = -1;
     NumberConstraintException.Constraint constraint;
     Why(T held) { this.held = held; }
+    void clear() { reason = null; index = -1; constraint = null; }
+    boolean refused() { return reason != null || constraint != null; }
     public T syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason, int index) {
         this.reason = reason;
         this.index = index;
@@ -408,6 +412,10 @@ final class Why<T> implements NumberRefusal<T> {
 }
 Why<Long> why = new Why<>(0L);
 NumberParser validating = NumberParser.builder(NumberGrammar.JSON).min(BigDecimal.ZERO).longRefusal(why).build();
+
+why.clear();                                     // before every read
+long n = validating.parseLong(buffer, begin, end);
+if (why.refused()) { /* why.reason and why.index, or why.constraint */ }
 ```
 
 A parser holding a refusal that keeps what it is given is as safe to share between threads as that refusal is.
@@ -465,7 +473,7 @@ each is measured.
 | `parseHexFloat32`, `-0x1.91eb851eb851fp1` | `float` | 24: `Float.parseFloat`'s own | | 0 |
 | `parseBinary32`, `0x7fff_ffff` | `float` | 0 | | |
 | `parseBinary32`, `parseHexFloat` and `parseHexFloat32` under bounds, the value not at a bound's float | | as without them | | |
-| A validating parser, `parseLong` whole, ranged or a `StringBuilder`, its refusal keeping the reason and index or the constraint ([above](#the-callers-refusal)) | `long` | 0 | | 0, of the form, a decimal, the range, a bound or the length |
+| A validating parser, `parseLong` whole, ranged or a `StringBuilder`, its refusal cleared and then keeping the reason and index or the constraint ([above](#the-callers-refusal)) | `long` | 0 | | 0, of the form, a decimal, the range, a bound or the length |
 
 A refusal returning a value it holds costs what the read allocated before it refused. That
 is nothing for a text whose length the grammar refuses, a text that is no number of the grammar, a

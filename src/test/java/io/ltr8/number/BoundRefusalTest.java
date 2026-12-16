@@ -160,31 +160,63 @@ class BoundRefusalTest {
         assertEquals(List.of("first whole 0 3 CHARACTER 2", "second whole 0 3 CHARACTER 2"), calls);
     }
 
+    /** The README's {@code Why}: it keeps why a read was refused until it is cleared, and answers a held value. */
+    private static final class Why<T> implements NumberRefusal<T> {
+        private final T held;
+        Reason reason;
+        int index = -1;
+        Constraint constraint;
+
+        Why(T held) {
+            this.held = held;
+        }
+
+        void clear() {
+            reason = null;
+            index = -1;
+            constraint = null;
+        }
+
+        boolean refused() {
+            return reason != null || constraint != null;
+        }
+
+        @Override
+        public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+            this.reason = reason;
+            this.index = index;
+            return held;
+        }
+
+        @Override
+        public T constraint(CharSequence text, int begin, int end, Constraint constraint) {
+            this.constraint = constraint;
+            return held;
+        }
+    }
+
+    /** What the README's validating read answers: the value, or why it was refused, as {@code Why} kept it. */
+    private static String validate(NumberParser validating, Why<Long> why, String text) {
+        why.clear();
+        long value = validating.parseLong(text);
+        return why.refused() ? "refused " + why.reason + " " + why.index + " " + why.constraint
+                : "read " + value + " " + why.reason + " " + why.index + " " + why.constraint;
+    }
+
     /**
-     * The README's validating parser: its refusals keep why a text was refused and answer a held value, so a read is
-     * valid where nothing was kept.
+     * The README's validating parser, reused across reads: what its refusal keeps is cleared before each, so a valid
+     * read after a refused one is valid, and each verdict is its own read's.
      */
     @Test
-    void aValidatingParserKeepsTheReasonAndTheIndexOrTheConstraint() {
-        Constraint[] constraint = {null};
-        Reason[] reason = {null};
-        int[] index = {-1};
-        NumberParser validating = NumberParser.builder(NumberGrammar.JSON).min(BigDecimal.ZERO)
-                .longRefusal(NumberRefusal.of((text, begin, end, r, i) -> {
-                    reason[0] = r;
-                    index[0] = i;
-                    return LONG;
-                }, (text, begin, end, c) -> {
-                    constraint[0] = c;
-                    return LONG;
-                })).build();
-        assertEquals(12L, validating.parseLong("[12]", 1, 3));
-        assertNull(reason[0]);
-        assertNull(constraint[0]);
-        validating.parseLong("[1.5]", 1, 4);
-        assertEquals(Reason.DECIMAL, reason[0]);
-        assertEquals(2, index[0]);
-        validating.parseLong("-1");
-        assertEquals(Constraint.MIN, constraint[0]);
+    void aValidatingParserKeepsWhyEachReadWasRefusedAndNoEarlierReads() {
+        Why<Long> why = new Why<>(0L);
+        NumberParser validating = NumberParser.builder(NumberGrammar.JSON).min(BigDecimal.ZERO).longRefusal(why)
+                .build();
+        assertEquals("read 12 null -1 null", validate(validating, why, "12"));
+        assertEquals("refused DECIMAL 1 null", validate(validating, why, "1.5"));
+        assertEquals("read 12 null -1 null", validate(validating, why, "12"));
+        assertEquals("refused null -1 MIN", validate(validating, why, "-1"));
+        assertEquals("refused CHARACTER 2 null", validate(validating, why, "12x"));
+        assertEquals("read 0 null -1 null", validate(validating, why, "0"));
     }
 }
