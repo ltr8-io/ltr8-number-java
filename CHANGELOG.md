@@ -8,6 +8,11 @@ port; its patch is this port's own.
 The conformance suite's pin moves to the hub's f105400, which holds the decimal128 cases
 (ltr8-io/ltr8-number#50); the pending cases this port carried for them are gone.
 
+The pin moves on to the hub's 6c74e39: ltr8-io/ltr8-number#53 and #54 word the cases' README, and
+ltr8-io/ltr8-number#55 adds ten cases of the order of judgement around the exponent,
+`choice-decimal-exponent.order`. This port runs 7,223 cases, all passing, and skips the 779 of
+octets.
+
 ### What breaks
 
 A parser's refusals are bound on its builder, one for each type a read answers, and the ranged
