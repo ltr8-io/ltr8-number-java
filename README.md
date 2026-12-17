@@ -22,8 +22,6 @@ It is the Java port of the ltr8-number project, one library in several languages
 [ltr8-io/ltr8-number](https://github.com/ltr8-io/ltr8-number). The documentation of the ltr8 libraries is published at
 https://ltr8.io.
 
-Nothing is released yet.
-
 ## Requirements
 
 - Java 21 or later: the jar is compiled with `--release 21`.
@@ -31,8 +29,20 @@ Nothing is released yet.
   (`io.ltr8:ltr8-unicode-units`, module `io.ltr8.unicode.units`), which counts a text's code points, and none
   outside the ltr8 libraries.
 
-The coordinates are `io.ltr8:ltr8-number`, and the module is `io.ltr8.number`, exporting the package
-`io.ltr8.number`.
+The module is `io.ltr8.number`, exporting the package `io.ltr8.number`.
+The coordinates are `io.ltr8:ltr8-number:1.0.0`, on Maven Central:
+
+```kotlin
+implementation("io.ltr8:ltr8-number:1.0.0")
+```
+
+```xml
+<dependency>
+    <groupId>io.ltr8</groupId>
+    <artifactId>ltr8-number</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
 
 ## What it implements
 
@@ -595,7 +605,7 @@ The harness is not part of the build, and no test asserts a time.
 ```
 scripts/fetch-suite.sh           # fetches the project's conformance suite, which the tests read
 ./gradlew build                  # compiles, generates the Javadoc and runs the tests
-./gradlew publishToMavenLocal    # installs io.ltr8:ltr8-number:1.0.0 in ~/.m2
+./gradlew publishToMavenLocal    # installs io.ltr8:ltr8-number:1.0.1-SNAPSHOT in ~/.m2
 ```
 
 The build compiles for Java 21 on whichever JDK runs it, 21 or later, and the tests run on that JDK. To test on
