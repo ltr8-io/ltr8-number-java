@@ -7,7 +7,7 @@ ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units 
 of it. Where the JDK answers one of those questions alike and faster,
 ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
-`NumberGrammar` reads a text of a bounded length against a grammar of five switches, whole or as a
+`NumberGrammar` reads a text of a bounded length against a grammar of seven switches, whole or as a
 range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
 `ComplexForm`), or a scan's end; `NumberForms` reads a form to its exact value; `NumberParser` reads
 a text straight to a `long`, `double`, `float`, `BigInteger` or `BigDecimal`, and a hex float to a
@@ -175,7 +175,8 @@ Each is easy to break silently; the test that holds it is named.
   `java.util.regex` (`NoRegexTest`, over the compiled classes): a pattern is stated in a dialect no other port shares,
   and I-Regexp has no groups to extract a form with. The scanner is single-pass and commits on the character that opens
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
-  continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle, forms and refusal indexes alike.
+  continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle written from the hub's ABNF for each of the
+  128 grammars of the seven switches, forms and refusal indexes alike.
 - **A text's length comes before every other refusal, and every read but `scan` has a bound**, 128
   code points until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
   is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, has
@@ -202,8 +203,9 @@ Each is easy to break silently; the test that holds it is named.
   `theLongestTextsAreReadExactly` and `theLongestHexFloatsAreReadExactly`).
 - **Only a published standard gets a named grammar.** `NumberGrammar.JSON`, every switch off, is RFC 8259 §6's
   `number` exactly, within the bound on a text's length, which is the library's
-  (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. A
-  switch only adds texts: a text two grammars both read is read to one form (`NumberGrammarSwitchesTest`).
+  (`JsonNumberGrammarTest`, against the RFC's grammar); any other setting is built by the caller. An
+  `allow` switch only adds texts and `refuseExponent` only takes them away: a text two grammars both read is read to
+  one form (`NumberGrammarSwitchesTest`).
 - **A form is the text as written; a value is the number's.** `NumberGrammar` and `NumberForm` convert nothing; the
   value read from a form makes `255` and `0xFF`, `2/4` and `1/2` equal (`NumberGrammarTest`, `RationalTest`), and every
   typed read agrees with its form's value under every grammar (`NumberParserTest`).

@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class HubVectorsTest {
 
     private static final Set<String> SWITCHES = Set.of("allow_plus_sign", "allow_leading_point", "allow_separators",
-            "allow_radix_prefixes", "allow_special_values");
+            "allow_radix_prefixes", "allow_special_values", "allow_leading_zeros", "refuse_exponent");
     private static final Set<String> LENGTHS = Set.of("min_length", "max_length");
     private static final Set<String> LIMITS = Set.of("max_length");
     private static final Set<String> GRAMMAR = union(SWITCHES, LENGTHS);
@@ -156,7 +156,9 @@ class HubVectorsTest {
                 .allowLeadingPoint(on(c, "allow_leading_point"))
                 .allowSeparators(on(c, "allow_separators"))
                 .allowRadixPrefixes(on(c, "allow_radix_prefixes"))
-                .allowSpecialValues(on(c, "allow_special_values"));
+                .allowSpecialValues(on(c, "allow_special_values"))
+                .allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .refuseExponent(on(c, "refuse_exponent"));
         length(c, "min_length", builder::minLength);
         length(c, "max_length", builder::maxLength);
         boolean refusesOptions = c.refused() != null && c.refused().options();

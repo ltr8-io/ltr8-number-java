@@ -2,10 +2,13 @@ package io.ltr8.number;
 
 import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Random;
+import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import static io.ltr8.number.TestGrammars.ALL_ON;
@@ -23,120 +26,160 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * match, which {@link Matcher#hitEnd} tells. Each text is read whole and as a range of a larger buffer, as a
  * {@code String} and as other {@link CharSequence}s.
  *
- * <p>A deliberate change to the grammar changes the patterns first, so the two still agree and the diff says what
- * changed.
+ * <p>The patterns are written for each of the 128 grammars of seven switches from the ABNF the hub's cases README
+ * states, and each grammar is held to its own. A deliberate change to the grammar changes the patterns first, so the
+ * two still agree and the diff says what changed.
  */
 class NumberScannerEquivalenceTest {
 
     // ── The grammar, as patterns ────────────────────────────────────────
 
-    private static final String DIGITS = "[0-9](?:_?[0-9])*";
-    private static final String DECIMAL_NATURAL = "0|[1-9](?:_?[0-9])*";
-    private static final String HEX_DIGITS = "[0-9A-Fa-f](?:_?[0-9A-Fa-f])*";
-    private static final String OCTAL_DIGITS = "[0-7](?:_?[0-7])*";
-    private static final String BINARY_DIGITS = "[01](?:_?[01])*";
-    private static final String EXPONENT = "[eE](?<expsign>[+-])?(?<expdigits>" + DIGITS + ")";
-
-    private static final Pattern INTEGER = Pattern.compile("(?<sign>[+-])?(?<digits>" + DECIMAL_NATURAL + ")");
-    private static final Pattern HEX = Pattern.compile("(?<sign>[+-])?0x(?<digits>" + HEX_DIGITS + ")");
-    private static final Pattern OCTAL = Pattern.compile("(?<sign>[+-])?0o(?<digits>" + OCTAL_DIGITS + ")");
-    private static final Pattern BINARY = Pattern.compile("(?<sign>[+-])?0b(?<digits>" + BINARY_DIGITS + ")");
-    private static final Pattern FLOAT_DOT_WITH_INT = Pattern.compile(
-            "(?<sign>[+-])?(?<intpart>" + DECIMAL_NATURAL + ")\\.(?<frac>" + DIGITS + ")(?:" + EXPONENT + ")?");
-    private static final Pattern FLOAT_DOT_NO_INT = Pattern.compile(
-            "(?<sign>[+-])?\\.(?<frac>" + DIGITS + ")(?:" + EXPONENT + ")?");
-    private static final Pattern FLOAT_EXP_NO_DOT = Pattern.compile(
-            "(?<sign>[+-])?(?<intpart>" + DECIMAL_NATURAL + ")(?:" + EXPONENT + ")");
-    private static final Pattern INFINITY = Pattern.compile("(?<sign>[+-])?\\.(?:inf|infinity)");
-    private static final Pattern NAN = Pattern.compile("\\.nan");
-    private static final Pattern HEX_FLOAT_WITH_INT =
-            Pattern.compile("[+-]?0x" + HEX_DIGITS + "(?:\\." + HEX_DIGITS + ")?[pP][+-]?" + DIGITS);
-    private static final Pattern HEX_FLOAT_NO_INT =
-            Pattern.compile("[+-]?0x\\." + HEX_DIGITS + "[pP][+-]?" + DIGITS);
-    private static final Pattern RATIONAL = Pattern.compile(
-            "(?<sign>[+-])?(?<num>" + DECIMAL_NATURAL + ")/(?<den>[1-9](?:_?[0-9])*)");
     /**
-     * Parenthesized, unlike every other use of {@code DECIMAL_NATURAL}, which a named group wraps: a magnitude appears
-     * twice and a named group cannot repeat, and the bare {@code |} of {@code "0|[1-9]..."} would end the whole first
-     * alternative at its {@code 0}, refusing {@code 0.5i}, {@code 0e3i} and {@code 0.5-1i}.
+     * The grammar of seven switches as patterns, each written from the ABNF of the hub's cases README with the
+     * switches' alternatives in or out; a pattern a switch removes is null.
      */
-    private static final String MAGNITUDE =
-            "(?:(?:" + DECIMAL_NATURAL + ")(?:\\." + DIGITS + ")?(?:[eE][+-]?" + DIGITS + ")?"
-            + "|\\." + DIGITS + "(?:[eE][+-]?" + DIGITS + ")?)";
-    private static final Pattern COMPLEX_TWO_PART = Pattern.compile(
-            "(?<sign1>[+-])?(?<mag1>" + MAGNITUDE + ")(?<sign2>[+-])(?<mag2>" + MAGNITUDE + ")(?<unit>[ij])");
-    private static final Pattern COMPLEX_IMAGINARY_ONLY = Pattern.compile(
-            "(?<sign1>[+-])?(?<mag1>" + MAGNITUDE + ")(?<unit>[ij])");
+    record Patterns(Pattern integer, Pattern hex, Pattern octal, Pattern binary, Pattern floatDotWithInt,
+                    Pattern floatDotNoInt, Pattern floatExpNoDot, Pattern infinity, Pattern nan, Pattern hexFloatWithInt,
+                    Pattern hexFloatNoInt, Pattern rational, Pattern complexTwoPart, Pattern complexImaginaryOnly) {
 
-    // ── The oracle: the patterns read to forms ──────────────────────────
+        static Patterns of(boolean plusSign, boolean leadingPoint, boolean separators, boolean radixPrefixes,
+                           boolean specialValues, boolean leadingZeros, boolean exponentRefused) {
+            String sep = separators ? "_?" : "";
+            String lead = plusSign ? "[+-]" : "-";
+            String digits = "[0-9](?:" + sep + "[0-9])*";
+            String natural = leadingZeros ? digits : "0|[1-9](?:" + sep + "[0-9])*";
+            String denominator = (leadingZeros ? "(?:0" + sep + ")*" : "") + "[1-9](?:" + sep + "[0-9])*";
+            String hexDigits = "[0-9A-Fa-f](?:" + sep + "[0-9A-Fa-f])*";
+            String exponent = exponentRefused ? null : "[eE](?<expsign>[+-])?(?<expdigits>" + digits + ")";
+            String optionalExponent = exponent == null ? "" : "(?:" + exponent + ")?";
+            String signGroup = "(?<sign>" + lead + ")?";
+            // Parenthesized, unlike every other use of the natural, which a named group wraps: a magnitude appears
+            // twice and a named group cannot repeat, and the bare | of "0|[1-9]..." would end the whole first
+            // alternative at its 0, refusing 0.5i, 0e3i and 0.5-1i.
+            String magnitudeExponent = exponent == null ? "" : "(?:[eE][+-]?" + digits + ")?";
+            String magnitude = "(?:(?:" + natural + ")(?:\\." + digits + ")?" + magnitudeExponent
+                    + (leadingPoint ? "|\\." + digits + magnitudeExponent : "") + ")";
+            return new Patterns(
+                    Pattern.compile(signGroup + "(?<digits>" + natural + ")"),
+                    radixPrefixes ? Pattern.compile(signGroup + "0x(?<digits>" + hexDigits + ")") : null,
+                    radixPrefixes ? Pattern.compile(signGroup + "0o(?<digits>[0-7](?:" + sep + "[0-7])*)") : null,
+                    radixPrefixes ? Pattern.compile(signGroup + "0b(?<digits>[01](?:" + sep + "[01])*)") : null,
+                    Pattern.compile(signGroup + "(?<intpart>" + natural + ")\\.(?<frac>" + digits + ")"
+                            + optionalExponent),
+                    leadingPoint ? Pattern.compile(signGroup + "\\.(?<frac>" + digits + ")" + optionalExponent) : null,
+                    exponent == null ? null
+                            : Pattern.compile(signGroup + "(?<intpart>" + natural + ")(?:" + exponent + ")"),
+                    specialValues ? Pattern.compile(signGroup + "\\.(?:inf|infinity)") : null,
+                    specialValues ? Pattern.compile("\\.nan") : null,
+                    Pattern.compile("(?:" + lead + ")?0x" + hexDigits + "(?:\\." + hexDigits + ")?[pP][+-]?" + digits),
+                    Pattern.compile("(?:" + lead + ")?0x\\." + hexDigits + "[pP][+-]?" + digits),
+                    Pattern.compile(signGroup + "(?<num>" + natural + ")/(?<den>" + denominator + ")"),
+                    Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<sign2>[+-])(?<mag2>"
+                            + magnitude + ")(?<unit>[ij])"),
+                    Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<unit>[ij])"));
+        }
 
-    private static Optional<NumberForm> oracleParse(String text) {
-        if (NAN.matcher(text).matches()) {
-            return Optional.of(new NumberForm.SpecialValueForm(Optional.empty(),
-                    NumberForm.SpecialValueForm.Kind.NAN));
+        static Patterns of(NumberGrammar g) {
+            return of(g.plusSign, g.leadingPoint, g.separators, g.radixPrefixes, g.specialValues, g.leadingZeros,
+                    g.exponentRefused);
         }
-        Matcher inf = INFINITY.matcher(text);
-        if (inf.matches()) {
-            return Optional.of(new NumberForm.SpecialValueForm(sign(inf),
-                    NumberForm.SpecialValueForm.Kind.INFINITY));
+
+        /** The patterns of each production, for {@link #viable}. */
+        List<Pattern> number() {
+            return Stream.of(nan, infinity, hex, octal, binary, floatDotWithInt, floatDotNoInt, floatExpNoDot, integer)
+                    .filter(Objects::nonNull).toList();
         }
-        for (var radix : List.of(Map.entry(HEX, NumberForm.BasedIntegerForm.Radix.HEX),
-                Map.entry(OCTAL, NumberForm.BasedIntegerForm.Radix.OCTAL),
-                Map.entry(BINARY, NumberForm.BasedIntegerForm.Radix.BINARY))) {
-            Matcher m = radix.getKey().matcher(text);
-            if (m.matches()) {
-                return Optional.of(new NumberForm.BasedIntegerForm(sign(m), radix.getValue(), m.group("digits")));
+
+        List<Pattern> rationals() {
+            return List.of(rational);
+        }
+
+        List<Pattern> complexes() {
+            return List.of(complexTwoPart, complexImaginaryOnly);
+        }
+
+        // ── The oracle: the patterns read to forms ──────────────────────
+
+        Optional<NumberForm> parse(String text) {
+            if (nan != null && nan.matcher(text).matches()) {
+                return Optional.of(new NumberForm.SpecialValueForm(Optional.empty(),
+                        NumberForm.SpecialValueForm.Kind.NAN));
             }
+            Matcher inf = infinity == null ? null : infinity.matcher(text);
+            if (inf != null && inf.matches()) {
+                return Optional.of(new NumberForm.SpecialValueForm(sign(inf),
+                        NumberForm.SpecialValueForm.Kind.INFINITY));
+            }
+            if (hex != null) {
+                for (var radix : List.of(Map.entry(hex, NumberForm.BasedIntegerForm.Radix.HEX),
+                        Map.entry(octal, NumberForm.BasedIntegerForm.Radix.OCTAL),
+                        Map.entry(binary, NumberForm.BasedIntegerForm.Radix.BINARY))) {
+                    Matcher m = radix.getKey().matcher(text);
+                    if (m.matches()) {
+                        return Optional.of(new NumberForm.BasedIntegerForm(sign(m), radix.getValue(),
+                                m.group("digits")));
+                    }
+                }
+            }
+            Matcher withInt = floatDotWithInt.matcher(text);
+            if (withInt.matches()) {
+                return Optional.of(new NumberForm.FloatForm(sign(withInt), Optional.of(withInt.group("intpart")),
+                        Optional.of(withInt.group("frac")), exponent(withInt)));
+            }
+            Matcher noInt = floatDotNoInt == null ? null : floatDotNoInt.matcher(text);
+            if (noInt != null && noInt.matches()) {
+                return Optional.of(new NumberForm.FloatForm(sign(noInt), Optional.empty(),
+                        Optional.of(noInt.group("frac")), exponent(noInt)));
+            }
+            Matcher expNoDot = floatExpNoDot == null ? null : floatExpNoDot.matcher(text);
+            if (expNoDot != null && expNoDot.matches()) {
+                return Optional.of(new NumberForm.FloatForm(sign(expNoDot), Optional.of(expNoDot.group("intpart")),
+                        Optional.empty(), exponent(expNoDot)));
+            }
+            Matcher m = integer.matcher(text);
+            if (m.matches()) {
+                return Optional.of(new NumberForm.IntegerForm(sign(m), m.group("digits")));
+            }
+            return Optional.empty();
         }
-        Matcher withInt = FLOAT_DOT_WITH_INT.matcher(text);
-        if (withInt.matches()) {
-            return Optional.of(new NumberForm.FloatForm(sign(withInt), Optional.of(withInt.group("intpart")),
-                    Optional.of(withInt.group("frac")), exponent(withInt)));
-        }
-        Matcher noInt = FLOAT_DOT_NO_INT.matcher(text);
-        if (noInt.matches()) {
-            return Optional.of(new NumberForm.FloatForm(sign(noInt), Optional.empty(),
-                    Optional.of(noInt.group("frac")), exponent(noInt)));
-        }
-        Matcher expNoDot = FLOAT_EXP_NO_DOT.matcher(text);
-        if (expNoDot.matches()) {
-            return Optional.of(new NumberForm.FloatForm(sign(expNoDot), Optional.of(expNoDot.group("intpart")),
-                    Optional.empty(), exponent(expNoDot)));
-        }
-        Matcher integer = INTEGER.matcher(text);
-        if (integer.matches()) {
-            return Optional.of(new NumberForm.IntegerForm(sign(integer), integer.group("digits")));
-        }
-        return Optional.empty();
-    }
 
-    private static boolean oracleHexFloat(String text) {
-        return HEX_FLOAT_WITH_INT.matcher(text).matches() || HEX_FLOAT_NO_INT.matcher(text).matches();
-    }
-
-    private static Optional<RationalForm> oracleRational(String text) {
-        Matcher m = RATIONAL.matcher(text);
-        return m.matches()
-                ? Optional.of(new RationalForm(sign(m), m.group("num"), m.group("den")))
-                : Optional.empty();
-    }
-
-    private static Optional<ComplexForm> oracleComplex(String text) {
-        Matcher two = COMPLEX_TWO_PART.matcher(text);
-        if (two.matches()) {
-            return Optional.of(new ComplexForm(toSign(two.group("sign1")), Optional.of(two.group("mag1")),
-                    toSign(two.group("sign2")), two.group("mag2")));
+        boolean hexFloat(String text) {
+            return hexFloatWithInt.matcher(text).matches() || hexFloatNoInt.matcher(text).matches();
         }
-        Matcher only = COMPLEX_IMAGINARY_ONLY.matcher(text);
-        if (only.matches()) {
-            return Optional.of(new ComplexForm(Optional.empty(), Optional.empty(),
-                    toSign(only.group("sign1")), only.group("mag1")));
+
+        Optional<RationalForm> parseRational(String text) {
+            Matcher m = rational.matcher(text);
+            return m.matches()
+                    ? Optional.of(new RationalForm(sign(m), m.group("num"), m.group("den")))
+                    : Optional.empty();
         }
-        return Optional.empty();
+
+        Optional<ComplexForm> parseComplex(String text) {
+            Matcher two = complexTwoPart.matcher(text);
+            if (two.matches()) {
+                return Optional.of(new ComplexForm(toSign(two.group("sign1")), Optional.of(two.group("mag1")),
+                        toSign(two.group("sign2")), two.group("mag2")));
+            }
+            Matcher only = complexImaginaryOnly.matcher(text);
+            if (only.matches()) {
+                return Optional.of(new ComplexForm(Optional.empty(), Optional.empty(),
+                        toSign(only.group("sign1")), only.group("mag1")));
+            }
+            return Optional.empty();
+        }
+
+        /**
+         * What {@link NumberGrammar#scan} answers for {@code text}: its longest prefix some number begins with, read
+         * up to its end where that prefix is a number, and refused there where it is not.
+         */
+        int scan(String text) {
+            int end = expectedIndex(number(), text);
+            return parse(text.substring(0, end)).isPresent() ? end : ~end;
+        }
     }
 
     private static Optional<NumberForm.Sign> sign(Matcher m) {
-        return toSign(m.group("sign") != null ? m.group("sign") : null);
+        return toSign(m.group("sign"));
     }
 
     private static Optional<NumberForm.Sign> toSign(String s) {
@@ -145,22 +188,21 @@ class NumberScannerEquivalenceTest {
     }
 
     private static Optional<NumberForm.ExponentPart> exponent(Matcher m) {
+        if (!m.pattern().pattern().contains("<expdigits>")) {
+            return Optional.empty();
+        }
         String digits = m.group("expdigits");
         return digits == null ? Optional.empty()
                 : Optional.of(new NumberForm.ExponentPart(toSign(m.group("expsign")), digits));
     }
+
+    private static final Patterns ALL_ON_PATTERNS = Patterns.of(ALL_ON);
 
     // ── The comparison ──────────────────────────────────────────────────
 
     /** Every significant character of the grammar, plus one that is significant nowhere. */
     private static final char[] ALPHABET =
             {'0', '1', '7', '9', '_', '.', 'x', 'o', 'b', 'e', 'E', '+', '-', 'i', 'n', 'f', 'a', '/', 'p', 'q'};
-
-    /** The patterns of each production, for {@link #viable}. */
-    private static final List<Pattern> NUMBER_PATTERNS = List.of(NAN, INFINITY, HEX, OCTAL, BINARY, FLOAT_DOT_WITH_INT,
-            FLOAT_DOT_NO_INT, FLOAT_EXP_NO_DOT, INTEGER);
-    private static final List<Pattern> RATIONAL_PATTERNS = List.of(RATIONAL);
-    private static final List<Pattern> COMPLEX_PATTERNS = List.of(COMPLEX_TWO_PART, COMPLEX_IMAGINARY_ONLY);
 
     /** Whether some text of the production begins with {@code prefix}: a match, or one the end cut short. */
     private static boolean viable(List<Pattern> patterns, String prefix) {
@@ -195,10 +237,10 @@ class NumberScannerEquivalenceTest {
      * {@code read} of every placement of {@code text} answers {@code expected}, and a refusal names the index the
      * patterns give, as {@code CHARACTER} or, at the end, {@code END}.
      */
-    private static <T> void assertReads(Optional<T> expected, String text, List<Pattern> patterns, String name,
-            Read<T> tryRead, Read<T> parse) {
+    private static <T> void assertReads(Optional<T> expected, String text, List<Placements> placements,
+            List<Pattern> patterns, String name, Read<T> tryRead, Read<T> parse) {
         Integer index = expected.isPresent() ? null : expectedIndex(patterns, text);
-        for (Placements at : Placements.of(text)) {
+        for (Placements at : placements) {
             assertEquals(expected, tryRead.read(at.sequence(), at.begin(), at.end()),
                     () -> name + "(\"" + text + "\") over a " + at.name());
             if (index == null) {
@@ -221,57 +263,120 @@ class NumberScannerEquivalenceTest {
         Optional<T> read(CharSequence text, int begin, int end);
     }
 
-    /**
-     * What {@link NumberGrammar#scan} answers for {@code text}: its longest prefix some number begins with, read up to
-     * its end where that prefix is a number, and refused there where it is not.
-     */
-    private static int expectedScan(String text) {
-        int end = expectedIndex(NUMBER_PATTERNS, text);
-        return oracleParse(text.substring(0, end)).isPresent() ? end : ~end;
+    private static void assertAgrees(String text) {
+        assertAgrees(ALL_ON, ALL_ON_PATTERNS, text, Placements.of(text));
     }
 
-    private static void assertAgrees(String text) {
-        Optional<NumberForm> number = oracleParse(text);
-        Optional<RationalForm> rational = oracleRational(text);
-        Optional<ComplexForm> complex = oracleComplex(text);
-        boolean hexFloat = oracleHexFloat(text);
-        assertReads(number, text, NUMBER_PATTERNS, "tryParse", ALL_ON::tryParse,
-                (t, b, e) -> Optional.of(ALL_ON.parse(t, b, e)));
-        assertReads(rational, text, RATIONAL_PATTERNS, "tryParseRational", ALL_ON::tryParseRational,
-                (t, b, e) -> Optional.of(ALL_ON.parseRational(t, b, e)));
-        assertReads(complex, text, COMPLEX_PATTERNS, "tryParseComplex", ALL_ON::tryParseComplex,
-                (t, b, e) -> Optional.of(ALL_ON.parseComplex(t, b, e)));
-        int scanned = expectedScan(text);
-        for (Placements at : Placements.of(text)) {
+    /** {@code grammar} agrees with {@code patterns}, its own, on {@code text} placed as {@code placements} has it. */
+    private static void assertAgrees(NumberGrammar grammar, Patterns patterns, String text,
+                                     List<Placements> placements) {
+        String under = " under " + TestGrammars.describe(grammar);
+        Optional<NumberForm> number = patterns.parse(text);
+        Optional<RationalForm> rational = patterns.parseRational(text);
+        Optional<ComplexForm> complex = patterns.parseComplex(text);
+        boolean hexFloat = patterns.hexFloat(text);
+        assertReads(number, text, placements, patterns.number(), "tryParse" + under, grammar::tryParse,
+                (t, b, e) -> Optional.of(grammar.parse(t, b, e)));
+        assertReads(rational, text, placements, patterns.rationals(), "tryParseRational" + under,
+                grammar::tryParseRational, (t, b, e) -> Optional.of(grammar.parseRational(t, b, e)));
+        assertReads(complex, text, placements, patterns.complexes(), "tryParseComplex" + under,
+                grammar::tryParseComplex, (t, b, e) -> Optional.of(grammar.parseComplex(t, b, e)));
+        int scanned = patterns.scan(text);
+        for (Placements at : placements) {
             CharSequence t = at.sequence();
-            assertEquals(scanned >= 0 ? at.shift(scanned) : ~at.shift(~scanned), ALL_ON.scan(t, at.begin(), at.end()),
-                    () -> "scan(\"" + text + "\") over a " + at.name());
-            assertEquals(number.isPresent(), ALL_ON.isValid(t, at.begin(), at.end()), text);
-            assertEquals(rational.isPresent(), ALL_ON.isRational(t, at.begin(), at.end()), text);
-            assertEquals(complex.isPresent(), ALL_ON.isComplex(t, at.begin(), at.end()), text);
-            assertEquals(hexFloat, ALL_ON.isHexFloat(t, at.begin(), at.end()),
-                    () -> "isHexFloat(\"" + text + "\") over a " + at.name());
+            assertEquals(scanned >= 0 ? at.shift(scanned) : ~at.shift(~scanned), grammar.scan(t, at.begin(), at.end()),
+                    () -> "scan(\"" + text + "\") over a " + at.name() + under);
+            assertEquals(number.isPresent(), grammar.isValid(t, at.begin(), at.end()), text + under);
+            assertEquals(rational.isPresent(), grammar.isRational(t, at.begin(), at.end()), text + under);
+            assertEquals(complex.isPresent(), grammar.isComplex(t, at.begin(), at.end()), text + under);
+            assertEquals(hexFloat, grammar.isHexFloat(t, at.begin(), at.end()),
+                    () -> "isHexFloat(\"" + text + "\") over a " + at.name() + under);
         }
     }
 
-    /** Exhaustive to length three: 8,421 strings, the empty one among them. */
-    @Test
-    void agreesOnEveryShortStringOverTheGrammarsOwnAlphabet() {
+    /** The 128 grammars of seven switches, each with the patterns written for it. */
+    private static Map<NumberGrammar, Patterns> everyGrammar() {
+        Map<NumberGrammar, Patterns> all = new LinkedHashMap<>();
+        for (NumberGrammar grammar : TestGrammars.allSeven()) {
+            all.put(grammar, Patterns.of(grammar));
+        }
+        return all;
+    }
+
+    /** The two placements that measure a refusal's index, which between them read a text at 0 and past it. */
+    private static List<Placements> measuring(String text) {
+        return Placements.of(text).stream().filter(Placements::measuresIndex).toList();
+    }
+
+    /**
+     * The characters where the grammars differ: a digit and a zero, each switch's own, an exponent's, the forms', and
+     * one significant nowhere.
+     */
+    private static final char[] SWITCHED = {'0', '1', '_', '.', 'x', 'b', 'e', '+', '-', '/', 'i', 'n', 'p', 'q'};
+
+    /** Every string to length three over {@code alphabet}, the empty one among them. */
+    private static List<String> shortStrings(char[] alphabet) {
         List<String> all = new ArrayList<>(List.of(""));
         List<String> previous = List.of("");
         for (int length = 1; length <= 3; length++) {
             List<String> next = new ArrayList<>();
             for (String prefix : previous) {
-                for (char c : ALPHABET) {
+                for (char c : alphabet) {
                     next.add(prefix + c);
                 }
             }
             all.addAll(next);
             previous = next;
         }
-        for (String text : all) {
+        return all;
+    }
+
+    /** Exhaustive to length three: 8,421 strings. */
+    @Test
+    void agreesOnEveryShortStringOverTheGrammarsOwnAlphabet() {
+        for (String text : shortStrings(ALPHABET)) {
             assertAgrees(text);
         }
+    }
+
+    /** Exhaustive to length three over {@link #SWITCHED}, 2,955 strings, under each of the 128 grammars. */
+    @Test
+    void everyGrammarAgreesWithItsPatternsOnEveryShortString() {
+        List<String> texts = shortStrings(SWITCHED);
+        everyGrammar().forEach((grammar, patterns) -> {
+            for (String text : texts) {
+                assertAgrees(grammar, patterns, text, measuring(text));
+            }
+        });
+    }
+
+    /**
+     * Under each of the 128 grammars, the texts where the two switches of leading zeros and of the exponent meet the
+     * other five, and each with a character of {@link #ALPHABET} before it and after it.
+     */
+    @Test
+    void everyGrammarAgreesWithItsPatternsWhereTheSwitchesMeet() {
+        List<String> seeds = List.of("042", "00", "0_0", "0_42", "00_1", "0__1", "-007.50", "+007", "00.5", "00x1F",
+                "-00x1", "+00b1", "00o7", "0x1F", "0b01", "0o007", "1e5", "0e0", "1.5e", "1.5e3", ".5e3", "00e0",
+                "1e1_0", "0x1p3", "0x01p01", "-0x.8p-1", ".inf", "-00.inf", "0.nan", "1/02", "01/002", "1/0_2", "1/00",
+                "1/0", "1/00x", "1/0_", "1/0_0", "1/00_", "0/1", "00/0", "01+02i", "1e5i", "1+2e3i", "00.5j", "0_1-.5i",
+                "007/5", "1/05");
+        Random random = new Random(20261222L);
+        everyGrammar().forEach((grammar, patterns) -> {
+            for (String seed : seeds) {
+                assertAgrees(grammar, patterns, seed, Placements.of(seed));
+                char c = ALPHABET[random.nextInt(ALPHABET.length)];
+                assertAgrees(grammar, patterns, seed + c, measuring(seed + c));
+                assertAgrees(grammar, patterns, c + seed, measuring(c + seed));
+            }
+            for (int i = 0; i < 400; i++) {
+                StringBuilder text = new StringBuilder(seeds.get(random.nextInt(seeds.size())));
+                for (int k = 0; k < 1 + random.nextInt(4); k++) {
+                    text.insert(random.nextInt(text.length() + 1), ALPHABET[random.nextInt(ALPHABET.length)]);
+                }
+                assertAgrees(grammar, patterns, text.toString(), measuring(text.toString()));
+            }
+        });
     }
 
     /** Longer strings, where the backtracking corners live -- seeded, so a failure is reproducible. */

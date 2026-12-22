@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * A number grammar: five switches over one ABNF, each off by default, two options on a text's length, and the entry
+ * A number grammar: seven switches over one ABNF, each off by default, two options on a text's length, and the entry
  * points that read a text in full against it. From {@link #builder()}, or {@link #JSON}. Immutable, and safe to share
  * between threads.
  *
@@ -18,6 +18,7 @@ import java.util.Optional;
  * sep             = "_"                               ; only with allowSeparators
  * digits          = DIGIT *( [sep] DIGIT )
  * decimal-natural = "0" / ( nonzero-digit *( [sep] DIGIT ) )
+ *                 / digits                            ; only with allowLeadingZeros
  * nonzero-digit   = %x31-39
  * integer         = [lead-sign] decimal-natural
  * based-integer   = [lead-sign] ( "0x" hex-digits / "0o" octal-digits / "0b" binary-digits )
@@ -29,12 +30,14 @@ import java.util.Optional;
  * decimal-float   = decimal-natural "." digits [ exponent ]
  *                 / "." digits [ exponent ]           ; only with allowLeadingPoint
  *                 / decimal-natural exponent
- * exponent        = ( "e" / "E" ) [sign] digits
+ * exponent        = ( "e" / "E" ) [sign] digits       ; never with refuseExponent
  * special-value   = [lead-sign] infinity / ".nan"     ; only with allowSpecialValues
  * infinity        = ".inf" / ".infinity"
  *
  * rational        = [lead-sign] decimal-natural "/" denominator
  * denominator     = nonzero-digit *( [sep] DIGIT )
+ *                 / *( "0" [sep] ) nonzero-digit *( [sep] DIGIT )
+ *                                                     ; only with allowLeadingZeros
  * hex-float       = [lead-sign] "0x" hex-digits [ "." hex-digits ] hex-exponent
  *                 / [lead-sign] "0x" "." hex-digits hex-exponent
  * hex-exponent    = ( "p" / "P" ) [sign] digits
@@ -49,7 +52,9 @@ import java.util.Optional;
  *
  * <p>A quoted string matches its exact characters, not case-insensitively as RFC 5234 has it: the radix prefixes and
  * the special values are lowercase only, and {@code e}/{@code E} and {@code p}/{@code P} are each written out. With
- * every switch off, {@code number} is RFC 8259 §6's.
+ * every switch off, {@code number} is RFC 8259 §6's. Six switches each admit a construct RFC 8259 refuses, and
+ * {@link Builder#refuseExponent} refuses one it admits: a text a switch refuses is a syntax refusal with the
+ * grammar's own reason and index, {@code CHARACTER} where the grammar stops before the end and {@code END} at it.
  *
  * <p>{@code parse}, {@code tryParse} and {@code isValid} read {@code number}; the {@code Rational}, {@code Complex}
  * and {@code HexFloat} entry points each read their own production, which {@code number} never matches. Every entry
@@ -99,6 +104,8 @@ public final class NumberGrammar {
     final boolean separators;
     final boolean radixPrefixes;
     final boolean specialValues;
+    final boolean leadingZeros;
+    final boolean exponentRefused;
     private final int minLength;
     /** The most code points of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
@@ -109,6 +116,8 @@ public final class NumberGrammar {
         this.separators = builder.separators;
         this.radixPrefixes = builder.radixPrefixes;
         this.specialValues = builder.specialValues;
+        this.leadingZeros = builder.leadingZeros;
+        this.exponentRefused = builder.exponentRefused;
         this.minLength = builder.minLength;
         this.maxLength = builder.maxLength;
     }
@@ -349,6 +358,8 @@ public final class NumberGrammar {
         private boolean separators;
         private boolean radixPrefixes;
         private boolean specialValues;
+        private boolean leadingZeros;
+        private boolean exponentRefused;
         private int minLength;
         private int maxLength = DEFAULT_MAX_LENGTH;
 
@@ -382,6 +393,32 @@ public final class NumberGrammar {
         /** Whether {@code .nan}, {@code .inf} and {@code .infinity} are numbers, an infinity signed or not. */
         public Builder allowSpecialValues(boolean allow) {
             specialValues = allow;
+            return this;
+        }
+
+        /**
+         * Whether a run of decimal digits may open with a zero that other digits follow: {@code 042}, {@code 00},
+         * {@code -007.50}, {@code 01/002}. It is read in decimal, never as octal, so {@code 042} is 42. It reaches an
+         * integer, a float's integer part, a complex number's magnitudes, and both parts of a rational, whose
+         * denominator is still no zero: {@code 1/02} is read, and {@code 1/00} is refused at its end, as
+         * {@code 1/001} would go on. A based integer's digits and a hex float's take leading zeros without it. A
+         * radix prefix is {@code 0x}, {@code 0o} or {@code 0b} alone at the number's start, so with
+         * {@link #allowRadixPrefixes} {@code 00x1F} is refused at the {@code x}. A form keeps the zeros as written,
+         * and a value read is the number's: {@code 042} is the {@code long} 42, which the JDK writes {@code 42}.
+         */
+        public Builder allowLeadingZeros(boolean allow) {
+            leadingZeros = allow;
+            return this;
+        }
+
+        /**
+         * Whether a decimal's exponent is refused: {@code 1e5}, {@code 1.5E-3} and the exponent of a complex
+         * number's magnitude. A {@link NumberGrammar#scan} ends before the {@code e} or {@code E}, and every other
+         * read refuses the text there, with {@link NumberSyntaxException.Reason#CHARACTER}. A hex float's {@code p}
+         * exponent is no decimal's, and is read as without it.
+         */
+        public Builder refuseExponent(boolean refuse) {
+            exponentRefused = refuse;
             return this;
         }
 
