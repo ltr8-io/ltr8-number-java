@@ -123,25 +123,38 @@ class HubVectorsTest {
      * of {@code decimal-text} marks. This port has the bounds and the writer, so it declares neither and asks every
      * case of each.
      */
-    private static final List<String> BOUND_CAPABILITIES = List.of("digit_bounds", "decimal_writer");
+    private static final List<String> BOUND_CAPABILITIES = List.of("digit_bounds", "decimal_writer",
+            "exponent_past_int32");
+
+    /** The exponent of a {@code decimal-text} case's value one past an {@code int32}, which a scale holds. */
+    private static final String PAST_INT32 = "2147483648";
 
     private static List<String> marks(Case c) {
-        return marks(c.format(), c::option);
+        String exponent = c.value() instanceof Map<?, ?> value ? (String) value.get("exponent") : null;
+        return marks(c.format(), c::option, exponent);
     }
 
-    private static List<String> marks(String format, Function<String, Object> option) {
+    /**
+     * The hub's capabilities a case marks, of its format, its options and its value's exponent: this port has each, so
+     * it declares none and asks every case, {@code exponent_past_int32}'s among them, since a {@code BigDecimal} of
+     * scale {@link Integer#MIN_VALUE} holds an exponent of 2,147,483,648.
+     */
+    private static List<String> marks(String format, Function<String, Object> option, String exponent) {
         List<String> marks = new ArrayList<>(SWITCH_CAPABILITIES.stream().filter(o -> option.apply(o) != null).toList());
         if (!format.endsWith("-text") && DIGIT_BOUNDS.stream().anyMatch(o -> option.apply(o) != null)) {
             marks.add("digit_bounds");
         }
         if (format.equals("decimal-text")) {
             marks.add("decimal_writer");
+            if (PAST_INT32.equals(exponent)) {
+                marks.add("exponent_past_int32");
+            }
         }
         return List.copyOf(marks);
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(23_969, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(24_639, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
@@ -199,7 +212,9 @@ class HubVectorsTest {
                     int at = line.indexOf("\"format\": \"");
                     if (at >= 0) {
                         String format = line.substring(at + 11, line.indexOf('"', at + 11));
-                        for (String mark : marks(format, o -> line.contains("\"" + o + "\": ") ? o : null)) {
+                        int e = line.indexOf("\"exponent\": \"");
+                        String exponent = e < 0 ? null : line.substring(e + 13, line.indexOf('"', e + 13));
+                        for (String mark : marks(format, o -> line.contains("\"" + o + "\": ") ? o : null, exponent)) {
                             marked.merge(mark, 1, Integer::sum);
                         }
                     }
