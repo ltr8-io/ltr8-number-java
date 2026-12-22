@@ -2,11 +2,13 @@ package io.ltr8.number;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -162,6 +164,106 @@ class DecimalWriterTest {
         assertEquals("1", DecimalWriter.builder().build().write(new BigDecimal("1.000")));
         assertEquals("100", DecimalWriter.builder().build().write(new BigDecimal("1E+2")));
         assertEquals("0.00000001", DecimalWriter.builder().build().write(new BigDecimal("1E-8")));
+    }
+
+    private static final DecimalWriter RFC = DecimalWriter.builder().maxFractionDigits(3).minFractionDigits(1)
+            .maxIntegerDigits(12).build();
+    private static final DecimalWriter RFC_AWAY = DecimalWriter.builder().maxFractionDigits(3).minFractionDigits(1)
+            .maxIntegerDigits(12).rounding(DecimalRounding.HALF_AWAY_FROM_ZERO).build();
+
+    /** {@code unscaled} times ten to {@code exponent}. */
+    private static BigDecimal of(String unscaled, int exponent) {
+        return new BigDecimal(new BigInteger(unscaled), Math.negateExact(exponent));
+    }
+
+    /** What each RFC 9651 writer answers, in a time far under a division by ten to the value's scale. */
+    private static void assertRfc(String even, String away, BigDecimal value) {
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            assertEquals(even, written(RFC, value), "half_even");
+            assertEquals(away, written(RFC_AWAY, value), "half_away_from_zero");
+        });
+    }
+
+    /**
+     * A value of a vast scale is rounded from its precision and its own digits, with no division by ten to the places
+     * dropped: below half a unit of the last place it is zero, and at the edge a comparison with half of one.
+     */
+    @Test
+    void aVastScaleCostsTheValuesOwnDigits() {
+        assertRfc("0.0", "0.0", of("1", -1_000_000_000));
+        assertRfc("0.0", "0.0", of("-1", -1_000_000_000));
+        assertRfc("0.0", "0.0", of("0", -1_000_000_000));
+        assertRfc("0.0", "0.001", of("5" + "0".repeat(2_000), -2_004));
+        assertRfc("0.0", "-0.001", of("-5" + "0".repeat(2_000), -2_004));
+        assertRfc("0.001", "0.001", of("5" + "0".repeat(1_999) + "1", -2_004));
+        assertRfc("-0.001", "-0.001", of("-5" + "0".repeat(1_999) + "1", -2_004));
+        assertRfc("0.0", "0.0", of("4" + "9".repeat(2_000), -2_004));
+        assertRfc("0.0", "0.0", of("9".repeat(2_000), -2_004));
+        assertRfc("0.001", "0.001", of("9".repeat(2_001), -2_004));
+        assertRfc("refused 12", "refused 12", of("1", 1_000_000_000));
+        assertRfc("refused 12", "refused 12", of("1", Integer.MAX_VALUE));
+        assertRfc("0.0", "0.0", of("1", -Integer.MAX_VALUE));
+        assertRfc("0.0", "0.0", new BigDecimal(BigInteger.ONE, Integer.MAX_VALUE));
+        assertRfc("0.0", "0.0", new BigDecimal(BigInteger.TEN.pow(5_000).negate(), Integer.MAX_VALUE));
+        assertRfc("0.0", "0.0", new BigDecimal(BigInteger.ZERO, Integer.MIN_VALUE));
+        assertRfc("refused 12", "refused 12", new BigDecimal(BigInteger.ONE, Integer.MIN_VALUE));
+        assertRfc("refused 12", "refused 12", new BigDecimal(BigInteger.TEN.pow(5_000), Integer.MIN_VALUE));
+        DecimalWriter none = DecimalWriter.builder().build();
+        DecimalWriter widest = DecimalWriter.builder().maxFractionDigits(1_024).build();
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            assertEquals("0", widest.write(new BigDecimal(BigInteger.ONE, Integer.MAX_VALUE)));
+            assertEquals("0", DecimalWriter.builder().maxFractionDigits(0).build()
+                    .write(new BigDecimal(BigInteger.valueOf(-7), Integer.MAX_VALUE)));
+            assertEquals("1", none.write(of("1" + "0".repeat(3_000), -3_000)));
+            BigInteger fifteens = BigInteger.TEN.pow(100_000).multiply(BigInteger.valueOf(-15));
+            assertEquals("-1.5", none.write(new BigDecimal(fifteens, 100_001)));
+            assertEquals("1", none.write(new BigDecimal(BigInteger.TEN.pow(100_000), 100_000)));
+            assertEquals("1", none.write(new BigDecimal(BigInteger.TEN.pow(1_000_000), 1_000_000)));
+            assertEquals("0." + "0".repeat(99_999) + "1", none.write(of("1", -100_000)));
+            assertEquals("1" + "0".repeat(100_000), none.write(of("1", 100_000)));
+            assertEquals("-1" + "0".repeat(3_000_000) + ".0", DecimalWriter.builder().minFractionDigits(1).build()
+                    .write(of("-1", 3_000_000)));
+            assertEquals("0." + "0".repeat(2_999_999) + "1", none.write(of("1", -3_000_000)));
+        });
+    }
+
+    /** A zero of any exponent has no digit before its point, and no bound refuses it. */
+    @Test
+    void aZeroOfAnyExponent() {
+        DecimalWriter one = DecimalWriter.builder().maxIntegerDigits(1).build();
+        assertEquals("0", one.write(of("0", 5)));
+        assertEquals("0", one.write(of("0", Integer.MAX_VALUE)));
+        assertEquals("0", one.write(of("0", -5)));
+        assertEquals("0.00", DecimalWriter.builder().minFractionDigits(2).maxIntegerDigits(1).build()
+                .write(of("0", 1_000)));
+        assertEquals("0.0", RFC.write(of("0", 12)));
+    }
+
+    /**
+     * Generated values whose scale runs from below the places kept to far past the value's precision, against the
+     * JDK's {@code setScale} where that is cheap, and against zero beyond: every value of more places dropped than
+     * digits is below a tenth of a unit of the last place.
+     */
+    @Test
+    void scalesFarPastThePrecisionOnBothSides() {
+        Random random = new Random(2026_12_23L);
+        for (int i = 0; i < 20_000; i++) {
+            BigInteger unscaled = new BigInteger(1 + random.nextInt(120), random).add(BigInteger.ONE);
+            if (random.nextBoolean()) {
+                unscaled = unscaled.negate();
+            }
+            int precision = new BigDecimal(unscaled).precision();
+            int places = random.nextInt(6);
+            int scale = places + precision + random.nextInt(9) - 6;
+            Integer maxInteger = random.nextBoolean() ? null : 1 + random.nextInt(40);
+            DecimalRounding rounding = DecimalRounding.values()[random.nextInt(2)];
+            int min = random.nextInt(places + 1);
+            assertWrites(new BigDecimal(unscaled, scale), places, min, rounding, maxInteger);
+            assertWrites(new BigDecimal(unscaled, -scale), places, min, rounding, maxInteger);
+            int vast = places + precision + 1 + random.nextInt(Integer.MAX_VALUE - places - precision - 1);
+            String zero = min == 0 ? "0" : "0." + "0".repeat(min);
+            assertEquals(zero, written(writer(places, min, rounding, maxInteger), new BigDecimal(unscaled, vast)));
+        }
     }
 
     /** A double reaches the writer through its shortest text, as the class says. */
