@@ -222,7 +222,7 @@ caller's sequence. Every character before the index is as the grammar requires.
 
 | Reason | What is wrong | Index |
 |---|---|---|
-| `CHARACTER` | a character no text of the form continues with; a construct whose switch is off is refused here | that character |
+| `CHARACTER` | a character no text of the form continues with; a construct whose switch is off is refused here; a rational's denominator of zeros alone | that character; the denominator's first |
 | `END` | the text ends before its form is complete: an empty text, `-`, `1.`, `1e+`, `0x` | the end, one past the last character |
 | `DECIMAL` | a decimal, with a point or an exponent, read as an integer (below) | the point, or the `e` where there is none |
 | `SPECIAL_VALUE` | `.nan` or an infinity read to a target that has none | the number's first character |
