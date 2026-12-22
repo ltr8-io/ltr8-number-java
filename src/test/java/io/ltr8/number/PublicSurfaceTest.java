@@ -76,6 +76,26 @@ class PublicSurfaceTest {
     }
 
     @Test
+    void theGrammarsBuilderTakesEachSwitchAndTheLengthsAndNothingElse() {
+        assertEquals(Set.of("allowPlusSign(boolean)", "allowLeadingPoint(boolean)", "allowSeparators(boolean)",
+                "allowRadixPrefixes(boolean)", "allowSpecialValues(boolean)", "allowLeadingZeros(boolean)",
+                "refuseExponent(boolean)", "minLength(int)", "maxLength(int)", "build()"),
+                publicMethods(NumberGrammar.Builder.class));
+    }
+
+    @Test
+    void theGrammarReadsEachFormAndHoldsNoAccessorOfItsSwitches() {
+        Set<String> expected = new HashSet<>(Set.of("builder()"));
+        for (String read : List.of("parse", "tryParse", "isValid", "parseRational", "tryParseRational", "isRational",
+                "parseComplex", "tryParseComplex", "isComplex", "isHexFloat")) {
+            expected.add(read + "(CharSequence)");
+            expected.add(read + "(CharSequence, int, int)");
+        }
+        expected.add("scan(CharSequence, int, int)");
+        assertEquals(expected, publicMethods(NumberGrammar.class));
+    }
+
+    @Test
     void theRefusalAnswersEachKindByAMethodOfItsOwn() {
         assertEquals(Set.of("syntax(CharSequence, int, int, Reason, int)",
                 "constraint(CharSequence, int, int, Constraint, int)",
