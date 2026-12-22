@@ -14,6 +14,21 @@ port; its patch is this port's own.
   refuses it there; a hex float's `p` exponent is read as before. A text either refuses is a
   `NumberSyntaxException`, `CHARACTER` or `END`, at the index the grammar stops at. With both
   unset, every answer is the one 1.0.0 gives.
+- Three bounds on digits of the grammar, each unset until given, 1 to 1,024
+  (ltr8-io/ltr8-number#72). `maxIntegerDigits` holds a number's digits before its point,
+  `maxDecimalIntegerDigits` those of a decimal, a number with a point or an exponent, in its place,
+  and `maxFractionDigits` those after the point. Every digit as written is counted, and no
+  separator, sign, prefix or exponent's digit. A text past a bound is a `NumberSyntaxException`,
+  `CHARACTER`, at the first character past it, in `scan` too, which does not end before it. They
+  hold `number` and every typed read, and no rational, complex number, hex float, based integer or
+  special value. With every bound unset, every answer is the one 1.0.0 gives.
+- `DecimalWriter`, made by `DecimalWriter.builder()`, writes a `BigDecimal` as plain text, rounded
+  to `maxFractionDigits` places by a `DecimalRounding`, `HALF_EVEN` or `HALF_AWAY_FROM_ZERO`, with
+  at least `minFractionDigits`, and refuses a value of more than `maxIntegerDigits` before its point
+  once rounded (ltr8-io/ltr8-number#72). RFC 9651's Decimal is written with 3, 1 and 12.
+- `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
+  refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
+  no longer compiles until it names the value; no read gives it.
 
 ## 1.0.0 - 2026-12-17
 

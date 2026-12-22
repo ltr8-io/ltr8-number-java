@@ -129,9 +129,26 @@ class RefusalHoldsNothingOfTheTextTest {
             }
         }
         assertEquals(EnumSet.allOf(Reason.class), reasons);
-        assertEquals(EnumSet.allOf(Constraint.class), constraints);
+        // A writer's MAX_INTEGER_DIGITS is no read's: aWritersRefusalHoldsNothingOfTheValue has it.
+        assertEquals(EnumSet.complementOf(EnumSet.of(Constraint.MAX_INTEGER_DIGITS)), constraints);
         assertEquals(EnumSet.allOf(Limit.class), limits);
         assertEquals(110, refusals);
+    }
+
+    /** A writer's refusal holds nothing of the value: its figure alone, and no cause. */
+    @Test
+    void aWritersRefusalHoldsNothingOfTheValue() {
+        DecimalWriter writer = DecimalWriter.builder().maxFractionDigits(3).maxIntegerDigits(12).build();
+        for (String value : List.of("7777777777777.5", "-99999999999999.9996", "7e6144")) {
+            NumberConstraintException thrown = assertThrows(NumberConstraintException.class,
+                    () -> writer.write(new BigDecimal(value)), value);
+            assertEquals(Constraint.MAX_INTEGER_DIGITS, thrown.constraint());
+            assertEquals(12, thrown.bound());
+            assertHoldsNothingOf(value, thrown);
+            assertHoldsNothingOf(new BigDecimal(value).toPlainString(), thrown);
+        }
+        assertEquals("the value has more than maxIntegerDigits, 12, digits before its point once rounded",
+                message(() -> writer.write(new BigDecimal("7777777777777.5"))));
     }
 
     @Test

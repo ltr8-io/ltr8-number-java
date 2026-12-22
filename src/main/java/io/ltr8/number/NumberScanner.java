@@ -23,6 +23,12 @@ import java.util.Optional;
  * exponent and nothing else: its character is then one no rule continues with, so a text read under two grammars
  * reads to one form.
  *
+ * <p><b>A bound on digits is asked where its run ends, and only in a grammar that has one.</b> {@link #boundedNumber}
+ * reads a run as with no bound, and compares the run's length in characters with the bound: a run of no more
+ * characters than the bound holds no more digits, so nearly every number read takes the path it takes with none. A run
+ * longer than its bound, or one refused, is counted again digit by digit in {@link #pastBound}. A grammar with no
+ * bound and no radix prefixes asks one field of a number past its sign, as it did before the bounds.
+ *
  * <p>The {@code *Form} methods decompose a text a rule has accepted, by the same rules.
  */
 final class NumberScanner {
@@ -205,7 +211,11 @@ final class NumberScanner {
         if (is(t, s, end, '.')) {
             return dotLeading(t, s, end, g, s > at);
         }
-        if (g.radixPrefixes) {
+        int path = g.numberPath;
+        if (path != NumberGrammar.PLAIN) {
+            if (path == NumberGrammar.BOUNDED) {
+                return boundedNumber(t, s, end, g);
+            }
             int radix = radixPrefix(t, s, end);
             if (radix != 0) {
                 return digits(t, s + 2, end, radix, g);
@@ -216,6 +226,85 @@ final class NumberScanner {
             i = digits(t, i + 1, end, 10, g);
         }
         return i < 0 ? i : optionalExponent(t, i, end, g);
+    }
+
+    /**
+     * The rest of {@link #number} from {@code s}, past its sign, under a grammar with a bound on digits. It reads each
+     * run as with no bound and then compares the run's length in characters with its bound: a run of no more
+     * characters holds no more digits. A run that is longer, or refused, is counted again by {@link #boundedDecimal}
+     * or {@link #boundedFraction}. A grammar with no bound never comes here, and asks for none: {@link #number} asks
+     * one field, the grammar's path, which says whether it has radix prefixes and whether it has a bound.
+     */
+    private static int boundedNumber(CharSequence t, int s, int end, NumberGrammar g) {
+        if (g.radixPrefixes) {
+            int radix = radixPrefix(t, s, end);
+            if (radix != 0) {
+                return digits(t, s + 2, end, radix, g);
+            }
+        }
+        int i = decimalNatural(t, s, end, g);
+        if (i < 0 || i - s > g.decimalIntegerDigits) {
+            return boundedDecimal(t, s, i, end, g);
+        }
+        if (is(t, i, end, '.')) {
+            int f = digits(t, i + 1, end, 10, g);
+            if (f < 0 || f - i - 1 > g.fractionDigits) {
+                return boundedFraction(t, i + 1, f, end, g);
+            }
+            i = f;
+        }
+        return optionalExponent(t, i, end, g);
+    }
+
+    /**
+     * {@code [lead] decimal} and {@code [lead] natural} under the grammar's bounds, where the {@code decimal-natural}
+     * from {@code s}, which {@link #decimalNatural} read as {@code natural}, is refused or may pass a bound. A run past
+     * {@code maxIntegerDigits} is refused at the first character past it. A point, or an exponent's letter the
+     * grammar reads, after more digits than {@code maxDecimalIntegerDigits} is refused at itself.
+     */
+    private static int boundedDecimal(CharSequence t, int s, int natural, int end, NumberGrammar g) {
+        int past = pastBound(t, s, natural < 0 ? ~natural : natural, g.integerDigits, g);
+        if (past >= 0 || natural < 0) {
+            return past >= 0 ? ~past : natural;
+        }
+        boolean point = is(t, natural, end, '.');
+        boolean decimal = point || !g.exponentRefused && (is(t, natural, end, 'e') || is(t, natural, end, 'E'));
+        if (decimal && pastBound(t, s, natural, g.decimalIntegerDigits, g) >= 0) {
+            return ~natural;
+        }
+        return point ? boundedFraction(t, natural + 1, digits(t, natural + 1, end, 10, g), end, g)
+                : optionalExponent(t, natural, end, g);
+    }
+
+    /**
+     * The rest of a {@code number} whose fraction's digits from {@code from} {@link #digits} read as {@code fraction},
+     * under {@code maxFractionDigits}: refused at the first character past it, and otherwise as with none.
+     */
+    private static int boundedFraction(CharSequence t, int from, int fraction, int end, NumberGrammar g) {
+        int past = pastBound(t, from, fraction < 0 ? ~fraction : fraction, g.fractionDigits, g);
+        if (past >= 0 || fraction < 0) {
+            return past >= 0 ? ~past : fraction;
+        }
+        return optionalExponent(t, fraction, end, g);
+    }
+
+    /**
+     * The first index of {@code [from, to)}, a run of digits and separators the grammar reads, past {@code bound}
+     * digits, or -1 where there is none: the digit after the last the bound admits, or the separator after it, which
+     * promises a digit past the bound. Every digit is counted, a leading zero among them, and no separator. A grammar
+     * with no separators reads a run of digits alone, whose count is its length.
+     */
+    static int pastBound(CharSequence t, int from, int to, int bound, NumberGrammar g) {
+        if (!g.separators) {
+            return to - from > bound ? from + bound : -1;
+        }
+        int digits = 0;
+        for (int i = from; i < to; i++) {
+            if (charAt(t, i) == '_' ? digits == bound : ++digits > bound) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -237,8 +326,11 @@ final class NumberScanner {
         if (!g.leadingPoint) {
             return ~i;
         }
-        i = digits(t, i, end, 10, g);
-        return i < 0 ? i : optionalExponent(t, i, end, g);
+        int f = digits(t, i, end, 10, g);
+        if (f < 0 || f - i > g.fractionDigits) {
+            return g.digitBounds ? boundedFraction(t, i, f, end, g) : f;
+        }
+        return optionalExponent(t, f, end, g);
     }
 
     // ── The extended forms, each read only through its own entry point ──

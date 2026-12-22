@@ -12,7 +12,7 @@ values `.nan` and `.inf` of the core schema of [YAML 1.2.2](https://yaml.org/spe
 `RationalForm`, `ComplexForm`); `NumberForms` reads a form to its exact `BigInteger` or `BigDecimal`. `NumberParser`
 reads a text straight to a `long`, a `double`, a `float`, a `BigInteger` or a `BigDecimal`, building no form, refuses
 what its target does not hold, and judges the value against bounds and a step. `Rational` and `Complex` are an exact
-fraction and an exact complex number.
+fraction and an exact complex number. `DecimalWriter` writes an exact decimal as plain text to a number of places.
 
 The library keeps two things apart: a form preserves the text as written, digits, separators, radix and sign each as
 they stand, and the value read from a form is the number's, so equal values read equal (`255` and `0xFF`, `.5` and
@@ -155,9 +155,46 @@ holds to `maxLength` are its value's, which have none.
 `CHARACTER` at the `e`, so `1e5` is refused at 1 and `1.5e` at 3. A hex float's `p` exponent, without which no hex
 float is written, is read as before.
 
-With `allowLeadingZeros` and `refuseExponent`, and no other switch, `number` reads the form of an Integer and a
-Decimal of [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2), a `-`, digits, and a point
-and digits, with no bound on the digits of a part.
+### The bounds on digits
+
+Three options of the builder bound the digits of a run of `number`, each unset until given, and 1 to 1,024:
+
+| Option | Holds | RFC 9651 |
+|---|---|---|
+| `maxIntegerDigits` | the digits of a number with no point and no exponent, and of a decimal's integer part where `maxDecimalIntegerDigits` is unset | 15 |
+| `maxDecimalIntegerDigits` | the integer part of a decimal, a number with a point or an exponent; no greater than `maxIntegerDigits` where both are given | 12 |
+| `maxFractionDigits` | the digits after a decimal's point, `.5`'s with `allowLeadingPoint` | 3 |
+
+Every digit as written is counted, leading and trailing zeros among them: `0000000000000001` has 16 and `1.230` has
+three after its point. No separator, sign, radix prefix or digit of an exponent is counted. A bound changes no
+production: a text past one is refused as syntax, `CHARACTER` at the first character the bound does not let the number
+go on with, and no new reason. Under a `maxIntegerDigits` of 3, `1234` is refused at 3; with `allowSeparators`,
+`123_4` at the separator, 3, and `1_234` at 4. Under a `maxDecimalIntegerDigits` of 2, the point of `123.5` and the
+`e` of `123e5` are each refused, at 3, and `1234` is read.
+
+The bounds hold `parse`, `tryParse`, `isValid`, `scan` and every read of a `NumberParser`. They hold no rational,
+complex number, hex float, radix-prefixed integer or special value: `0x1234` is read under a `maxIntegerDigits` of 3.
+A typed read judges them after the bound on the text's length and before the reads' own refusals, its constraints and
+its limits.
+
+A bound refuses in `scan` as well, and does not end the number early. A scan never ends between two digits a bound
+parts, at a separator after the last digit a bound admits, or before a point or an exponent's `e` a decimal's bound
+refuses: under a `maxIntegerDigits` of 3, `1234` is refused at 3, and with `allowSeparators` `123_4`, `123_x` and
+`123_` each at the separator. A character that ends a number with no bound ends it with one: `123,` ends at 3. With
+`refuseExponent` an `e` ends a scan in any case, so under a `maxDecimalIntegerDigits` of 2 a scan of `123e5` ends at 3.
+
+With `allowLeadingZeros`, `refuseExponent` and the bounds 15, 12 and 3, and no other switch, `number` reads exactly an
+Integer and a Decimal of [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2, read by
+4.2.4): `-`, up to 15 digits, or up to 12, a point and one to three digits.
+
+```java
+NumberGrammar rfc9651 = NumberGrammar.builder()
+        .allowLeadingZeros(true).refuseExponent(true)
+        .maxIntegerDigits(15).maxDecimalIntegerDigits(12).maxFractionDigits(3)
+        .build();
+rfc9651.scan("1.5;q", 0, 5);                                  // 3
+rfc9651.scan("1.1234;q", 0, 8);                               // ~5: refused at the fourth fraction digit
+```
 
 ## Use
 
@@ -190,7 +227,7 @@ receiver must do:
 | Kind | The receiver | Carries |
 |---|---|---|
 | `NumberSyntaxException` | changes the text: it is no number the read takes | `reason()`, `index()` |
-| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's figure, and -1 for any other constraint |
+| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, and -1 for any other constraint |
 | `NumberLimitException` | stores the value another way, or reads it with another read: no option moves it ([below](#the-limits)) | `limit()`, `bound()`, `index()` |
 
 A caller catches the one type and switches over it with no `default`, which the compiler checks covers the three, or
@@ -524,6 +561,23 @@ A parser holding a refusal that keeps what it is given is as safe to share betwe
   `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what that
   does not hold. The bound is on a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer
   than a read admits.
+- `DecimalWriter`, made by `DecimalWriter.builder()`, writes a `BigDecimal` as plain text: an optional `-`, the
+  integer digits, `0` where there are none, and a point and the fraction where there is a fraction digit to write;
+  never an exponent. `maxFractionDigits`, 0 to 1,024 and unset until given, rounds a value of more places by
+  `rounding`, `DecimalRounding.HALF_EVEN` until given or `HALF_AWAY_FROM_ZERO`, the JDK's `HALF_UP`.
+  `minFractionDigits`, 0 to `maxFractionDigits`, or to 1,024 where that is unset, pads with zeros; other trailing
+  zeros are dropped, since it is the number that is written and not its scale. A zero, and a value that rounds to
+  one, has no sign. `maxIntegerDigits`, 1 to 1,024 and unset until given, refuses a value with more digits before its
+  point once rounded: a `NumberConstraintException`, `MAX_INTEGER_DIGITS`, whose `bound()` is the figure. It is judged
+  from the value's precision and scale before a digit is written, so `1E+6144` is refused under 12 without its digits
+  written out. A write takes time and memory in proportion to the value's own digits and the text written, whatever
+  its scale: `1E-1000000000` rounds to zero from its precision alone. With no `maxIntegerDigits` nothing bounds the
+  text of a vast positive exponent, nor with no `maxFractionDigits` that of a vast negative one. An option out of its
+  range is an `IllegalArgumentException` from `build()`. RFC 9651's Decimal (section 4.1.5) is
+  `maxFractionDigits(3).minFractionDigits(1).maxIntegerDigits(12)`: `1E+3` is `1000.0`, `2.0005` is `2.0` and
+  `9.9995` is `10.0`. It takes no `double`: a caller with one converts it through its shortest text,
+  `BigDecimal.valueOf`, since `new BigDecimal(double)` gives its binary value and rounds another number, `0.0025`
+  being `0.002` to three places by the one and `0.003` by the other.
 - `Rational` is a numerator and a strictly positive denominator, preserved as written (2/4 stays 2/4) and compared by
   value (2/4 equals 1/2). `Complex` is a real and an imaginary `BigDecimal`, compared by the record's own equality.
 
@@ -630,6 +684,14 @@ and without an exponent, the median of five JVMs: under `JSON` 11.4 on JDK 21.0.
 `allowPlusSign` and `allowLeadingPoint` 11.9 on JDK 21 and 12.3 on JDK 25; with `allowSeparators` 11.5 on JDK 21 and
 13.3 on JDK 25; with `allowRadixPrefixes` and `allowSpecialValues` 11.6 on JDK 21 and 11.7 on JDK 25; with those five
 12.0 on JDK 21 and 13.8 on JDK 25.
+
+A bound on digits is asked only by a grammar that has one, and costs a number of a run no longer than its bound one
+comparison. `NumberGrammar.scan` over 4,096 of RFC 9651's Integers and Decimals, a half of each, up to 15 digits and
+up to 12 with one to three after the point, with `allowLeadingZeros` and `refuseExponent`, the median of seven JVMs
+(the fastest and slowest in brackets): with the bounds 15, 12 and 3, 16.8 (14.8-17.0) on JDK 21.0.12, 21.4
+(20.8-22.9) on JDK 25.0.2 and 20.9 (19.1-21.1) on JDK 27.0.1.1; with no bound, 16.1 (14.2-16.8), 21.2 (21.1-22.8) and
+20.2 (20.0-21.3). `parseLong` over the Integers, with the bounds: 25.5 on JDK 21, 36.1 on JDK 25 and 35.0 on JDK 27;
+with none, 25.3, 34.9 and 34.7.
 
 The harness is not part of the build, and no test asserts a time.
 

@@ -7,9 +7,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * A number grammar: seven switches over one ABNF, each off by default, two options on a text's length, and the entry
- * points that read a text in full against it. From {@link #builder()}, or {@link #JSON}. Immutable, and safe to share
- * between threads.
+ * A number grammar: seven switches over one ABNF, each off by default, three bounds on the digits of a run, each
+ * unset by default, two options on a text's length, and the entry points that read a text in full against it. From
+ * {@link #builder()}, or {@link #JSON}. Immutable, and safe to share between threads.
  *
  * <pre>
  * number          = special-value / based-integer / float / integer
@@ -55,6 +55,16 @@ import java.util.Optional;
  * every switch off, {@code number} is RFC 8259 §6's. Six switches each admit a construct RFC 8259 refuses, and
  * {@link Builder#refuseExponent} refuses one it admits: a text a switch refuses is a syntax refusal with the
  * grammar's own reason and index, {@code CHARACTER} where the grammar stops before the end and {@code END} at it.
+ *
+ * <p><b>The bounds on digits</b> change no production. {@link Builder#maxIntegerDigits},
+ * {@link Builder#maxDecimalIntegerDigits} and {@link Builder#maxFractionDigits} each count the {@code DIGIT}s of one
+ * run of a {@code number} as written, leading and trailing zeros among them, and no separator, sign, prefix or digit
+ * of an exponent. A text past a bound is refused as the grammar refuses any other, {@code CHARACTER} at the first
+ * character the bound does not let the number go on with, and no new reason: under a {@code maxIntegerDigits} of 3,
+ * {@code 1234} is refused at 3. {@link #scan} refuses there too, and does not end before it: a scan never ends between
+ * two digits a bound parts, at a separator after the last digit a bound admits, or before a point or an exponent's
+ * letter a decimal's bound refuses. The bounds hold {@code number}, every read of a {@link NumberParser} and
+ * {@code scan}, and no {@code rational}, {@code complex}, {@code hex-float}, based integer or special value.
  *
  * <p>{@code parse}, {@code tryParse} and {@code isValid} read {@code number}; the {@code Rational}, {@code Complex}
  * and {@code HexFloat} entry points each read their own production, which {@code number} never matches. Every entry
@@ -109,6 +119,29 @@ public final class NumberGrammar {
     private final int minLength;
     /** The most code points of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
+    /** Whether any bound on digits is set. */
+    final boolean digitBounds;
+    /** A {@link #numberPath} of a grammar with neither radix prefixes nor a bound on digits. */
+    static final int PLAIN = 0;
+    /** A {@link #numberPath} of a grammar with radix prefixes and no bound on digits. */
+    static final int PREFIXED = 1;
+    /** A {@link #numberPath} of a grammar with a bound on digits, with radix prefixes or without. */
+    static final int BOUNDED = 2;
+    /**
+     * How {@link NumberScanner#number} reads past a number's sign, one field for the two things it asks of every
+     * number: {@link #PLAIN}, {@link #PREFIXED} or {@link #BOUNDED}.
+     */
+    final int numberPath;
+    /** The most digits of an integer's {@code decimal-natural}, or {@link Integer#MAX_VALUE} where none is set. */
+    final int integerDigits;
+    /**
+     * The most digits of a decimal's {@code decimal-natural}, a number with a point or an exponent:
+     * {@code maxDecimalIntegerDigits}, or {@code maxIntegerDigits} where it is unset, or {@link Integer#MAX_VALUE}. It
+     * is never above {@link #integerDigits}, so a run of no more characters than this passes neither.
+     */
+    final int decimalIntegerDigits;
+    /** The most digits after a decimal's point, or {@link Integer#MAX_VALUE} where none is set. */
+    final int fractionDigits;
 
     private NumberGrammar(Builder builder) {
         this.plusSign = builder.plusSign;
@@ -120,6 +153,13 @@ public final class NumberGrammar {
         this.exponentRefused = builder.exponentRefused;
         this.minLength = builder.minLength;
         this.maxLength = builder.maxLength;
+        this.digitBounds = builder.integerDigits != null || builder.decimalIntegerDigits != null
+                || builder.fractionDigits != null;
+        this.numberPath = this.digitBounds ? BOUNDED : this.radixPrefixes ? PREFIXED : PLAIN;
+        this.integerDigits = builder.integerDigits == null ? Integer.MAX_VALUE : builder.integerDigits;
+        this.decimalIntegerDigits = builder.decimalIntegerDigits != null ? builder.decimalIntegerDigits
+                : this.integerDigits;
+        this.fractionDigits = builder.fractionDigits == null ? Integer.MAX_VALUE : builder.fractionDigits;
     }
 
     /** A builder with every switch off and a bound of {@value #DEFAULT_MAX_LENGTH} code points. */
@@ -348,8 +388,9 @@ public final class NumberGrammar {
     }
 
     /**
-     * The options of a {@link NumberGrammar}: its switches, each off until given, and its options on a
-     * text's length, of which {@code maxLength} alone has a default. An option given twice is the second.
+     * The options of a {@link NumberGrammar}: its switches, each off until given, its bounds on digits, each unset until
+     * given, and its options on a text's length, of which {@code maxLength} alone has a default. An option given twice
+     * is the second.
      */
     public static final class Builder {
 
@@ -362,6 +403,9 @@ public final class NumberGrammar {
         private boolean exponentRefused;
         private int minLength;
         private int maxLength = DEFAULT_MAX_LENGTH;
+        private Integer integerDigits;
+        private Integer decimalIntegerDigits;
+        private Integer fractionDigits;
 
         private Builder() {
         }
@@ -449,11 +493,49 @@ public final class NumberGrammar {
         }
 
         /**
+         * The most digits of the {@code decimal-natural} of a {@code number}: the digits before the point, or all of a
+         * number with no point and no exponent. It holds a decimal's too, a number with a point or an exponent, unless
+         * {@link #maxDecimalIntegerDigits} is given. Leading zeros are counted, so with {@link #allowLeadingZeros}
+         * {@code 0000000000000001} has 16. 1 to {@value #GREATEST_MAX_LENGTH}, and unset until it is given; RFC 9651's
+         * Integer has 15. Under 3, {@code 1234} is refused {@code CHARACTER} at 3, and with {@link #allowSeparators}
+         * {@code 123_4} at the separator, 3, and {@code 1_234} at 4.
+         */
+        public Builder maxIntegerDigits(int digits) {
+            integerDigits = digits;
+            return this;
+        }
+
+        /**
+         * The most digits of the {@code decimal-natural} of a decimal, a {@code number} with a point or an exponent,
+         * in place of {@link #maxIntegerDigits}, which it may not be above. 1 to {@value #GREATEST_MAX_LENGTH}, and
+         * unset until it is given; RFC 9651's Decimal has 12. A point, or an exponent's {@code e} or {@code E}, after
+         * more digits is refused {@code CHARACTER} at itself: under 2, {@code 123.5} and {@code 123e5} are each refused
+         * at 3, and {@code 1234} is read where {@code maxIntegerDigits} admits it.
+         */
+        public Builder maxDecimalIntegerDigits(int digits) {
+            decimalIntegerDigits = digits;
+            return this;
+        }
+
+        /**
+         * The most digits after a decimal's point, trailing zeros counted: {@code 1.2340} has four. It holds a
+         * fraction opened by its point too, {@code .5} under {@link #allowLeadingPoint}. 1 to
+         * {@value #GREATEST_MAX_LENGTH}, and unset until it is given; RFC 9651's Decimal has 3. Under 3,
+         * {@code 1.1234} is refused {@code CHARACTER} at 5.
+         */
+        public Builder maxFractionDigits(int digits) {
+            fractionDigits = digits;
+            return this;
+        }
+
+        /**
          * The grammar of these options.
          *
          * @throws IllegalArgumentException naming the options, where {@code minLength} is negative, {@code maxLength} is
          *         below 1 or above {@value #GREATEST_MAX_LENGTH}, or {@code minLength} is above {@code maxLength}, its
-         *         default where none is given
+         *         default where none is given; where a bound on digits is given outside 1 to
+         *         {@value #GREATEST_MAX_LENGTH}; or where {@code maxDecimalIntegerDigits} is above
+         *         {@code maxIntegerDigits}, both given
          */
         public NumberGrammar build() {
             if (minLength < 0) {
@@ -467,7 +549,20 @@ public final class NumberGrammar {
                 throw new IllegalArgumentException("minLength " + minLength + " is above maxLength " + maxLength
                         + ", so the grammar would admit nothing");
             }
+            digitBound("maxIntegerDigits", integerDigits);
+            digitBound("maxDecimalIntegerDigits", decimalIntegerDigits);
+            digitBound("maxFractionDigits", fractionDigits);
+            if (integerDigits != null && decimalIntegerDigits != null && decimalIntegerDigits > integerDigits) {
+                throw new IllegalArgumentException("maxDecimalIntegerDigits " + decimalIntegerDigits
+                        + " is above maxIntegerDigits " + integerDigits + ", which it narrows");
+            }
             return new NumberGrammar(this);
+        }
+
+        private static void digitBound(String name, Integer digits) {
+            if (digits != null && (digits < 1 || digits > GREATEST_MAX_LENGTH)) {
+                throw new IllegalArgumentException(name + " is " + digits + ", and it is 1 to " + GREATEST_MAX_LENGTH);
+            }
         }
     }
 }
