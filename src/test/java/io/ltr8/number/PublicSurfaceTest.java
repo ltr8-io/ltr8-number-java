@@ -1,10 +1,12 @@
 package io.ltr8.number;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -79,8 +81,25 @@ class PublicSurfaceTest {
     void theGrammarsBuilderTakesEachSwitchAndTheLengthsAndNothingElse() {
         assertEquals(Set.of("allowPlusSign(boolean)", "allowLeadingPoint(boolean)", "allowSeparators(boolean)",
                 "allowRadixPrefixes(boolean)", "allowSpecialValues(boolean)", "allowLeadingZeros(boolean)",
-                "refuseExponent(boolean)", "minLength(int)", "maxLength(int)", "build()"),
+                "refuseExponent(boolean)", "maxIntegerDigits(int)", "maxDecimalIntegerDigits(int)",
+                "maxFractionDigits(int)", "minLength(int)", "maxLength(int)", "build()"),
                 publicMethods(NumberGrammar.Builder.class));
+    }
+
+    @Test
+    void theWriterTakesItsFourOptionsAndWritesABigDecimal() {
+        assertEquals(Set.of("builder()", "write(BigDecimal)"), publicMethods(DecimalWriter.class));
+        assertEquals(Set.of("maxFractionDigits(int)", "minFractionDigits(int)", "rounding(DecimalRounding)",
+                "maxIntegerDigits(int)", "build()"), publicMethods(DecimalWriter.Builder.class));
+        assertEquals(String.class, assertDoesNotThrow(() -> DecimalWriter.class.getMethod("write", BigDecimal.class))
+                .getReturnType());
+        assertEquals(List.of("HALF_EVEN", "HALF_AWAY_FROM_ZERO"),
+                Arrays.stream(DecimalRounding.values()).map(Enum::name).toList());
+        assertEquals(List.of("MIN_LENGTH", "MAX_LENGTH", "REFUSE_OVERFLOW", "MIN", "EXCLUSIVE_MIN", "MAX",
+                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS"),
+                Arrays.stream(NumberConstraintException.Constraint.values()).map(Enum::name).toList());
+        assertEquals(List.of("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE"),
+                Arrays.stream(NumberSyntaxException.Reason.values()).map(Enum::name).toList());
     }
 
     @Test

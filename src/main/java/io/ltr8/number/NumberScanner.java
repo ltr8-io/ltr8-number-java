@@ -23,6 +23,11 @@ import java.util.Optional;
  * exponent and nothing else: its character is then one no rule continues with, so a text read under two grammars
  * reads to one form.
  *
+ * <p><b>A bound on digits is asked where its run ends.</b> {@link #number} reads a run as with no bound, and compares
+ * the run's length in characters with the bound: a run of no more characters than the bound holds no more digits, so
+ * nearly every number read, and every one under a grammar of no bound, takes the path it takes with none. A run longer
+ * than its bound, or one refused, is counted again digit by digit in {@link #pastBound}.
+ *
  * <p>The {@code *Form} methods decompose a text a rule has accepted, by the same rules.
  */
 final class NumberScanner {
@@ -212,10 +217,64 @@ final class NumberScanner {
             }
         }
         int i = decimalNatural(t, s, end, g);
-        if (i >= 0 && is(t, i, end, '.')) {
-            i = digits(t, i + 1, end, 10, g);
+        if (i < 0 || i - s > g.decimalIntegerDigits) {
+            return g.digitBounds ? boundedDecimal(t, s, i, end, g) : i;
         }
-        return i < 0 ? i : optionalExponent(t, i, end, g);
+        if (is(t, i, end, '.')) {
+            int f = digits(t, i + 1, end, 10, g);
+            if (f < 0 || f - i - 1 > g.fractionDigits) {
+                return g.digitBounds ? boundedFraction(t, i + 1, f, end, g) : f;
+            }
+            i = f;
+        }
+        return optionalExponent(t, i, end, g);
+    }
+
+    /**
+     * {@code [lead] decimal} and {@code [lead] natural} under the grammar's bounds, where the {@code decimal-natural}
+     * from {@code s}, which {@link #decimalNatural} read as {@code natural}, is refused or may pass a bound. A run past
+     * {@code maxIntegerDigits} is refused at the first character past it. A point, or an exponent's letter the
+     * grammar reads, after more digits than {@code maxDecimalIntegerDigits} is refused at itself.
+     */
+    private static int boundedDecimal(CharSequence t, int s, int natural, int end, NumberGrammar g) {
+        int past = pastBound(t, s, natural < 0 ? ~natural : natural, g.integerDigits);
+        if (past >= 0 || natural < 0) {
+            return past >= 0 ? ~past : natural;
+        }
+        boolean point = is(t, natural, end, '.');
+        boolean decimal = point || !g.exponentRefused && (is(t, natural, end, 'e') || is(t, natural, end, 'E'));
+        if (decimal && pastBound(t, s, natural, g.decimalIntegerDigits) >= 0) {
+            return ~natural;
+        }
+        return point ? boundedFraction(t, natural + 1, digits(t, natural + 1, end, 10, g), end, g)
+                : optionalExponent(t, natural, end, g);
+    }
+
+    /**
+     * The rest of a {@code number} whose fraction's digits from {@code from} {@link #digits} read as {@code fraction},
+     * under {@code maxFractionDigits}: refused at the first character past it, and otherwise as with none.
+     */
+    private static int boundedFraction(CharSequence t, int from, int fraction, int end, NumberGrammar g) {
+        int past = pastBound(t, from, fraction < 0 ? ~fraction : fraction, g.fractionDigits);
+        if (past >= 0 || fraction < 0) {
+            return past >= 0 ? ~past : fraction;
+        }
+        return optionalExponent(t, fraction, end, g);
+    }
+
+    /**
+     * The first index of {@code [from, to)}, a run of digits and separators the grammar reads, past {@code bound}
+     * digits, or -1 where there is none: the digit after the last the bound admits, or the separator after it, which
+     * promises a digit past the bound. Every digit is counted, a leading zero among them, and no separator.
+     */
+    static int pastBound(CharSequence t, int from, int to, int bound) {
+        int digits = 0;
+        for (int i = from; i < to; i++) {
+            if (charAt(t, i) == '_' ? digits == bound : ++digits > bound) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -237,8 +296,11 @@ final class NumberScanner {
         if (!g.leadingPoint) {
             return ~i;
         }
-        i = digits(t, i, end, 10, g);
-        return i < 0 ? i : optionalExponent(t, i, end, g);
+        int f = digits(t, i, end, 10, g);
+        if (f < 0 || f - i > g.fractionDigits) {
+            return g.digitBounds ? boundedFraction(t, i, f, end, g) : f;
+        }
+        return optionalExponent(t, f, end, g);
     }
 
     // ── The extended forms, each read only through its own entry point ──

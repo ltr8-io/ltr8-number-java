@@ -10,6 +10,7 @@ import io.ltr8.vectors.HubSuite.Format;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.nio.CharBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,8 +44,14 @@ class HubVectorsTest {
     private static final Set<String> SWITCHES = Set.of("allow_plus_sign", "allow_leading_point", "allow_separators",
             "allow_radix_prefixes", "allow_special_values", "allow_leading_zeros", "refuse_exponent");
     private static final Set<String> LENGTHS = Set.of("min_length", "max_length");
+    /** The grammar's bounds on digits, of ltr8-io/ltr8-number#72. */
+    private static final Set<String> DIGIT_BOUNDS = Set.of("max_integer_digits", "max_decimal_integer_digits",
+            "max_fraction_digits");
     private static final Set<String> LIMITS = Set.of("max_length");
-    private static final Set<String> GRAMMAR = union(SWITCHES, LENGTHS);
+    private static final Set<String> GRAMMAR = union(union(SWITCHES, LENGTHS), DIGIT_BOUNDS);
+    /** The options of {@code decimal-text}'s writer. */
+    private static final Set<String> WRITER = Set.of("max_fraction_digits", "min_fraction_digits", "rounding",
+            "max_integer_digits");
     private static final Set<String> BOUNDS = Set.of("min", "exclusive_min", "max", "exclusive_max", "multiple_of");
     /** The refusals the hub's README lists as limits, each as this port's {@link Limit}. */
     private static final Map<String, Limit> PORT_LIMITS = Map.of("exponent", Limit.EXPONENT, "RANGE", Limit.RANGE);
@@ -72,7 +79,8 @@ class HubVectorsTest {
             Map.entry("hex-float", withRule(typed("refuse_overflow"), "refuse_overflow")),
             Map.entry("hex-float32", withRule(typed("refuse_overflow"), "refuse_overflow")),
             Map.entry("decimal", withRule(typed(), "exponent")),
-            Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())));
+            Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())),
+            Map.entry("decimal-text", new Format(WRITER, Map.of(), Set.of("max_integer_digits"))));
 
     private static final Set<String> TYPED_FORMATS = Set.of("int64", "integer", "binary64", "binary32", "hex-float",
             "hex-float32", "decimal");
@@ -109,12 +117,31 @@ class HubVectorsTest {
      */
     private static final List<String> SWITCH_CAPABILITIES = List.of("allow_leading_zeros", "refuse_exponent");
 
+    /**
+     * The hub's capabilities of ltr8-io/ltr8-number#72: {@code digit_bounds}, which a case of a format that reads a text
+     * marks where its options give a bound on digits, whatever the figure, and {@code decimal_writer}, which every case
+     * of {@code decimal-text} marks. This port has the bounds and the writer, so it declares neither and asks every
+     * case of each.
+     */
+    private static final List<String> BOUND_CAPABILITIES = List.of("digit_bounds", "decimal_writer");
+
     private static List<String> marks(Case c) {
-        return SWITCH_CAPABILITIES.stream().filter(option -> c.option(option) != null).toList();
+        return marks(c.format(), c::option);
+    }
+
+    private static List<String> marks(String format, Function<String, Object> option) {
+        List<String> marks = new ArrayList<>(SWITCH_CAPABILITIES.stream().filter(o -> option.apply(o) != null).toList());
+        if (!format.endsWith("-text") && DIGIT_BOUNDS.stream().anyMatch(o -> option.apply(o) != null)) {
+            marks.add("digit_bounds");
+        }
+        if (format.equals("decimal-text")) {
+            marks.add("decimal_writer");
+        }
+        return List.copyOf(marks);
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(16_907, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(23_969, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
@@ -129,7 +156,8 @@ class HubVectorsTest {
     void theSwitchesCapabilitiesAreTheHubsAndAreAsked() throws IOException {
         Map<String, Integer> table = new HashMap<>();
         Files.readString(Path.of(".suite", "cases", "README.md")).lines()
-                .dropWhile(line -> !line.equals("## The capabilities")).takeWhile(line -> !line.startsWith("## The f"))
+                .dropWhile(line -> !line.equals("## The capabilities")).skip(1)
+                .takeWhile(line -> !line.startsWith("## "))
                 .filter(line -> line.startsWith("| `")).map(line -> line.split("\\|"))
                 .forEach(cells -> table.put(cells[1].strip().replace("`", ""),
                         Integer.parseInt(cells[2].strip().replace(",", ""))));
@@ -147,6 +175,39 @@ class HubVectorsTest {
         }
         for (String option : SWITCH_CAPABILITIES) {
             assertEquals(table.get(option), set.get(option), option);
+        }
+    }
+
+    /**
+     * The hub's table counts as many cases of {@code digit_bounds} and {@code decimal_writer} as this reader marks, so
+     * that a case of either it did not mark, and would ask of nothing, would be seen.
+     */
+    @Test
+    void theBoundsCapabilitiesAreTheHubsAndAreAsked() throws IOException {
+        Map<String, Integer> table = new HashMap<>();
+        Files.readString(Path.of(".suite", "cases", "README.md")).lines()
+                .dropWhile(line -> !line.equals("## The capabilities")).skip(1)
+                .takeWhile(line -> !line.startsWith("## "))
+                .filter(line -> line.startsWith("| `")).map(line -> line.split("\\|"))
+                .forEach(cells -> table.put(cells[1].strip().replace("`", ""),
+                        Integer.parseInt(cells[2].strip().replace(",", ""))));
+        Map<String, Integer> marked = new HashMap<>();
+        try (var files = Files.list(Path.of(".suite", "cases"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
+                // One case a line, its format first after its id.
+                for (String line : Files.readAllLines(file)) {
+                    int at = line.indexOf("\"format\": \"");
+                    if (at >= 0) {
+                        String format = line.substring(at + 11, line.indexOf('"', at + 11));
+                        for (String mark : marks(format, o -> line.contains("\"" + o + "\": ") ? o : null)) {
+                            marked.merge(mark, 1, Integer::sum);
+                        }
+                    }
+                }
+            }
+        }
+        for (String capability : BOUND_CAPABILITIES) {
+            assertEquals(table.get(capability), marked.get(capability), capability);
         }
     }
 
@@ -177,6 +238,7 @@ class HubVectorsTest {
         return switch (constraint) {
             case MIN_LENGTH -> HubSuite.integer(c.option("min_length"));
             case MAX_LENGTH -> c.option("max_length") == null ? 128 : HubSuite.integer(c.option("max_length"));
+            case MAX_INTEGER_DIGITS -> HubSuite.integer(c.option("max_integer_digits"));
             case REFUSE_OVERFLOW, MIN, EXCLUSIVE_MIN, MAX, EXCLUSIVE_MAX, MULTIPLE_OF -> -1;
         };
     }
@@ -191,6 +253,9 @@ class HubVectorsTest {
             }
             return differences;
         }
+        if (c.format().equals("decimal-text")) {
+            return write(c);
+        }
         NumberGrammar.Builder builder = NumberGrammar.builder()
                 .allowPlusSign(on(c, "allow_plus_sign"))
                 .allowLeadingPoint(on(c, "allow_leading_point"))
@@ -201,6 +266,9 @@ class HubVectorsTest {
                 .refuseExponent(on(c, "refuse_exponent"));
         length(c, "min_length", builder::minLength);
         length(c, "max_length", builder::maxLength);
+        length(c, "max_integer_digits", builder::maxIntegerDigits);
+        length(c, "max_decimal_integer_digits", builder::maxDecimalIntegerDigits);
+        length(c, "max_fraction_digits", builder::maxFractionDigits);
         boolean refusesOptions = c.refused() != null && c.refused().options();
         NumberGrammar grammar;
         try {
@@ -252,6 +320,68 @@ class HubVectorsTest {
             }
         }
         return differences;
+    }
+
+    /**
+     * A case of {@code decimal-text}: the writer of its options, its value written, or refused for
+     * {@code max_integer_digits} with the figure of that option; and a text written is read back by
+     * {@link NumberGrammar#JSON}'s rules to the value rounded.
+     */
+    private static List<String> write(Case c) {
+        DecimalWriter.Builder builder = DecimalWriter.builder();
+        if (c.option("max_fraction_digits") != null) {
+            builder.maxFractionDigits(HubSuite.integer(c.option("max_fraction_digits")));
+        }
+        if (c.option("min_fraction_digits") != null) {
+            builder.minFractionDigits(HubSuite.integer(c.option("min_fraction_digits")));
+        }
+        if (c.option("max_integer_digits") != null) {
+            builder.maxIntegerDigits(HubSuite.integer(c.option("max_integer_digits")));
+        }
+        if (c.option("rounding") != null) {
+            builder.rounding(DecimalRounding.valueOf(((String) c.option("rounding")).toUpperCase(Locale.ROOT)));
+        }
+        boolean refusesOptions = c.refused() != null && c.refused().options();
+        DecimalWriter writer;
+        try {
+            writer = builder.build();
+        } catch (IllegalArgumentException e) {
+            return refusesOptions ? List.of() : List.of("building the writer was refused: " + e.getMessage());
+        }
+        if (refusesOptions) {
+            return List.of("the writer was built, and the case refuses its options");
+        }
+        Map<?, ?> value = (Map<?, ?>) c.value();
+        BigDecimal decimal = new BigDecimal(new BigInteger((String) value.get("unscaled")),
+                Math.negateExact(Integer.parseInt((String) value.get("exponent"))));
+        String written;
+        try {
+            written = writer.write(decimal);
+        } catch (NumberConstraintException e) {
+            List<String> differences = new ArrayList<>();
+            refusal(c, "write", e.constraint(), -1, e.bound(), differences);
+            return differences;
+        }
+        if (c.written() == null) {
+            return List.of("write wrote " + HubSuite.show(written) + ", expected " + answer(c));
+        }
+        if (!written.equals(c.written())) {
+            return List.of(HubSuite.differs("write", c.written(), written));
+        }
+        // The text reads back, a number of RFC 8259 with no switch, to the number written once rounded.
+        Integer places = c.option("max_fraction_digits") == null ? null : HubSuite.integer(c.option("max_fraction_digits"));
+        BigDecimal rounded = places == null || decimal.scale() <= places ? decimal : decimal.setScale(places,
+                "half_away_from_zero".equals(c.option("rounding")) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN);
+        NumberGrammar reader = NumberGrammar.builder().maxLength(NumberGrammar.GREATEST_MAX_LENGTH).build();
+        if (written.length() <= NumberGrammar.GREATEST_MAX_LENGTH) {
+            NumberForm form = reader.parse(written);
+            BigDecimal read = form instanceof NumberForm.FloatForm f ? NumberForms.toBigDecimal(f)
+                    : new BigDecimal(NumberForms.toBigInteger(form));
+            if (read.compareTo(rounded) != 0) {
+                return List.of("write wrote " + HubSuite.show(written) + ", which reads back to another number");
+            }
+        }
+        return List.of();
     }
 
     private static boolean on(Case c, String option) {

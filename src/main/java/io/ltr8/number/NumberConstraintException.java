@@ -3,7 +3,8 @@ package io.ltr8.number;
 /**
  * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when an
  * option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it holds, and a
- * parser's other options the value of a number its target holds. It is a different type from
+ * parser's other options the value of a number its target holds. Thrown by {@link DecimalWriter#write} too, when its
+ * {@code maxIntegerDigits} refuses the value given. It is a different type from
  * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
  * a text the read cannot take, and from {@link NumberLimitException}, which no option moves. It has no index.
  * {@link #constraint()} names the option and {@link #bound()} gives a length's figure; the message is for reading, and
@@ -49,7 +50,13 @@ public final class NumberConstraintException extends NumberParserException {
         EXCLUSIVE_MAX,
 
         /** The value is not an integer multiple of {@code multipleOf}. */
-        MULTIPLE_OF
+        MULTIPLE_OF,
+
+        /**
+         * A {@link DecimalWriter}'s value has more digits before its point, once rounded, than the writer's
+         * {@code maxIntegerDigits}. No read refuses for it.
+         */
+        MAX_INTEGER_DIGITS
     }
 
     private final Constraint constraint;
@@ -66,6 +73,8 @@ public final class NumberConstraintException extends NumberParserException {
             case MAX -> "the value is greater than max";
             case EXCLUSIVE_MAX -> "the value is not less than exclusiveMax";
             case MULTIPLE_OF -> "the value is not a multiple of multipleOf";
+            case MAX_INTEGER_DIGITS -> "the value has more than maxIntegerDigits, " + bound
+                    + ", digits before its point once rounded";
         });
     }
 
@@ -82,9 +91,10 @@ public final class NumberConstraintException extends NumberParserException {
     }
 
     /**
-     * The figure {@link #constraint()} held the text to: the grammar's {@code minLength} for
+     * The figure {@link #constraint()} held the text or the value to: the grammar's {@code minLength} for
      * {@link Constraint#MIN_LENGTH} and its {@code maxLength} for {@link Constraint#MAX_LENGTH}, in code points or, of
-     * an integer written out, in digits; and -1 for any other constraint, which has none. A {@code maxLength} of 1,024,
+     * an integer written out, in digits; a writer's {@code maxIntegerDigits} for {@link Constraint#MAX_INTEGER_DIGITS};
+     * and -1 for any other constraint, which has none. A {@code maxLength} of 1,024,
      * the most it may be set to, is one no option can move further.
      */
     public int bound() {
