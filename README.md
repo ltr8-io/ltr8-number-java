@@ -156,8 +156,8 @@ takes leading zeros and is still no zero: `1/00` is refused `END` at 4, as `1/00
 float is written, is read as before.
 
 With `allowLeadingZeros` and `refuseExponent`, and no other switch, `number` reads every Integer and Decimal of
-[RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2), with no bound on the digits of a part:
-RFC 9651's 15 digits of an Integer, and 12 and 3 of a Decimal, are its own reader's to judge.
+[RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2), and more: it does not bound the digits
+of a part, as RFC 9651 bounds an Integer to 15 and a Decimal to 12 and 3.
 
 ## Use
 
