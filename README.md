@@ -143,21 +143,21 @@ another grammar, every switch on included, builds it as above. An `allow` switch
 **Leading zeros** are read in decimal, never as octal: `042` is 42 to every read, `00` and `-00` are zero, and
 `-007.50` is the `BigDecimal` -7.50, of scale 2, as `-7.50` is. A float is rounded from the same exact value, so a
 zero before it changes no bit. A form keeps the zeros as written (`IntegerForm` of `042` has the digits `"042"`), and
-a value does not: the `long` read from `042` is 42, and what the JDK writes back for it is `42`, as for a
-`BigInteger` or a `BigDecimal` read from it; no write of this library puts the zeros back. A separator may stand among
-them, `0_0` and `0_42`, with `allowSeparators`. A radix prefix is `0x`, `0o` or `0b` alone at the number's start, so
-with `allowRadixPrefixes` `00x1F` is refused `CHARACTER` at 2, where the integer `00` ends. A rational's denominator
-takes leading zeros and is still no zero: `1/00` is refused `END` at 4, as `1/001` would go on, and `1/00x`
-`CHARACTER` at 4. The bound on a text's length counts every zero, and the digits `parseBigInteger` holds to
-`maxLength` are its value's, which have none.
+a value does not: the `long` read from `042` is 42, and what the JDK writes back for it is `42`, as for a `BigInteger`
+or a `BigDecimal` read from it; no write of this library puts the zeros back. A separator may stand among them, `0_0`
+and `0_42`, with `allowSeparators`. A radix prefix is `0x`, `0o` or `0b` alone at the number's start, so with
+`allowRadixPrefixes` `00x1F` is refused `CHARACTER` at 2, where the integer `00` ends. A rational's denominator takes
+leading zeros and is still no zero: `1/00`, `1/0` and `1/00x` are each refused `CHARACTER` at 2, the denominator's
+first zero, as without the switch. The bound on a text's length counts every zero, and the digits `parseBigInteger`
+holds to `maxLength` are its value's, which have none.
 
 **With `refuseExponent`** the grammar reads no `e` or `E`: `scan` ends before it, and every other read refuses it,
 `CHARACTER` at the `e`, so `1e5` is refused at 1 and `1.5e` at 3. A hex float's `p` exponent, without which no hex
 float is written, is read as before.
 
-With `allowLeadingZeros` and `refuseExponent`, and no other switch, `number` reads every Integer and Decimal of
-[RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2), and more: it does not bound the digits
-of a part, as RFC 9651 bounds an Integer to 15 and a Decimal to 12 and 3.
+With `allowLeadingZeros` and `refuseExponent`, and no other switch, `number` reads the form of an Integer and a
+Decimal of [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2), a `-`, digits, and a point
+and digits, with no bound on the digits of a part.
 
 ## Use
 

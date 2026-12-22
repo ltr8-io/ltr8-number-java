@@ -400,8 +400,8 @@ public final class NumberGrammar {
          * Whether a run of decimal digits may open with a zero that other digits follow: {@code 042}, {@code 00},
          * {@code -007.50}, {@code 01/002}. It is read in decimal, never as octal, so {@code 042} is 42. It reaches an
          * integer, a float's integer part, a complex number's magnitudes, and both parts of a rational, whose
-         * denominator is still no zero: {@code 1/02} is read, and {@code 1/00} is refused at its end, as
-         * {@code 1/001} would go on. A based integer's digits and a hex float's take leading zeros without it. A
+         * denominator is still no zero: {@code 1/02} is read, and {@code 1/00} is refused at the denominator's first
+         * zero, as without the switch. A based integer's digits and a hex float's take leading zeros without it. A
          * radix prefix is {@code 0x}, {@code 0o} or {@code 0b} alone at the number's start, so with
          * {@link #allowRadixPrefixes} {@code 00x1F} is refused at the {@code x}. A form keeps the zeros as written,
          * and a value read is the number's: {@code 042} is the {@code long} 42, which the JDK writes {@code 42}.

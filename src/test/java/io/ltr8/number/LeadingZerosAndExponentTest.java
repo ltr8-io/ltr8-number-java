@@ -114,11 +114,14 @@ class LeadingZerosAndExponentTest {
     void aDenominatorTakesLeadingZerosAndIsStillNoZero() {
         assertEquals(new RationalForm(Optional.empty(), "1", "02"), ZEROS.parseRational("1/02"));
         assertEquals(new RationalForm(Optional.empty(), "1", "0_2"), grammar(true, false, false).parseRational("1/0_2"));
-        assertRefused(Reason.END, 4, () -> ZEROS.parseRational("1/00"));
-        assertRefused(Reason.END, 3, () -> ZEROS.parseRational("1/0"));
-        assertRefused(Reason.CHARACTER, 4, () -> ZEROS.parseRational("1/00x"));
+        // A whole run of zeros is refused at its first; a run the grammar does not finish, where it stops.
+        assertRefused(Reason.CHARACTER, 2, () -> ZEROS.parseRational("1/00"));
+        assertRefused(Reason.CHARACTER, 2, () -> ZEROS.parseRational("1/0"));
+        assertRefused(Reason.CHARACTER, 2, () -> ZEROS.parseRational("1/00x"));
+        assertRefused(Reason.CHARACTER, 4, () -> ZEROS.parseRational("-01/00"));
+        assertRefused(Reason.CHARACTER, 2, () -> grammar(true, false, false).parseRational("1/0_0"));
         assertRefused(Reason.END, 4, () -> grammar(true, false, false).parseRational("1/0_"));
-        assertRefused(Reason.END, 5, () -> grammar(true, false, false).parseRational("1/0_0"));
+        assertRefused(Reason.CHARACTER, 4, () -> grammar(true, false, false).parseRational("1/0__1"));
         assertRefused(Reason.CHARACTER, 2, () -> NumberGrammar.JSON.parseRational("1/0"));
         assertRefused(Reason.CHARACTER, 2, () -> NumberGrammar.JSON.parseRational("1/02"));
     }

@@ -140,16 +140,16 @@ final class NumberScanner {
             return nonZeroDigits(t, at, end, g);
         }
         int i = digits(t, at, end, 10, g);
-        return i < 0 || !onlyZeros(t, at, i) ? i : zeroDenominator(i);
+        return i < 0 || !onlyZeros(t, at, i) ? i : zeroDenominator(at);
     }
 
     /**
-     * Where a denominator of zeros alone, whose run ends at {@code i}, is refused: there, as the end of a prefix that
-     * a nonzero digit would continue, {@code END} at the end of the text and {@code CHARACTER} before it. The
-     * alternative is the first zero, where the grammar without leading zeros refuses.
+     * Where a denominator of zeros alone, whose run begins at {@code at} and is whole, is refused: at its first
+     * character, where the grammar without leading zeros refuses it too, and not at the end of the zeros, as though
+     * a nonzero digit after them were the one thing missing.
      */
-    private static int zeroDenominator(int i) {
-        return ~i;
+    private static int zeroDenominator(int at) {
+        return ~at;
     }
 
     private static boolean onlyZeros(CharSequence t, int from, int to) {

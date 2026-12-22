@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
+import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,7 +41,8 @@ class NumberScannerEquivalenceTest {
      */
     record Patterns(Pattern integer, Pattern hex, Pattern octal, Pattern binary, Pattern floatDotWithInt,
                     Pattern floatDotNoInt, Pattern floatExpNoDot, Pattern infinity, Pattern nan, Pattern hexFloatWithInt,
-                    Pattern hexFloatNoInt, Pattern rational, Pattern complexTwoPart, Pattern complexImaginaryOnly) {
+                    Pattern hexFloatNoInt, Pattern rational, Pattern zeroDenominator, Pattern complexTwoPart,
+                    Pattern complexImaginaryOnly) {
 
         static Patterns of(boolean plusSign, boolean leadingPoint, boolean separators, boolean radixPrefixes,
                            boolean specialValues, boolean leadingZeros, boolean exponentRefused) {
@@ -74,6 +76,9 @@ class NumberScannerEquivalenceTest {
                     Pattern.compile("(?:" + lead + ")?0x" + hexDigits + "(?:\\." + hexDigits + ")?[pP][+-]?" + digits),
                     Pattern.compile("(?:" + lead + ")?0x\\." + hexDigits + "[pP][+-]?" + digits),
                     Pattern.compile(signGroup + "(?<num>" + natural + ")/(?<den>" + denominator + ")"),
+                    // A run is whole where neither a digit nor a separator follows it.
+                    Pattern.compile("(?:" + lead + ")?(?:" + natural + ")/(?<zeros>0(?:" + sep + "0)*)(?![0-9"
+                            + (separators ? "_" : "") + "])"),
                     Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<sign2>[+-])(?<mag2>"
                             + magnitude + ")(?<unit>[ij])"),
                     Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<unit>[ij])"));
@@ -92,6 +97,16 @@ class NumberScannerEquivalenceTest {
 
         List<Pattern> rationals() {
             return List.of(rational);
+        }
+
+        /**
+         * Where a refused {@code text} is refused as a {@code rational}: at the end of its longest prefix some rational
+         * begins with, but that a denominator whose run is whole and holds no digit but zero is refused at its first
+         * character. Without leading zeros the two are one place.
+         */
+        int rationalRefusal(String text) {
+            Matcher zeros = zeroDenominator.matcher(text);
+            return zeros.lookingAt() ? zeros.start("zeros") : expectedIndex(rationals(), text);
         }
 
         List<Pattern> complexes() {
@@ -238,8 +253,8 @@ class NumberScannerEquivalenceTest {
      * patterns give, as {@code CHARACTER} or, at the end, {@code END}.
      */
     private static <T> void assertReads(Optional<T> expected, String text, List<Placements> placements,
-            List<Pattern> patterns, String name, Read<T> tryRead, Read<T> parse) {
-        Integer index = expected.isPresent() ? null : expectedIndex(patterns, text);
+            ToIntFunction<String> refusal, String name, Read<T> tryRead, Read<T> parse) {
+        Integer index = expected.isPresent() ? null : refusal.applyAsInt(text);
         for (Placements at : placements) {
             assertEquals(expected, tryRead.read(at.sequence(), at.begin(), at.end()),
                     () -> name + "(\"" + text + "\") over a " + at.name());
@@ -275,11 +290,12 @@ class NumberScannerEquivalenceTest {
         Optional<RationalForm> rational = patterns.parseRational(text);
         Optional<ComplexForm> complex = patterns.parseComplex(text);
         boolean hexFloat = patterns.hexFloat(text);
-        assertReads(number, text, placements, patterns.number(), "tryParse" + under, grammar::tryParse,
+        assertReads(number, text, placements, t -> expectedIndex(patterns.number(), t), "tryParse" + under,
+                grammar::tryParse,
                 (t, b, e) -> Optional.of(grammar.parse(t, b, e)));
-        assertReads(rational, text, placements, patterns.rationals(), "tryParseRational" + under,
+        assertReads(rational, text, placements, patterns::rationalRefusal, "tryParseRational" + under,
                 grammar::tryParseRational, (t, b, e) -> Optional.of(grammar.parseRational(t, b, e)));
-        assertReads(complex, text, placements, patterns.complexes(), "tryParseComplex" + under,
+        assertReads(complex, text, placements, t -> expectedIndex(patterns.complexes(), t), "tryParseComplex" + under,
                 grammar::tryParseComplex, (t, b, e) -> Optional.of(grammar.parseComplex(t, b, e)));
         int scanned = patterns.scan(text);
         for (Placements at : placements) {
@@ -356,11 +372,13 @@ class NumberScannerEquivalenceTest {
      */
     @Test
     void everyGrammarAgreesWithItsPatternsWhereTheSwitchesMeet() {
-        List<String> seeds = List.of("042", "00", "0_0", "0_42", "00_1", "0__1", "-007.50", "+007", "00.5", "00x1F",
-                "-00x1", "+00b1", "00o7", "0x1F", "0b01", "0o007", "1e5", "0e0", "1.5e", "1.5e3", ".5e3", "00e0",
-                "1e1_0", "0x1p3", "0x01p01", "-0x.8p-1", ".inf", "-00.inf", "0.nan", "1/02", "01/002", "1/0_2", "1/00",
-                "1/0", "1/00x", "1/0_", "1/0_0", "1/00_", "0/1", "00/0", "01+02i", "1e5i", "1+2e3i", "00.5j", "0_1-.5i",
-                "007/5", "1/05");
+        List<String> seeds = List.of(
+                "042", "00", "0_0", "0_42", "00_1", "0__1", "-007.50", "+007", "00.5", "00x1F", "-00x1", "+00b1",
+                "00o7", "0x1F", "0b01", "0o007", "1e5", "0e0", "1.5e", "1.5e3", ".5e3", "00e0", "1e1_0", "0x1p3",
+                "0x01p01", "-0x.8p-1", ".inf", "-00.inf", "0.nan", "1/02", "01/002", "1/0_2", "1/00", "1/0", "1/00x",
+                "1/0_", "1/0_0", "1/00_", "1/0__1", "-01/00", "0/1", "00/0", "01+02i", "1e5i", "1+2e3i", "00.5j",
+                "0_1-.5i", "007/5", "1/05");
+
         Random random = new Random(20261222L);
         everyGrammar().forEach((grammar, patterns) -> {
             for (String seed : seeds) {
