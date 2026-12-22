@@ -121,6 +121,17 @@ public final class NumberGrammar {
     final int maxLength;
     /** Whether any bound on digits is set. */
     final boolean digitBounds;
+    /** A {@link #numberPath} of a grammar with neither radix prefixes nor a bound on digits. */
+    static final int PLAIN = 0;
+    /** A {@link #numberPath} of a grammar with radix prefixes and no bound on digits. */
+    static final int PREFIXED = 1;
+    /** A {@link #numberPath} of a grammar with a bound on digits, with radix prefixes or without. */
+    static final int BOUNDED = 2;
+    /**
+     * How {@link NumberScanner#number} reads past a number's sign, one field for the two things it asks of every
+     * number: {@link #PLAIN}, {@link #PREFIXED} or {@link #BOUNDED}.
+     */
+    final int numberPath;
     /** The most digits of an integer's {@code decimal-natural}, or {@link Integer#MAX_VALUE} where none is set. */
     final int integerDigits;
     /**
@@ -144,6 +155,7 @@ public final class NumberGrammar {
         this.maxLength = builder.maxLength;
         this.digitBounds = builder.integerDigits != null || builder.decimalIntegerDigits != null
                 || builder.fractionDigits != null;
+        this.numberPath = this.digitBounds ? BOUNDED : this.radixPrefixes ? PREFIXED : PLAIN;
         this.integerDigits = builder.integerDigits == null ? Integer.MAX_VALUE : builder.integerDigits;
         this.decimalIntegerDigits = builder.decimalIntegerDigits != null ? builder.decimalIntegerDigits
                 : this.integerDigits;
@@ -213,8 +225,7 @@ public final class NumberGrammar {
      */
     public int scan(CharSequence text, int begin, int end) {
         Objects.checkFromToIndex(begin, end, length(text));
-        return digitBounds ? NumberScanner.boundedNumber(text, begin, end, this)
-                : NumberScanner.number(text, begin, end, this);
+        return NumberScanner.number(text, begin, end, this);
     }
 
     /**
@@ -334,8 +345,7 @@ public final class NumberGrammar {
             return length;
         }
         int result = switch (rule) {
-            case NUMBER -> digitBounds ? NumberScanner.boundedNumber(text, begin, end, this)
-                    : NumberScanner.number(text, begin, end, this);
+            case NUMBER -> NumberScanner.number(text, begin, end, this);
             case RATIONAL -> NumberScanner.rational(text, begin, end, this);
             case COMPLEX -> NumberScanner.complex(text, begin, end, this);
             case HEX_FLOAT -> NumberScanner.hexFloat(text, begin, end, this);

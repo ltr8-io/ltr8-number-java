@@ -26,7 +26,8 @@ import java.util.Optional;
  * <p><b>A bound on digits is asked where its run ends, and only in a grammar that has one.</b> {@link #boundedNumber}
  * reads a run as with no bound, and compares the run's length in characters with the bound: a run of no more
  * characters than the bound holds no more digits, so nearly every number read takes the path it takes with none. A run
- * longer than its bound, or one refused, is counted again digit by digit in {@link #pastBound}.
+ * longer than its bound, or one refused, is counted again digit by digit in {@link #pastBound}. A grammar with no
+ * bound and no radix prefixes asks one field of a number past its sign, as it did before the bounds.
  *
  * <p>The {@code *Form} methods decompose a text a rule has accepted, by the same rules.
  */
@@ -210,7 +211,11 @@ final class NumberScanner {
         if (is(t, s, end, '.')) {
             return dotLeading(t, s, end, g, s > at);
         }
-        if (g.radixPrefixes) {
+        int path = g.numberPath;
+        if (path != NumberGrammar.PLAIN) {
+            if (path == NumberGrammar.BOUNDED) {
+                return boundedNumber(t, s, end, g);
+            }
             int radix = radixPrefix(t, s, end);
             if (radix != 0) {
                 return digits(t, s + 2, end, radix, g);
@@ -224,16 +229,13 @@ final class NumberScanner {
     }
 
     /**
-     * {@link #number} under a grammar with a bound on digits, which reads each run as with no bound and then compares
-     * the run's length in characters with its bound: a run of no more characters holds no more digits. A run that is
-     * longer, or refused, is counted again by {@link #boundedDecimal} or {@link #boundedFraction}. A grammar with no
-     * bound never comes here, so that its numbers take the path they take in a library with no bounds.
+     * The rest of {@link #number} from {@code s}, past its sign, under a grammar with a bound on digits. It reads each
+     * run as with no bound and then compares the run's length in characters with its bound: a run of no more
+     * characters holds no more digits. A run that is longer, or refused, is counted again by {@link #boundedDecimal}
+     * or {@link #boundedFraction}. A grammar with no bound never comes here, and asks for none: {@link #number} asks
+     * one field, the grammar's path, which says whether it has radix prefixes and whether it has a bound.
      */
-    static int boundedNumber(CharSequence t, int at, int end, NumberGrammar g) {
-        int s = leadSign(t, at, end, g);
-        if (is(t, s, end, '.')) {
-            return dotLeading(t, s, end, g, s > at);
-        }
+    private static int boundedNumber(CharSequence t, int s, int end, NumberGrammar g) {
         if (g.radixPrefixes) {
             int radix = radixPrefix(t, s, end);
             if (radix != 0) {
