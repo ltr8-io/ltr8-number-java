@@ -111,14 +111,12 @@ final class NumberScanner {
 
     /**
      * {@code decimal-natural = "0" / nonzero-digit *( [sep] digit )}: nothing continues a leading {@code 0}, unless
-     * the grammar allows leading zeros, when it is {@code digits}.
+     * the grammar allows leading zeros, when it is {@code digits}. The switch is asked only at a leading {@code 0}, so
+     * that a number that opens with another digit, nearly every one read, takes the path it took before the switch.
      */
     static int decimalNatural(CharSequence t, int at, int end, NumberGrammar g) {
-        if (g.leadingZeros) {
-            return digits(t, at, end, 10, g);
-        }
         if (is(t, at, end, '0')) {
-            return at + 1;
+            return g.leadingZeros ? digits(t, at, end, 10, g) : at + 1;
         }
         return nonZeroDigits(t, at, end, g);
     }
@@ -172,12 +170,15 @@ final class NumberScanner {
         return is(t, at, end, '+') || is(t, at, end, '-') ? at + 1 : at;
     }
 
-    /** {@code [exponent]}, {@code exponent = ("e" / "E") [sign] digits}; none where the grammar refuses one. */
+    /**
+     * {@code [exponent]}, {@code exponent = ("e" / "E") [sign] digits}; none where the grammar refuses one. The switch
+     * is asked only at an {@code e} or {@code E}, so that a number with no exponent takes the path it took before it.
+     */
     private static int optionalExponent(CharSequence t, int at, int end, NumberGrammar g) {
-        if (g.exponentRefused || !is(t, at, end, 'e') && !is(t, at, end, 'E')) {
+        if (!is(t, at, end, 'e') && !is(t, at, end, 'E')) {
             return at;
         }
-        return digits(t, sign(t, at + 1, end), end, 10, g);
+        return g.exponentRefused ? at : digits(t, sign(t, at + 1, end), end, 10, g);
     }
 
     /** The radix a {@code 0x}, {@code 0o} or {@code 0b} at {@code at} names, or 0. The letters are lowercase only. */
