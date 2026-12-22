@@ -388,6 +388,10 @@ class DigitBoundsTest {
         NumberGrammar special = NumberGrammar.builder().allowSpecialValues(true).maxIntegerDigits(1)
                 .maxFractionDigits(1).build();
         assertEquals(9, special.scan(".infinity", 0, 9));
+        NumberGrammar rfc9651 = NumberGrammar.builder().allowLeadingZeros(true).refuseExponent(true)
+                .maxIntegerDigits(15).maxDecimalIntegerDigits(12).maxFractionDigits(3).build();
+        assertEquals(3, rfc9651.scan("1.5;q", 0, 5));
+        assertEquals(~5, rfc9651.scan("1.1234;q", 0, 8));
     }
 
     /** A range that ends where a bound does is a number: the next character is that of the range read. */

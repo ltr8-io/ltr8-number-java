@@ -71,7 +71,8 @@ public final class DecimalWriter {
         if (maxIntegerDigits >= 0 && v.signum() != 0 && (long) v.precision() - v.scale() > maxIntegerDigits) {
             throw new NumberConstraintException(Constraint.MAX_INTEGER_DIGITS, maxIntegerDigits);
         }
-        BigDecimal stripped = v.signum() == 0 ? BigDecimal.ZERO : v.stripTrailingZeros();
+        // Every zero strips to BigDecimal.ZERO, of scale 0, and is written with no sign.
+        BigDecimal stripped = v.stripTrailingZeros();
         return stripped.setScale(Math.max(stripped.scale(), minFractionDigits)).toPlainString();
     }
 

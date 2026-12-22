@@ -7,12 +7,13 @@ ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units 
 of it. Where the JDK answers one of those questions alike and faster,
 ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
-`NumberGrammar` reads a text of a bounded length against a grammar of seven switches, whole or as a
-range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`,
-`ComplexForm`), or a scan's end; `NumberForms` reads a form to its exact value; `NumberParser` reads
-a text straight to a `long`, `double`, `float`, `BigInteger` or `BigDecimal`, and a hex float to a
-`double` or a `float`, under bounds and a step; `Rational` and `Complex` are the exact values the
-JDK lacks. The library is written and confirmed first within the TSON implementations for Java and
+`NumberGrammar` reads a text of a bounded length against a grammar of seven switches and three
+bounds on digits, whole or as a range of a larger `CharSequence`, to the forms as written
+(`NumberForm`, `RationalForm`, `ComplexForm`), or a scan's end; `NumberForms` reads a form to its
+exact value; `NumberParser` reads a text straight to a `long`, `double`, `float`, `BigInteger` or
+`BigDecimal`, and a hex float to a `double` or a `float`, under bounds and a step; `DecimalWriter`
+writes a `BigDecimal` to a number of places; `Rational` and `Complex` are the exact values the JDK
+lacks. The library is written and confirmed first within the TSON implementations for Java and
 TypeScript, and imported here from the Java one. What it answers is settled at the hub.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this repository keeps no list
