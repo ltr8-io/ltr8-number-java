@@ -213,7 +213,8 @@ public final class NumberGrammar {
      */
     public int scan(CharSequence text, int begin, int end) {
         Objects.checkFromToIndex(begin, end, length(text));
-        return NumberScanner.number(text, begin, end, this);
+        return digitBounds ? NumberScanner.boundedNumber(text, begin, end, this)
+                : NumberScanner.number(text, begin, end, this);
     }
 
     /**
@@ -333,7 +334,8 @@ public final class NumberGrammar {
             return length;
         }
         int result = switch (rule) {
-            case NUMBER -> NumberScanner.number(text, begin, end, this);
+            case NUMBER -> digitBounds ? NumberScanner.boundedNumber(text, begin, end, this)
+                    : NumberScanner.number(text, begin, end, this);
             case RATIONAL -> NumberScanner.rational(text, begin, end, this);
             case COMPLEX -> NumberScanner.complex(text, begin, end, this);
             case HEX_FLOAT -> NumberScanner.hexFloat(text, begin, end, this);
