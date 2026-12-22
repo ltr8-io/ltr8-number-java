@@ -625,6 +625,12 @@ A `long` read and a `BigInteger` read of a value a `long` holds accumulate the d
 scan and one pass; the others cost the scan and the JDK's call. For the wide integers, `NumberGrammar.isValid` followed
 by `new BigInteger`, written by hand, takes 127.7.
 
+A wider grammar costs a scan little more. `NumberGrammar.scan` over 4,096 texts, a mix of integers and decimals with
+and without an exponent, the median of four JVMs, on JDK 21.0.12 and 25.0.2: `JSON` 11.7 and 13.6; with `allowPlusSign`
+and `allowLeadingPoint` 12.1 and 12.4; with `allowSeparators` 11.7 and 12.8; with `allowRadixPrefixes` and
+`allowSpecialValues` 11.8 and 11.9; with those five 12.1 and 14.1. On JDK 25 a figure moves with where the JIT places
+the code: another harness over the same texts takes 18 to 21 with the five.
+
 The harness is not part of the build, and no test asserts a time.
 
 ## Building
