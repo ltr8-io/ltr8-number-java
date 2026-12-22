@@ -682,6 +682,14 @@ and without an exponent, the median of five JVMs: under `JSON` 11.4 on JDK 21.0.
 13.3 on JDK 25; with `allowRadixPrefixes` and `allowSpecialValues` 11.6 on JDK 21 and 11.7 on JDK 25; with those five
 12.0 on JDK 21 and 13.8 on JDK 25.
 
+A bound on digits is asked only by a grammar that has one, and costs a number of a run no longer than its bound one
+comparison. `NumberGrammar.scan` over 4,096 of RFC 9651's Integers and Decimals, a half of each, up to 15 digits and
+up to 12 with one to three after the point, with `allowLeadingZeros` and `refuseExponent`, the median of seven JVMs
+(the fastest and slowest in brackets): with the bounds 15, 12 and 3, 14.6 (14.5-16.9) on JDK 21.0.12, 21.1
+(20.9-21.9) on JDK 25.0.2 and 20.8 (19.1-21.2) on JDK 27.0.1.1; with no bound, 16.1 (13.4-16.6), 21.2 (21.0-21.3) and
+20.2 (20.0-20.3). `parseLong` over the Integers, with the bounds: 25.7 on JDK 21, 36.0 on JDK 25 and 34.7 on JDK 27;
+with none, 25.4, 34.6 and 34.6.
+
 The harness is not part of the build, and no test asserts a time.
 
 ## Building
