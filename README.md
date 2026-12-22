@@ -570,9 +570,12 @@ A parser holding a refusal that keeps what it is given is as safe to share betwe
   one, has no sign. `maxIntegerDigits`, 1 to 1,024 and unset until given, refuses a value with more digits before its
   point once rounded: a `NumberConstraintException`, `MAX_INTEGER_DIGITS`, whose `bound()` is the figure. It is judged
   from the value's precision and scale before a digit is written, so `1E+6144` is refused under 12 without its digits
-  written out. An option out of its range is an `IllegalArgumentException` from `build()`. RFC 9651's Decimal (section
-  4.1.5) is `maxFractionDigits(3).minFractionDigits(1).maxIntegerDigits(12)`: `1E+3` is `1000.0`, `2.0005` is `2.0`
-  and `9.9995` is `10.0`. It takes no `double`: a caller with one converts it through its shortest text,
+  written out. A write takes time and memory in proportion to the value's own digits and the text written, whatever
+  its scale: `1E-1000000000` rounds to zero from its precision alone. With no `maxIntegerDigits` nothing bounds the
+  text of a vast positive exponent, nor with no `maxFractionDigits` that of a vast negative one. An option out of its
+  range is an `IllegalArgumentException` from `build()`. RFC 9651's Decimal (section 4.1.5) is
+  `maxFractionDigits(3).minFractionDigits(1).maxIntegerDigits(12)`: `1E+3` is `1000.0`, `2.0005` is `2.0` and
+  `9.9995` is `10.0`. It takes no `double`: a caller with one converts it through its shortest text,
   `BigDecimal.valueOf`, since `new BigDecimal(double)` gives its binary value and rounds another number, `0.0025`
   being `0.002` to three places by the one and `0.003` by the other.
 - `Rational` is a numerator and a strictly positive denominator, preserved as written (2/4 stays 2/4) and compared by
@@ -685,10 +688,10 @@ and without an exponent, the median of five JVMs: under `JSON` 11.4 on JDK 21.0.
 A bound on digits is asked only by a grammar that has one, and costs a number of a run no longer than its bound one
 comparison. `NumberGrammar.scan` over 4,096 of RFC 9651's Integers and Decimals, a half of each, up to 15 digits and
 up to 12 with one to three after the point, with `allowLeadingZeros` and `refuseExponent`, the median of seven JVMs
-(the fastest and slowest in brackets): with the bounds 15, 12 and 3, 14.6 (14.5-16.9) on JDK 21.0.12, 21.1
-(20.9-21.9) on JDK 25.0.2 and 20.8 (19.1-21.2) on JDK 27.0.1.1; with no bound, 16.1 (13.4-16.6), 21.2 (21.0-21.3) and
-20.2 (20.0-20.3). `parseLong` over the Integers, with the bounds: 25.7 on JDK 21, 36.0 on JDK 25 and 34.7 on JDK 27;
-with none, 25.4, 34.6 and 34.6.
+(the fastest and slowest in brackets): with the bounds 15, 12 and 3, 16.8 (14.8-17.0) on JDK 21.0.12, 21.4
+(20.8-22.9) on JDK 25.0.2 and 20.9 (19.1-21.1) on JDK 27.0.1.1; with no bound, 16.1 (14.2-16.8), 21.2 (21.1-22.8) and
+20.2 (20.0-21.3). `parseLong` over the Integers, with the bounds: 25.5 on JDK 21, 36.1 on JDK 25 and 35.0 on JDK 27;
+with none, 25.3, 34.9 and 34.7.
 
 The harness is not part of the build, and no test asserts a time.
 
