@@ -102,12 +102,51 @@ class HubVectorsTest {
     /** The capability this port lacks, as the hub's {@code docs/differences.md} declares it: it reads characters. */
     private static final Set<String> LACKS = Set.of("octets");
 
+    /**
+     * The hub's own capabilities, each a switch a case's options set: this port's grammar has both, so it declares
+     * neither and gives the switch to the grammar of every case that sets it.
+     */
+    private static final List<String> SWITCH_CAPABILITIES = List.of("allow_leading_zeros", "refuse_exponent");
+
+    private static List<String> marks(Case c) {
+        return SWITCH_CAPABILITIES.stream().filter(option -> on(c, option)).toList();
+    }
+
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(7223, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(16_455, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
-        return HubSuite.tests("ltr8-number", FORMATS, LACKS, COUNTS, HubVectorsTest::judge);
+        return HubSuite.tests("ltr8-number", FORMATS, HubVectorsTest::marks, LACKS, COUNTS, HubVectorsTest::judge);
+    }
+
+    /**
+     * The hub's table of its capabilities counts as many cases of each switch as the cases set it, so that a case of
+     * a switch this reader did not give its grammar would be seen.
+     */
+    @Test
+    void theSwitchesCapabilitiesAreTheHubsAndAreAsked() throws IOException {
+        Map<String, Integer> table = new HashMap<>();
+        Files.readString(Path.of(".suite", "cases", "README.md")).lines()
+                .dropWhile(line -> !line.equals("## The capabilities")).takeWhile(line -> !line.startsWith("## The f"))
+                .filter(line -> line.startsWith("| `")).map(line -> line.split("\\|"))
+                .forEach(cells -> table.put(cells[1].strip().replace("`", ""),
+                        Integer.parseInt(cells[2].strip().replace(",", ""))));
+        Map<String, Integer> set = new HashMap<>();
+        try (var files = Files.list(Path.of(".suite", "cases"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
+                for (String line : Files.readAllLines(file)) {
+                    for (String option : SWITCH_CAPABILITIES) {
+                        if (line.contains("\"" + option + "\": true")) {
+                            set.merge(option, 1, Integer::sum);
+                        }
+                    }
+                }
+            }
+        }
+        for (String option : SWITCH_CAPABILITIES) {
+            assertEquals(table.get(option), set.get(option), option);
+        }
     }
 
     /** The limits this port maps are the hub's list, so a limit the hub adds or moves is seen here. */
