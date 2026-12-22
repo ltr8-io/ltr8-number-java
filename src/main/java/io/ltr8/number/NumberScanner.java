@@ -19,8 +19,9 @@ import java.util.Optional;
  * character before it is as the grammar requires. {@link NumberGrammar#scan}, which reads a number out of a larger
  * text, returns the commit as it stands: {@code 1.x} is refused at {@code x}, not read as {@code 1}.
  *
- * <p>A switch that is off removes its alternative and nothing else: its character is then one no rule continues
- * with, so a text read under two grammars reads to one form.
+ * <p>A switch that is off removes its alternative and nothing else, and {@code refuseExponent} on removes the
+ * exponent and nothing else: its character is then one no rule continues with, so a text read under two grammars
+ * reads to one form.
  *
  * <p>The {@code *Form} methods decompose a text a rule has accepted, by the same rules.
  */
@@ -108,20 +109,55 @@ final class NumberScanner {
         return at;
     }
 
-    /** {@code decimal-natural = "0" / nonzero-digit *( [sep] digit )}: nothing continues a leading {@code 0}. */
+    /**
+     * {@code decimal-natural = "0" / nonzero-digit *( [sep] digit )}: nothing continues a leading {@code 0}, unless
+     * the grammar allows leading zeros, when it is {@code digits}. The switch is asked only at a leading {@code 0}, so
+     * that a number that opens with another digit, nearly every one read, takes the path it took before the switch.
+     */
     static int decimalNatural(CharSequence t, int at, int end, NumberGrammar g) {
         if (is(t, at, end, '0')) {
-            return at + 1;
+            return g.leadingZeros ? digits(t, at, end, 10, g) : at + 1;
         }
-        return nonZeroNatural(t, at, end, g);
+        return nonZeroDigits(t, at, end, g);
     }
 
-    /** {@code denominator = nonzero-digit *( [sep] digit )}. */
-    private static int nonZeroNatural(CharSequence t, int at, int end, NumberGrammar g) {
+    /** {@code nonzero-digit *( [sep] digit )}. */
+    private static int nonZeroDigits(CharSequence t, int at, int end, NumberGrammar g) {
         if (at >= end || charAt(t, at) < '1' || charAt(t, at) > '9') {
             return ~at;
         }
         return digits(t, at, end, 10, g);
+    }
+
+    /**
+     * {@code denominator}: {@code nonzero-digit *( [sep] digit )}, or with leading zeros allowed
+     * {@code *( "0" [sep] ) nonzero-digit *( [sep] digit )}, so that no denominator is zero.
+     */
+    private static int denominator(CharSequence t, int at, int end, NumberGrammar g) {
+        if (!g.leadingZeros) {
+            return nonZeroDigits(t, at, end, g);
+        }
+        int i = digits(t, at, end, 10, g);
+        return i < 0 || !onlyZeros(t, at, i) ? i : zeroDenominator(at);
+    }
+
+    /**
+     * Where a denominator of zeros alone, whose run begins at {@code at} and is whole, is refused: at its first
+     * character, where the grammar without leading zeros refuses it too, and not at the end of the zeros, as though
+     * a nonzero digit after them were the one thing missing.
+     */
+    private static int zeroDenominator(int at) {
+        return ~at;
+    }
+
+    private static boolean onlyZeros(CharSequence t, int from, int to) {
+        for (int i = from; i < to; i++) {
+            char c = charAt(t, i);
+            if (c != '0' && c != '_') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** {@code lead-sign}: past a {@code -}, or a {@code +} where the grammar allows it. */
@@ -134,12 +170,15 @@ final class NumberScanner {
         return is(t, at, end, '+') || is(t, at, end, '-') ? at + 1 : at;
     }
 
-    /** {@code [exponent]}, {@code exponent = ("e" / "E") [sign] digits}. */
+    /**
+     * {@code [exponent]}, {@code exponent = ("e" / "E") [sign] digits}; none where the grammar refuses one. The switch
+     * is asked only at an {@code e} or {@code E}, so that a number with no exponent takes the path it took before it.
+     */
     private static int optionalExponent(CharSequence t, int at, int end, NumberGrammar g) {
         if (!is(t, at, end, 'e') && !is(t, at, end, 'E')) {
             return at;
         }
-        return digits(t, sign(t, at + 1, end), end, 10, g);
+        return g.exponentRefused ? at : digits(t, sign(t, at + 1, end), end, 10, g);
     }
 
     /** The radix a {@code 0x}, {@code 0o} or {@code 0b} at {@code at} names, or 0. The letters are lowercase only. */
@@ -218,13 +257,18 @@ final class NumberScanner {
                 i = digits(t, i + 1, end, 16, g);
             }
         }
-        if (i < 0) {
-            return i;
+        return i < 0 ? i : hexExponent(t, i, end, g);
+    }
+
+    /**
+     * {@code hex-exponent = ("p" / "P") [sign] digits}, which no hex float is without: so {@code refuseExponent},
+     * which refuses a decimal's {@code exponent}, does not reach it.
+     */
+    private static int hexExponent(CharSequence t, int at, int end, NumberGrammar g) {
+        if (!is(t, at, end, 'p') && !is(t, at, end, 'P')) {
+            return ~at;
         }
-        if (!is(t, i, end, 'p') && !is(t, i, end, 'P')) {
-            return ~i;
-        }
-        return digits(t, sign(t, i + 1, end), end, 10, g);
+        return digits(t, sign(t, at + 1, end), end, 10, g);
     }
 
     /** {@code rational = [lead-sign] decimal-natural "/" denominator}. */
@@ -233,7 +277,7 @@ final class NumberScanner {
         if (i < 0) {
             return i;
         }
-        return is(t, i, end, '/') ? nonZeroNatural(t, i + 1, end, g) : ~i;
+        return is(t, i, end, '/') ? denominator(t, i + 1, end, g) : ~i;
     }
 
     /** {@code magnitude = decimal-natural [ "." digits ] [ exponent ] / "." digits [ exponent ]}. */

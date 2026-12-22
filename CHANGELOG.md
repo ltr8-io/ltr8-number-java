@@ -3,6 +3,18 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
+## Unreleased
+
+- Two switches of the grammar, each off until given (ltr8-io/ltr8-number#71). `allowLeadingZeros`
+  reads a decimal integer part, a rational's numerator and denominator, and a complex number's
+  magnitudes with zeros before their first digit, in decimal: `042` is 42, `-007.50` is -7.50 with
+  a scale of 2, and `1/02` is 1/2. A denominator is still no zero, and a radix prefix is `0x`,
+  `0o` or `0b` alone at the number's start, so `00x1F` is refused at the `x`. `refuseExponent`
+  refuses a decimal's exponent, so that a scan of `1e5` ends at the `e` and every other read
+  refuses it there; a hex float's `p` exponent is read as before. A text either refuses is a
+  `NumberSyntaxException`, `CHARACTER` or `END`, at the index the grammar stops at. With both
+  unset, every answer is the one 1.0.0 gives.
+
 ## 1.0.0 - 2026-12-17
 
 The first release (ltr8-io/ltr8-number#6). It reads a number's text in full, against a grammar the

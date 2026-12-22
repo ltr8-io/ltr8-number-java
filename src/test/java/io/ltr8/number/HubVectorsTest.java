@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class HubVectorsTest {
 
     private static final Set<String> SWITCHES = Set.of("allow_plus_sign", "allow_leading_point", "allow_separators",
-            "allow_radix_prefixes", "allow_special_values");
+            "allow_radix_prefixes", "allow_special_values", "allow_leading_zeros", "refuse_exponent");
     private static final Set<String> LENGTHS = Set.of("min_length", "max_length");
     private static final Set<String> LIMITS = Set.of("max_length");
     private static final Set<String> GRAMMAR = union(SWITCHES, LENGTHS);
@@ -102,12 +102,52 @@ class HubVectorsTest {
     /** The capability this port lacks, as the hub's {@code docs/differences.md} declares it: it reads characters. */
     private static final Set<String> LACKS = Set.of("octets");
 
+    /**
+     * The hub's own capabilities, each a switch a case's options give, {@code true} or {@code false}: this port's
+     * grammar has both, so it declares neither and gives the switch to the grammar of every case that gives it, as the
+     * case gives it.
+     */
+    private static final List<String> SWITCH_CAPABILITIES = List.of("allow_leading_zeros", "refuse_exponent");
+
+    private static List<String> marks(Case c) {
+        return SWITCH_CAPABILITIES.stream().filter(option -> c.option(option) != null).toList();
+    }
+
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(7223, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(16_907, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
-        return HubSuite.tests("ltr8-number", FORMATS, LACKS, COUNTS, HubVectorsTest::judge);
+        return HubSuite.tests("ltr8-number", FORMATS, HubVectorsTest::marks, LACKS, COUNTS, HubVectorsTest::judge);
+    }
+
+    /**
+     * The hub's table of its capabilities counts as many cases of each switch as the cases give it, so that a case of
+     * a switch this reader did not give its grammar would be seen.
+     */
+    @Test
+    void theSwitchesCapabilitiesAreTheHubsAndAreAsked() throws IOException {
+        Map<String, Integer> table = new HashMap<>();
+        Files.readString(Path.of(".suite", "cases", "README.md")).lines()
+                .dropWhile(line -> !line.equals("## The capabilities")).takeWhile(line -> !line.startsWith("## The f"))
+                .filter(line -> line.startsWith("| `")).map(line -> line.split("\\|"))
+                .forEach(cells -> table.put(cells[1].strip().replace("`", ""),
+                        Integer.parseInt(cells[2].strip().replace(",", ""))));
+        Map<String, Integer> set = new HashMap<>();
+        try (var files = Files.list(Path.of(".suite", "cases"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
+                for (String line : Files.readAllLines(file)) {
+                    for (String option : SWITCH_CAPABILITIES) {
+                        if (line.contains("\"" + option + "\": true") || line.contains("\"" + option + "\": false")) {
+                            set.merge(option, 1, Integer::sum);
+                        }
+                    }
+                }
+            }
+        }
+        for (String option : SWITCH_CAPABILITIES) {
+            assertEquals(table.get(option), set.get(option), option);
+        }
     }
 
     /** The limits this port maps are the hub's list, so a limit the hub adds or moves is seen here. */
@@ -156,7 +196,9 @@ class HubVectorsTest {
                 .allowLeadingPoint(on(c, "allow_leading_point"))
                 .allowSeparators(on(c, "allow_separators"))
                 .allowRadixPrefixes(on(c, "allow_radix_prefixes"))
-                .allowSpecialValues(on(c, "allow_special_values"));
+                .allowSpecialValues(on(c, "allow_special_values"))
+                .allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .refuseExponent(on(c, "refuse_exponent"));
         length(c, "min_length", builder::minLength);
         length(c, "max_length", builder::maxLength);
         boolean refusesOptions = c.refused() != null && c.refused().options();

@@ -10,9 +10,10 @@ import java.util.Optional;
  * there's no JDK compiler for "numerator/denominator" text to delegate to the way {@code
  * Double.parseDouble} covers hex-float, so the numerator and denominator need to survive as
  * separate raw digit strings for a caller to convert to an exact {@link java.math.BigInteger} pair.
- * {@code denominator}'s grammar ({@code nonzero-digit *( [sep] DIGIT )}) never permits a leading
- * zero, unlike the numerator's {@code decimal-natural} (which allows the single digit {@code "0"}) --
- * denominators are always positive by construction.
+ * {@code denominator}'s grammar ({@code nonzero-digit *( [sep] DIGIT )}) permits a leading zero only where the
+ * grammar allows leading zeros, and then never a denominator of zeros alone, unlike the numerator's
+ * {@code decimal-natural} (which allows the single digit {@code "0"}) -- denominators are always positive by
+ * construction. Both are kept as written, leading zeros included.
  */
 public record RationalForm(Optional<NumberForm.Sign> sign, String numerator, String denominator) {
 }

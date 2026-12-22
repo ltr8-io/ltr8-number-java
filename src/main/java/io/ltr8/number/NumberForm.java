@@ -30,7 +30,10 @@ public sealed interface NumberForm
         public enum Kind { NAN, INFINITY }
     }
 
-    /** A signed decimal integer. {@code digits} has no leading zeros except the single digit {@code "0"}. */
+    /**
+     * A signed decimal integer. {@code digits} has no leading zeros except the single digit {@code "0"}, unless the
+     * grammar allows them, when they are kept as written: {@code 042}'s are {@code "042"}.
+     */
     record IntegerForm(Optional<Sign> sign, String digits) implements NumberForm {}
 
     /** A {@code 0x}/{@code 0o}/{@code 0b}-prefixed integer. The prefix itself is lowercase-only by grammar. */

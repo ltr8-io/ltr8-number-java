@@ -24,8 +24,8 @@ public final class NumberSyntaxException extends NumberParserException {
 
         /**
          * A character no text of the form continues with: every character before it is as the grammar requires, and
-         * this one is not, so a construct whose switch is off is refused here at its first character. The index is
-         * that character.
+         * this one is not, so a construct whose switch is off is refused here at its first character, and an exponent
+         * at its {@code e} where the grammar refuses one. The index is that character.
          */
         CHARACTER,
 

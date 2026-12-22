@@ -55,8 +55,10 @@ implementation("io.ltr8:ltr8-number:1.0.0")
   there is no suffix (`f`, `l`), and it may open with a sign.
 - **The special values** `.nan`, `.inf` and `.infinity` follow YAML 1.2.2's core schema (§10.3.2), except that they
   are lowercase only and `.infinity` is also read. As there, `.nan` is never signed.
-- **Everything else is a switch**, stated below: a leading `+`, a leading point, `_` separators, radix prefixes and
-  the special values. The rational and complex forms are this grammar's own, read only through their entry points.
+- **Everything else is a switch**, stated below: a leading `+`, a leading point, `_` separators, radix prefixes, the
+  special values and leading zeros, each of which admits what RFC 8259 refuses, and `refuseExponent`, which refuses
+  the exponent RFC 8259 admits. The rational and complex forms are this grammar's own, read only through their entry
+  points.
 
 ## The grammar
 
@@ -67,6 +69,7 @@ NumberGrammar grammar = NumberGrammar.builder()   // every switch off until give
         .allowSeparators(true)
         .allowRadixPrefixes(true)
         .allowSpecialValues(true)
+        .allowLeadingZeros(true)
         .maxLength(1_000)                     // 128 until given, and 1,024 at most
         .build();                                 // immutable, and safe to share between threads
 ```
@@ -85,6 +88,7 @@ sign            = "+" / "-"
 sep             = "_"                               ; only with allowSeparators
 digits          = DIGIT *( [sep] DIGIT )
 decimal-natural = "0" / ( nonzero-digit *( [sep] DIGIT ) ) ; no leading zeros
+                / digits                            ; only with allowLeadingZeros
 nonzero-digit   = %x31-39
 integer         = [lead-sign] decimal-natural
 based-integer   = [lead-sign] ( "0x" hex-digits / "0o" octal-digits / "0b" binary-digits )
@@ -96,12 +100,14 @@ float           = [lead-sign] decimal-float
 decimal-float   = decimal-natural "." digits [ exponent ]
                 / "." digits [ exponent ]           ; only with allowLeadingPoint
                 / decimal-natural exponent
-exponent        = ( "e" / "E" ) [sign] digits
+exponent        = ( "e" / "E" ) [sign] digits       ; never with refuseExponent
 special-value   = [lead-sign] infinity / ".nan"     ; only with allowSpecialValues
 infinity        = ".inf" / ".infinity"
 
 rational        = [lead-sign] decimal-natural "/" denominator
 denominator     = nonzero-digit *( [sep] DIGIT )
+                / *( "0" [sep] ) nonzero-digit *( [sep] DIGIT )
+                                                    ; only with allowLeadingZeros
 hex-float       = [lead-sign] "0x" hex-digits [ "." hex-digits ] hex-exponent
                 / [lead-sign] "0x" "." hex-digits hex-exponent
 hex-exponent    = ( "p" / "P" ) [sign] digits
@@ -126,11 +132,32 @@ What each switch governs, by entry point:
 | `allowSeparators` | every digit run | every digit run | both digit runs | every digit run |
 | `allowRadixPrefixes` | `0x`, `0o`, `0b` integers | nothing: `0x` is the form's own | nothing | nothing |
 | `allowSpecialValues` | `.nan`, `.inf`, `.infinity` | nothing | nothing | nothing |
+| `allowLeadingZeros` | `042`, `00`, `-007.50` | nothing: its digits take zeros anyway | `007/5`, `1/02` | `01+02i` |
+| `refuseExponent` | refuses `1e5`, `1.5E-3` | nothing: `p` is no decimal's exponent | nothing | refuses `1e5i` |
 
 An exponent's sign and the sign between a complex number's parts are never governed: RFC 8259 has the first, and the
 second is the operator the form requires. Only `JSON` is named here, a published standard's; a consumer wanting
-another grammar, every switch on included, builds it as above. A switch only adds texts: a text two grammars both
-read is read to one form.
+another grammar, every switch on included, builds it as above. An `allow` switch only adds texts, and
+`refuseExponent` only takes them away: a text two grammars both read is read to one form.
+
+**Leading zeros** are read in decimal, never as octal: `042` is 42 to every read, `00` and `-00` are zero, and
+`-007.50` is the `BigDecimal` -7.50, of scale 2, as `-7.50` is. A float is rounded from the same exact value, so a
+zero before it changes no bit. A form keeps the zeros as written (`IntegerForm` of `042` has the digits `"042"`), and
+a value does not: the `long` read from `042` is 42, and what the JDK writes back for it is `42`, as for a `BigInteger`
+or a `BigDecimal` read from it; no write of this library puts the zeros back. A separator may stand among them, `0_0`
+and `0_42`, with `allowSeparators`. A radix prefix is `0x`, `0o` or `0b` alone at the number's start, so with
+`allowRadixPrefixes` `00x1F` is refused `CHARACTER` at 2, where the integer `00` ends. A rational's denominator takes
+leading zeros and is still no zero: `1/00`, `1/0` and `1/00x` are each refused `CHARACTER` at 2, the denominator's
+first zero, as without the switch. The bound on a text's length counts every zero, and the digits `parseBigInteger`
+holds to `maxLength` are its value's, which have none.
+
+**With `refuseExponent`** the grammar reads no `e` or `E`: `scan` ends before it, and every other read refuses it,
+`CHARACTER` at the `e`, so `1e5` is refused at 1 and `1.5e` at 3. A hex float's `p` exponent, without which no hex
+float is written, is read as before.
+
+With `allowLeadingZeros` and `refuseExponent`, and no other switch, `number` reads the form of an Integer and a
+Decimal of [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) (sections 3.3.1 and 3.3.2), a `-`, digits, and a point
+and digits, with no bound on the digits of a part.
 
 ## Use
 
@@ -187,15 +214,15 @@ A new kind, a new subclass of `NumberParserException`, is a change a caller sees
 A text of more than 128 code points is refused for its length, unless the caller sets another bound:
 [below](#the-bound-on-a-texts-length). What follows is of a text within it.
 
-Every entry point but `scan` reads the whole text or range, and a text the grammar does not match in full is no number,
-never a prefix. So, under every grammar, `007`, `5.`, `1_`, `1__0`, `0X1F`, `+.nan`, `.NaN`, `3e`, `1/0`, `1/05` and
-`3 4i` are refused. `tryParse` returns `Optional.empty()` and `isValid` `false`; `parse` throws a
-`NumberSyntaxException` with a reason and an index into the caller's sequence. Every character before the index is as
-the grammar requires.
+Every entry point but `scan` reads the whole text or range, and a text the grammar does not match in full is no
+number, never a prefix. So, under every grammar, `5.`, `1_`, `1__0`, `0X1F`, `+.nan`, `.NaN`, `3e`, `1/0` and `3 4i`
+are refused, and `007` and `1/05` under every grammar without `allowLeadingZeros`. `tryParse` returns
+`Optional.empty()` and `isValid` `false`; `parse` throws a `NumberSyntaxException` with a reason and an index into the
+caller's sequence. Every character before the index is as the grammar requires.
 
 | Reason | What is wrong | Index |
 |---|---|---|
-| `CHARACTER` | a character no text of the form continues with; a construct whose switch is off is refused here | that character |
+| `CHARACTER` | a character no text of the form continues with; a construct whose switch is off is refused here; a rational's denominator of zeros alone | that character; the denominator's first |
 | `END` | the text ends before its form is complete: an empty text, `-`, `1.`, `1e+`, `0x` | the end, one past the last character |
 | `DECIMAL` | a decimal, with a point or an exponent, read as an integer (below) | the point, or the `e` where there is none |
 | `SPECIAL_VALUE` | `.nan` or an infinity read to a target that has none | the number's first character |
@@ -597,6 +624,12 @@ under `NumberGrammar.JSON`:
 A `long` read and a `BigInteger` read of a value a `long` holds accumulate the digits themselves, so they cost the
 scan and one pass; the others cost the scan and the JDK's call. For the wide integers, `NumberGrammar.isValid` followed
 by `new BigInteger`, written by hand, takes 127.7.
+
+A wider grammar costs a scan about the same. `NumberGrammar.scan` over 4,096 texts, a mix of integers and decimals with
+and without an exponent, the median of five JVMs: under `JSON` 11.4 on JDK 21.0.12 and 13.3 on JDK 25.0.2; with
+`allowPlusSign` and `allowLeadingPoint` 11.9 on JDK 21 and 12.3 on JDK 25; with `allowSeparators` 11.5 on JDK 21 and
+13.3 on JDK 25; with `allowRadixPrefixes` and `allowSpecialValues` 11.6 on JDK 21 and 11.7 on JDK 25; with those five
+12.0 on JDK 21 and 13.8 on JDK 25.
 
 The harness is not part of the build, and no test asserts a time.
 
