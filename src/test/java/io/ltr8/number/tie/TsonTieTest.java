@@ -4,6 +4,8 @@ import static java.lang.invoke.MethodType.methodType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.ltr8.number.Complex;
+import io.ltr8.number.ComplexFormat;
 import io.ltr8.number.DecimalFormat;
 import io.ltr8.number.FloatFormat;
 import io.ltr8.number.IntegerFormat;
@@ -12,6 +14,8 @@ import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberLimitException;
 import io.ltr8.number.NumberParserException;
 import io.ltr8.number.NumberSyntaxException;
+import io.ltr8.number.Rational;
+import io.ltr8.number.RationalFormat;
 import io.ltr8.number.ReadRefusal;
 import io.ltr8.number.WriteRefusal;
 import java.lang.invoke.MethodHandle;
@@ -71,6 +75,16 @@ class TsonTieTest {
             return new FloatFacets(format, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                     true, true, true, true);
         }
+    }
+
+    record RationalFacets(Optional<Rational> min, Optional<Rational> exclusiveMin, Optional<Rational> max,
+            Optional<Rational> exclusiveMax, Optional<Rational> multipleOf) {
+    }
+
+    /** TSON's {@code numeric.complex_component}, its five members. */
+    enum ComplexComponent { INTEGER, NUMBER, RATIONAL, FLOAT32, FLOAT64 }
+
+    record ComplexFacets(ComplexComponent component) {
     }
 
     // ---- the facets made into one configured format
@@ -133,6 +147,29 @@ class TsonTieTest {
         facets.max().ifPresent(m -> builder.max(m.doubleValue()));
         facets.exclusiveMax().ifPresent(m -> builder.exclusiveMax(m.doubleValue()));
         return builder.build();
+    }
+
+    static RationalFormat configure(RationalFacets facets) {
+        // TSON's rational reads a plus sign and separators, as its other numbers do; no point and no exponent.
+        RationalFormat.Builder builder = RationalFormat.builder().allowPlusSign(true).allowSeparators(true)
+                .maxLength(1_024);
+        facets.min().ifPresent(builder::min);
+        facets.exclusiveMin().ifPresent(builder::exclusiveMin);
+        facets.max().ifPresent(builder::max);
+        facets.exclusiveMax().ifPresent(builder::exclusiveMax);
+        facets.multipleOf().ifPresent(builder::multipleOf);
+        return builder.build();
+    }
+
+    static ComplexFormat configure(ComplexFacets facets) {
+        ComplexFormat.Component component = switch (facets.component()) {
+            case INTEGER -> ComplexFormat.Component.INTEGER;
+            case NUMBER -> ComplexFormat.Component.DECIMAL;
+            case RATIONAL, FLOAT32, FLOAT64 -> throw new UnsupportedOperationException(facets.component()
+                    + ": no component of the library reads it, and Complex holds two decimals");
+        };
+        return ComplexFormat.builder().allowPlusSign(true).allowLeadingPoint(true).allowSeparators(true)
+                .component(component).maxLength(1_024).build();
     }
 
     // ---- the tie: a Java type to its read and its write, each a method handle bound to the format
@@ -421,5 +458,47 @@ class TsonTieTest {
                 () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "101"); }).getMessage());
         assertEquals("write.facet.MIN", assertThrows(Diagnostic.class,
                 () -> { tie.write().invokeExact(new StringBuilder(), (byte) -1); }).getMessage());
+    }
+
+    private static Rational r(long numerator, long denominator) {
+        return new Rational(BigInteger.valueOf(numerator), BigInteger.valueOf(denominator));
+    }
+
+    @Test
+    void aRationalFieldReadsAndWritesARationalAsWritten() throws Throwable {
+        RationalFacets unit = new RationalFacets(Optional.of(r(0, 1)), Optional.empty(), Optional.empty(),
+                Optional.of(r(1, 1)), Optional.of(r(1, 12)));
+        Tie tie = tie(configure(unit), Rational.class);
+        assertEquals(methodType(Rational.class, CharSequence.class), tie.read().type());
+        assertEquals(methodType(void.class, StringBuilder.class, Rational.class), tie.write().type());
+        Rational value = (Rational) tie.read().invokeExact((CharSequence) "+2/4");
+        assertEquals(BigInteger.valueOf(4), value.denominator());
+        StringBuilder sink = new StringBuilder();
+        tie.write().invokeExact(sink, value);
+        assertEquals("2/4", sink.toString());
+        assertEquals(r(1, 3), (Rational) tie.slice().invokeExact((CharSequence) "[1/3]", 1, 4));
+        assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                () -> { Rational unused = (Rational) tie.read().invokeExact((CharSequence) "12/12"); }).constraint());
+        assertEquals(Constraint.MULTIPLE_OF, assertThrows(NumberConstraintException.class,
+                () -> { tie.write().invokeExact(new StringBuilder(), r(1, 5)); }).constraint());
+    }
+
+    @Test
+    void aComplexFieldReadsAndWritesAComplexOfItsComponent() throws Throwable {
+        Tie number = tie(configure(new ComplexFacets(ComplexComponent.NUMBER)), Complex.class);
+        assertEquals(methodType(Complex.class, CharSequence.class, int.class, int.class), number.slice().type());
+        Complex value = (Complex) number.read().invokeExact((CharSequence) "+1_000.50-.25i");
+        assertEquals(new Complex(new BigDecimal("1000.50"), new BigDecimal("-0.25")), value);
+        StringBuilder sink = new StringBuilder();
+        number.write().invokeExact(sink, value);
+        assertEquals("1000.50-0.25i", sink.toString());
+        assertEquals(value, (Complex) number.read().invokeExact((CharSequence) sink));
+        Tie gaussian = tie(configure(new ComplexFacets(ComplexComponent.INTEGER)), Complex.class);
+        assertEquals(NumberSyntaxException.Reason.DECIMAL, assertThrows(NumberSyntaxException.class,
+                () -> { Complex unused = (Complex) gaussian.read().invokeExact((CharSequence) "1.5+2i"); }).reason());
+        for (ComplexComponent other : List.of(ComplexComponent.RATIONAL, ComplexComponent.FLOAT32,
+                ComplexComponent.FLOAT64)) {
+            assertThrows(UnsupportedOperationException.class, () -> configure(new ComplexFacets(other)));
+        }
     }
 }

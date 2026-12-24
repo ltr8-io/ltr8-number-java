@@ -7,8 +7,9 @@
  * {@link java.math.BigInteger} or a {@link java.math.BigDecimal}, refusing what its target does not hold and judging
  * the value against bounds and a step; a refusal is a {@link io.ltr8.number.NumberParserException}, of one of three
  * kinds, or the caller's {@link io.ltr8.number.NumberRefusal}'s answer. {@link io.ltr8.number.IntegerFormat},
- * {@link io.ltr8.number.DecimalFormat} and {@link io.ltr8.number.FloatFormat} each read and write the host types of one
- * family, an integer's, a decimal's and a binary float's, under one set of options: each write writes the text its
+ * {@link io.ltr8.number.DecimalFormat}, {@link io.ltr8.number.FloatFormat}, {@link io.ltr8.number.RationalFormat} and
+ * {@link io.ltr8.number.ComplexFormat} each read and write the host types of one family, an integer's, a decimal's, a
+ * binary float's, a fraction's and a complex number's, under one set of options: each write writes the text its
  * read reads back to the value, and refuses what that read would refuse, each through a refusal the caller may give,
  * a {@link io.ltr8.number.ReadRefusal} and a {@link io.ltr8.number.WriteRefusal}. {@link io.ltr8.number.DecimalWriter}
  * writes a {@link java.math.BigDecimal} as plain text to a number of places, rounded by a

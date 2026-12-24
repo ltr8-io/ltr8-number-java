@@ -613,6 +613,40 @@ the index, or the constraint or the limit and its figure. `ReadRefusal.throwing(
 the library's exceptions, which a format given none throws. A refusal that answers an exception it holds, of no stack
 trace, allocates nothing. A format is as safe to share between threads as its refusals are.
 
+### A fraction and a complex number
+
+`RationalFormat` reads and writes a `Rational`, and `ComplexFormat` a `Complex`, by the same rules:
+
+```java
+Rational twelfth = new Rational(BigInteger.ONE, BigInteger.valueOf(12));
+RationalFormat steps = RationalFormat.builder().allowSeparators(true).multipleOf(twelfth).build();
+Rational r = steps.readRational("2/4");                          // 2/4, as written, which equals 1/2
+steps.write(sink, r);                                            // 2/4
+
+ComplexFormat gaussian = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER).build();
+Complex z = gaussian.readComplex("3-4i");                        // 3 and -4, each a BigDecimal of scale 0
+gaussian.write(sink, z);                                         // 3-4i
+```
+
+| Builder | Switches and bounds |
+|---|---|
+| `RationalFormat` | `allowPlusSign`, `allowSeparators`, `allowLeadingZeros`, which reach the denominator too, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `Rational` |
+| `ComplexFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `minLength`, `maxLength`, each given once for both parts; `component`, `INTEGER` or `DECIMAL` |
+
+A rational is read as written, and not reduced: `2/4` has the numerator 2 and the denominator 4, and
+`Rational.equals` has it equal to `1/2`. It is written as it is held, its numerator, a `/` and its denominator, so
+that a read gives back the same two. An integer with no denominator is no `rational`, and is refused, and so is a
+denominator of zero, as the grammar refuses them. Its bounds and step are judged exactly, by cross-multiplication: a
+value is a multiple of the step where the value divided by the step is an integer.
+
+A complex number is read from `[sign] magnitude sign magnitude i` or `[sign] magnitude i`, `j` for `i` too; the second
+has a real part of zero. Each part is read as `DecimalFormat` reads a decimal, its scale kept, and is refused as the
+limit `EXPONENT` where its exponent is past decimal128's. With `component(INTEGER)` a part with a point or an exponent
+is refused as the syntax `DECIMAL`, at the point or the exponent. A write writes both parts, each as `DecimalFormat`
+writes it, the imaginary part's sign always: `3+4i`, `0.50-0.25i`, `1e+3+0i`. An integer component's parts are
+written plain. The grammar's complex has no special value and no hex float, so a complex number of binary floats, and
+one of fractions, has no format here.
+
 `NumberParser` reads, and writes nothing; `DecimalWriter`, below, rounds a decimal to a number of places, and is apart
 from the formats.
 
@@ -725,7 +759,9 @@ beside it. Where an exception is raised it asserts the figure here as a ceiling,
 since a figure guards against a regression and a JDK that allocates less has made none. `./gradlew parseAllocation`
 runs it, and `test` runs it.
 
-`FormatParseAllocationTest` holds the formats to the same, in the same task. A read of an integer, of any width, and
+`FormatParseAllocationTest` holds the formats to the same, in the same task. A read of a `Rational` allocates its
+value and nothing beyond, and a write of one whose parts a `long` holds allocates nothing, where the format judges no
+bound; a read of a `Complex` allocates what reading its two parts as decimals does. A read of an integer, of any width, and
 a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
 `BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
 included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates

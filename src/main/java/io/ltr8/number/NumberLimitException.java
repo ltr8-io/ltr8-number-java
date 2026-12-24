@@ -1,15 +1,14 @@
 package io.ltr8.number;
 
 /**
- * Thrown by a read of {@link NumberParser}, by {@link NumberRefusal#throwing()} and by
- * {@link NumberForms#toBigDecimal}, when the value a text or a form names is past what the read's target holds, a
- * bound of the library that no option moves, and so by a read or a write of {@link IntegerFormat},
- * {@link DecimalFormat} or {@link FloatFormat} given no refusal of its own: a caller stores the value another way, or
- * reads it with another read. It
- * is a different type from {@link NumberConstraintException} so that a refusal an option can lift is told apart from
- * one none can. {@link #limit()} names the limit, {@link #bound()} the end of its range the value is past, and
- * {@link #index()} where the number begins, for {@link Limit#RANGE}; the message is for reading, and may change. It
- * states the limit and its figure and holds nothing of the text or its value, so that a refusal is safe to log.
+ * Thrown by a read of {@link NumberParser}, by {@link NumberRefusal#throwing()} and by {@link NumberForms#toBigDecimal},
+ * when the value a text or a form names is past what the read's target holds, a bound of the library that no option moves,
+ * and so by a read or a write of {@link IntegerFormat}, {@link DecimalFormat}, {@link FloatFormat} or {@link ComplexFormat}
+ * given no refusal of its own: a caller stores the value another way, or reads it with another read. It is a different type
+ * from {@link NumberConstraintException} so that a refusal an option can lift is told apart from one none can.
+ * {@link #limit()} names the limit, {@link #bound()} the end of its range the value is past, and {@link #index()} where the
+ * number begins, for {@link Limit#RANGE}; the message is for reading, and may change. It states the limit and its figure and
+ * holds nothing of the text or its value, so that a refusal is safe to log.
  */
 public final class NumberLimitException extends NumberParserException {
 

@@ -5,11 +5,12 @@ import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 
 /**
- * What a read of an {@link IntegerFormat}, a {@link DecimalFormat} or a {@link FloatFormat} throws in place of a value
- * it refuses: the format is built with one, and throws what it answers, so that the caller owns the refusal's type and
- * its wording. Each method is given what the read was, the sequence and the range, and why it refused, and answers
- * the exception to throw, which must not be null. It is called only where a read refuses, so a read of a primitive
- * boxes nothing either way. The sequence must not be retained past the call.
+ * What a read of a format, an {@link IntegerFormat}, a {@link DecimalFormat}, a {@link FloatFormat}, a
+ * {@link RationalFormat} or a {@link ComplexFormat}, throws in place of a value it refuses: the format is built with one,
+ * and throws what it answers, so that the caller owns the refusal's type and its wording. Each method is given what the read
+ * was, the sequence and the range, and why it refused, and answers the exception to throw, which must not be null. It is
+ * called only where a read refuses, so a read of a primitive boxes nothing either way. The sequence must not be retained
+ * past the call.
  *
  * <p>{@link #throwing()} is the refusal a format reads with where it is given none: the library's own exceptions.
  */

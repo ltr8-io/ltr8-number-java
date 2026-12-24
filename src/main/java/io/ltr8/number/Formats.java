@@ -5,10 +5,11 @@ import io.ltr8.number.NumberGrammar.Rule;
 import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Objects;
 
 /**
- * What the three formats share: the refusals they are given where none is, a read refusal as the refusal of a
+ * What the formats share: the refusals they are given where none is, a read refusal as the refusal of a
  * {@link NumberParser} they read through, and the judging of a text a write is to write, as a read of it would judge
  * it.
  */
@@ -155,6 +156,62 @@ final class Formats {
         } else {
             asRead(grammar, refusal, text);
         }
+    }
+
+    /**
+     * The exception {@code refusal} answers for what {@link NumberGrammar#refusal} found of {@code [begin, end)}: a
+     * syntax refusal at an index, or the length bound broken.
+     */
+    static RuntimeException refuse(NumberGrammar grammar, ReadRefusal refusal, CharSequence text, int begin, int end,
+            int refused) {
+        if (refused >= begin) {
+            return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
+        }
+        return refused == NumberGrammar.TOO_SHORT
+                ? refusal.constraint(text, begin, end, Constraint.MIN_LENGTH, grammar.minLength)
+                : refusal.constraint(text, begin, end, Constraint.MAX_LENGTH, grammar.maxLength);
+    }
+
+    /**
+     * The integer of the decimal digits {@code [from, to)}, which a grammar has read, separators skipped: of a
+     * {@code long} where 18 digits or fewer, so that only the {@link BigInteger} is made; negated where
+     * {@code negative}.
+     */
+    static BigInteger integer(CharSequence text, int from, int to, boolean negative) {
+        if (to - from <= 18) {
+            long value = 0;
+            for (int i = from; i < to; i++) {
+                char c = NumberScanner.charAt(text, i);
+                if (c != '_') {
+                    value = value * 10 + (c - '0');
+                }
+            }
+            return BigInteger.valueOf(negative ? -value : value);
+        }
+        StringBuilder digits = new StringBuilder(to - from + 1);
+        if (negative) {
+            digits.append('-');
+        }
+        for (int i = from; i < to; i++) {
+            char c = NumberScanner.charAt(text, i);
+            if (c != '_') {
+                digits.append(c);
+            }
+        }
+        return new BigInteger(digits.toString());
+    }
+
+    /** Whether {@code option} has more digits than an option may: {@value NumberConstraints#MOST_DIGITS}. */
+    static boolean tooWide(BigInteger option) {
+        // 10^1024 needs 3,402 bits: a value of fewer has 1,024 digits or fewer.
+        return option.bitLength() > 3_401 && option.abs().toString().length() > NumberConstraints.MOST_DIGITS;
+    }
+
+    /** The floor of {@code a} / {@code b}, {@code b} greater than zero. */
+    static BigInteger quotientFloor(Rational a, Rational b) {
+        BigInteger[] qr = a.numerator().multiply(b.denominator()).divideAndRemainder(
+                a.denominator().multiply(b.numerator()));
+        return qr[1].signum() < 0 ? qr[0].subtract(BigInteger.ONE) : qr[0];
     }
 
     static int length(CharSequence text) {

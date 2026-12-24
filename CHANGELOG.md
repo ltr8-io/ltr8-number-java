@@ -39,6 +39,11 @@ port; its patch is this port's own.
   an exclusive bound is kept apart from an inclusive one; a float format allows NaN and the
   infinities apart, and reads a hex float by the same read. `ReadRefusal` and `WriteRefusal`,
   given to a builder, answer what a refused read or write throws. `NumberParser` is unchanged.
+- `RationalFormat` and `ComplexFormat`, on the same branch, read and write a `Rational` and a
+  `Complex` by the same rules. A rational is read and written as its numerator and denominator are
+  held, and judged against `Rational` bounds and a step exactly. A complex number's parts are
+  decimals, each read and written as `DecimalFormat` does, or integers with
+  `component(INTEGER)`.
 
 ## 1.0.0 - 2026-12-17
 

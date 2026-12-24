@@ -160,4 +160,41 @@ class FormatParseAllocationTest {
             System.out.printf("%-72s %6d%n", row[0], AllocationProbe.bytesPerCall((Runnable) row[1]));
         }
     }
+
+    private static final RationalFormat RATIONALS = RationalFormat.builder().max(new Rational(BigInteger.TEN,
+            BigInteger.ONE)).build();
+    private static final RationalFormat FRACTIONS_ONLY = RationalFormat.builder().build();
+    private static final ComplexFormat COMPLEXES = ComplexFormat.builder().build();
+    private static final String FRACTIONS = "[-2/3,1234567/7654321,3.5-2e1i]";
+    private static final Rational TWO_THIRDS = new Rational(BigInteger.TWO.negate(), BigInteger.valueOf(3));
+    private static final Complex PARTS = new Complex(new BigDecimal("3.5"), new BigDecimal("-2E+1"));
+
+    @Test
+    void aRationalAndAComplexNumberAllocateTheirValues() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("RationalFormat and ComplexFormat");
+        ledger.noneBeyond("readRational \"-2/3\" ranged", () -> sink = FRACTIONS_ONLY.readRational(FRACTIONS, 1, 5),
+                () -> sink = new Rational(BigInteger.valueOf(-2), BigInteger.valueOf(3)));
+        ledger.noneBeyond("readRational \"1234567/7654321\" ranged",
+                () -> sink = FRACTIONS_ONLY.readRational(FRACTIONS, 6, 21),
+                () -> sink = new Rational(BigInteger.valueOf(1234567), BigInteger.valueOf(7654321)));
+        System.out.printf("%-72s %6d%n", "readRational \"-2/3\" ranged, a max judged, measured and not held",
+                AllocationProbe.bytesPerCall(() -> sink = RATIONALS.readRational(FRACTIONS, 1, 5)));
+        ledger.none("write Rational -2/3", () -> {
+            SINK.setLength(0);
+            FRACTIONS_ONLY.write(SINK, TWO_THIRDS);
+        });
+        System.out.printf("%-72s %6d%n", "write Rational -2/3, a max judged, measured and not held",
+                AllocationProbe.bytesPerCall(() -> {
+                    SINK.setLength(0);
+                    RATIONALS.write(SINK, TWO_THIRDS);
+                }));
+        ledger.sameAs("readComplex \"3.5-2e1i\" ranged", () -> sink = COMPLEXES.readComplex(FRACTIONS, 22, 30),
+                () -> sink = new Complex(PARSER.parseBigDecimal(FRACTIONS, 22, 25),
+                        PARSER.parseBigDecimal(FRACTIONS, 26, 29).negate()));
+        System.out.printf("%-72s %6d%n", "write Complex 3.5-2e+1i, measured and not held",
+                AllocationProbe.bytesPerCall(() -> {
+                    SINK.setLength(0);
+                    COMPLEXES.write(SINK, PARTS);
+                }));
+    }
 }
