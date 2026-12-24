@@ -3,7 +3,8 @@ package io.ltr8.number;
 /**
  * Thrown by a read of {@link NumberParser}, by {@link NumberRefusal#throwing()} and by
  * {@link NumberForms#toBigDecimal}, when the value a text or a form names is past what the read's target holds, a
- * bound of the library that no option moves: a caller stores the value another way, or reads it with another read. It
+ * bound of the library that no option moves, and by a write of {@link NumberParser} of a value whose text that read
+ * would refuse so: a caller stores the value another way, or reads it with another read. It
  * is a different type from {@link NumberConstraintException} so that a refusal an option can lift is told apart from
  * one none can. {@link #limit()} names the limit, {@link #bound()} the end of its range the value is past, and
  * {@link #index()} where the number begins, for {@link Limit#RANGE}; the message is for reading, and may change. It

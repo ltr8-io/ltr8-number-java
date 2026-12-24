@@ -549,6 +549,32 @@ if (why.refused()) { /* why.reason and why.index, why.constraint, or why.limit *
 
 A parser holding a refusal that keeps what it is given is as safe to share between threads as that refusal is.
 
+### A write
+
+A parser writes a value of each type its reads answer, but a hex float, under the same options:
+
+```java
+StringBuilder sink = new StringBuilder();
+parser.write(sink, 1234567890123L);                              // and a double, a float, a BigInteger, a BigDecimal
+parser.write(sink, new BigDecimal("19.90"));                     // a NumberParserException if not; the sink unchanged
+```
+
+A write appends the text that the read of the value's type reads back to the same value: a `long` and a `BigInteger`
+as their digits; a `double` and a `float` in the fewest digits that read back to the same bits, the nearest of
+those, laid out as ECMAScript lays out a number (`0.1`, `100`, `1e+21`, `1e-7`), and a negative zero `-0`; a
+`BigDecimal` with every digit, so that its scale reads back too (`19.90`, `1e+3`, `1.23e-7`). NaN and the infinities
+are `.nan`, `.inf` and `-.inf`. An option that allows a text changes no text written; `refuseExponent` has every value
+written plain, a `BigDecimal` of a negative scale with its zeros, so that it reads back as of scale 0.
+
+A write refuses what that read would refuse of the text: with the same exception, reason, index, constraint, bound
+and limit, the index counted from the start of the text it would write. So the bounds on the text's length and on its
+runs of digits refuse a value whose text they refuse, a grammar that allows no special value refuses NaN as the
+syntax `CHARACTER`, and the bounds and the step judge the value the text writes: `0.1` is within a `max` of `0.1`.
+Nothing is rounded. A refused write appends nothing. A write throws, and takes no refusal: a parser built with a
+refusal for its reads throws from its writes.
+
+`DecimalWriter`, below, rounds a decimal to a number of places, and is apart from these writes.
+
 ## The values
 
 - `NumberForms.toBigInteger` and `toBigDecimal` read an integer, based-integer or float form to its exact value;

@@ -116,7 +116,7 @@ public final class NumberGrammar {
     final boolean specialValues;
     final boolean leadingZeros;
     final boolean exponentRefused;
-    private final int minLength;
+    final int minLength;
     /** The most code points of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
     /** Whether any bound on digits is set. */

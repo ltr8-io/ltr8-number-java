@@ -29,6 +29,10 @@ port; its patch is this port's own.
 - `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
   refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
   no longer compiles until it names the value; no read gives it.
+- `NumberParser` writes, on an experiment branch for ltr8-io/ltr8-io-standards#99:
+  `write(StringBuilder, value)` of a `long`, a `double`, a `float`, a `BigInteger` and a
+  `BigDecimal` appends the text that the parser's read of that type reads back to the same value,
+  and refuses where that read would refuse the text, with the same refusal. Nothing is rounded.
 
 ## 1.0.0 - 2026-12-17
 

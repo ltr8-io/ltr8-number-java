@@ -3,7 +3,8 @@ package io.ltr8.number;
 /**
  * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when an
  * option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it holds, and a
- * parser's other options the value of a number its target holds. Thrown by {@link DecimalWriter#write} too, when its
+ * parser's other options the value of a number its target holds. Thrown by a write of {@link NumberParser} too,
+ * where the options refuse the text it would write or the value given, and by {@link DecimalWriter#write}, when its
  * {@code maxIntegerDigits} refuses the value given. It is a different type from
  * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
  * a text the read cannot take, and from {@link NumberLimitException}, which no option moves. It has no index.
