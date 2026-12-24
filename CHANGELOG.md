@@ -29,10 +29,16 @@ port; its patch is this port's own.
 - `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
   refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
   no longer compiles until it names the value; no read gives it.
-- `NumberParser` writes, on an experiment branch for ltr8-io/ltr8-io-standards#99:
-  `write(StringBuilder, value)` of a `long`, a `double`, a `float`, a `BigInteger` and a
-  `BigDecimal` appends the text that the parser's read of that type reads back to the same value,
-  and refuses where that read would refuse the text, with the same refusal. Nothing is rounded.
+- `IntegerFormat`, `DecimalFormat` and `FloatFormat`, on an experiment branch for
+  ltr8-io/ltr8-io-standards#99, each read and write the host types of one family under one set of
+  options from its own builder: a `byte`, a `short`, an `int`, a `long` and a `BigInteger`; a
+  `BigDecimal`; a `float` and a `double`. A read is `read` and the type's name, whole or of a range,
+  and a write `write(StringBuilder, value)`. A write appends the text the read of that type reads
+  back to the same value, and refuses where that read would refuse the text, with the same refusal.
+  Nothing is rounded. A narrower integer's read is held to its type's range as the limit `RANGE`;
+  an exclusive bound is kept apart from an inclusive one; a float format allows NaN and the
+  infinities apart, and reads a hex float by the same read. `ReadRefusal` and `WriteRefusal`,
+  given to a builder, answer what a refused read or write throws. `NumberParser` is unchanged.
 
 ## 1.0.0 - 2026-12-17
 

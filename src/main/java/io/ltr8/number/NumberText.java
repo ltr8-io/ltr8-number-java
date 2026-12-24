@@ -5,9 +5,10 @@ import java.math.BigInteger;
 import java.util.function.Predicate;
 
 /**
- * A number's text that a {@link NumberParser} write is to write, held as its parts, so that the write judges the
- * text's length and its runs of digits before a character of it reaches a sink, and a sink of another kind takes the
- * same parts. Every character is ASCII, so a length in characters is one in code points, and in octets.
+ * A number's text that a write of {@link DecimalFormat} or {@link FloatFormat} is to write, held as its parts, so
+ * that the write judges the text's length and its runs of digits before a character of it reaches a sink, and a sink
+ * of another kind takes the same parts. Every character is ASCII, so a length in characters is one in code points,
+ * and in octets.
  *
  * <p>The value is {@code 0.digits * 10^point}, of the sign {@code negative} gives. Written plain, the text is the
  * digits and then zeros up to the point, the digits on either side of the point, or {@code 0.}, zeros and the digits.

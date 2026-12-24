@@ -549,31 +549,72 @@ if (why.refused()) { /* why.reason and why.index, why.constraint, or why.limit *
 
 A parser holding a refusal that keeps what it is given is as safe to share between threads as that refusal is.
 
-### A write
+## The formats
 
-A parser writes a value of each type its reads answer, but a hex float, under the same options:
+`IntegerFormat`, `DecimalFormat` and `FloatFormat` each read and write the host types of one family, an integer's, a
+decimal's and a binary float's, under one set of options from the family's own builder. Each is immutable. A read is
+named `read` and the type's name, and takes a whole text or a range of one; a write is `write(StringBuilder, value)`,
+overloaded by the value's type:
 
 ```java
-StringBuilder sink = new StringBuilder();
-parser.write(sink, 1234567890123L);                              // and a double, a float, a BigInteger, a BigDecimal
-parser.write(sink, new BigDecimal("19.90"));                     // a NumberParserException if not; the sink unchanged
+IntegerFormat percent = IntegerFormat.builder().allowRadixPrefixes(true).min(0).max(100).build();
+byte b = percent.readByte("0x64");                               // readShort, readInt, readLong, readBigInteger
+int i = percent.readInt(buffer, begin, end);                     // a range, read in place
+percent.write(sink, 95);                                         // a byte, short, int, long or BigInteger
+
+FloatFormat floats = FloatFormat.builder().allowHexFloats(true).allowNan(true).build();
+double d = floats.readDouble("0x1.8p3");                         // every spelling the options admit, in one read
+floats.write(sink, 0.1f);                                        // 0.1, a float's own fewest digits
+
+DecimalFormat decimals = DecimalFormat.builder().multipleOf(new BigDecimal("0.01")).build();
+decimals.write(sink, decimals.readBigDecimal("19.90"));          // 19.90, the scale kept both ways
 ```
 
-A write appends the text that the read of the value's type reads back to the same value: a `long` and a `BigInteger`
-as their digits; a `double` and a `float` in the fewest digits that read back to the same bits, the nearest of
-those, laid out as ECMAScript lays out a number (`0.1`, `100`, `1e+21`, `1e-7`), and a negative zero `-0`; a
-`BigDecimal` with every digit, so that its scale reads back too (`19.90`, `1e+3`, `1.23e-7`). NaN and the infinities
-are `.nan`, `.inf` and `-.inf`. An option that allows a text changes no text written; `refuseExponent` has every value
-written plain, a `BigDecimal` of a negative scale with its zeros, so that it reads back as of scale 0.
+Each builder has only the switches that mean something for its family, named as the grammar's and the parser's are:
+
+| Builder | Switches and bounds |
+|---|---|
+| `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
+| `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
+| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, the three bounds on digits, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `double` |
+
+An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
+radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
+both on are the grammar's `allowSpecialValues`. With `allowHexFloats`, a text that opens with `0x` after its sign is
+read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and `refuseExponent` does not
+refuse it.
+
+A `min` and an `exclusiveMin` may both be set, and so may a `max` and an `exclusiveMax`: each is judged, and a value
+that breaks one is refused for that one, so a refusal names `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A
+float's bounds are judged against the value of its type read: `0.1` is within a `max` of `0.1`, and so is every text
+that rounds to the same `double`; a `float` is judged as the `double` it widens to, so the `float` `0.1` is above a
+`max` of `0.1`. NaN breaks every bound. A float format takes no step.
+
+A read of a `byte`, a `short` or an `int` is held to its own type's range, value by value: a value past it is refused
+as the limit `RANGE`, whose bound is the end of that type's range it is past, `127` for a `byte`, and whose index is
+the number's start. The range is judged before the bounds. A read of a primitive boxes nothing.
+
+A write appends the text that the format's read of the value's type reads back to the same value: an integer as its
+digits; a `double` and a `float` in the fewest digits that read back to the same bits, the nearest of those, laid out
+as ECMAScript lays out a number (`0.1`, `100`, `1e+21`, `1e-7`), and a negative zero `-0`; a `BigDecimal` with every
+digit, so that its scale reads back too (`19.90`, `1e+3`, `1.23e-7`). NaN and the infinities are `.nan`, `.inf` and
+`-.inf`. No prefix, separator or hex float is written. `refuseExponent` has every value written plain, a `BigDecimal`
+of a negative scale with its zeros, so that it reads back as of scale 0.
 
 A write refuses what that read would refuse of the text: with the same exception, reason, index, constraint, bound
 and limit, the index counted from the start of the text it would write. So the bounds on the text's length and on its
-runs of digits refuse a value whose text they refuse, a grammar that allows no special value refuses NaN as the
-syntax `CHARACTER`, and the bounds and the step judge the value the text writes: `0.1` is within a `max` of `0.1`.
-Nothing is rounded. A refused write appends nothing. A write throws, and takes no refusal: a parser built with a
-refusal for its reads throws from its writes.
+runs of digits refuse a value whose text they refuse, a format that allows no NaN refuses NaN as the syntax
+`CHARACTER`, and the bounds and the step judge the value. Nothing is rounded. A refused write appends nothing.
 
-`DecimalWriter`, below, rounds a decimal to a number of places, and is apart from these writes.
+Each builder takes a `ReadRefusal` and a `WriteRefusal`, which answer the exception a refused read or write throws,
+so that the caller owns its type and its wording. Each is called only where a read or a write refuses, and is given
+what a `NumberRefusal` is given, but a write's text, of which nothing is written: a write's refusal has the reason and
+the index, or the constraint or the limit and its figure. `ReadRefusal.throwing()` and `WriteRefusal.throwing()` are
+the library's exceptions, which a format given none throws. A refusal that answers an exception it holds, of no stack
+trace, allocates nothing. A format is as safe to share between threads as its refusals are.
+
+`NumberParser` reads, and writes nothing; `DecimalWriter`, below, rounds a decimal to a number of places, and is apart
+from the formats.
 
 ## The values
 
@@ -683,6 +724,14 @@ beside it. Where an exception is raised it asserts the figure here as a ceiling,
 100 frames; on JDK 21, 25 and 27 the exception allocates the figure exactly. A call fails it only by allocating more,
 since a figure guards against a regression and a JDK that allocates less has made none. `./gradlew parseAllocation`
 runs it, and `test` runs it.
+
+`FormatParseAllocationTest` holds the formats to the same, in the same task. A read of an integer, of any width, and
+a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
+`BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
+included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates
+nothing where the format's refusal answers an exception it holds, of no stack trace. What a write of a `double`, a
+`float` or a `BigDecimal` allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280
+for the `float` nearest it on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second.
 
 ## Speed
 

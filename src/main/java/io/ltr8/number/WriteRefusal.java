@@ -1,0 +1,43 @@
+package io.ltr8.number;
+
+import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
+import io.ltr8.number.NumberSyntaxException.Reason;
+
+/**
+ * What a write of an {@link IntegerFormat}, a {@link DecimalFormat} or a {@link FloatFormat} throws in place of a value
+ * it refuses: the format is built with one, and throws what it answers, so that the caller owns the refusal's type and
+ * its wording. A write refuses where the format's read would refuse the text it writes, and each method is given what
+ * that read would be given, but the text, of which nothing is written: the reason and the index into the text the
+ * write would have written, counted from its start, or the constraint or the limit and its figure. Each answers the
+ * exception to throw, which must not be null. It is called only where a write refuses, and the sink is then as it was.
+ *
+ * <p>{@link #throwing()} is the refusal a format writes with where it is given none: the library's own exceptions.
+ */
+public interface WriteRefusal {
+
+    /** The exception for a value whose text the format's read would refuse for {@code reason} at {@code index}. */
+    RuntimeException syntax(Reason reason, int index);
+
+    /**
+     * The exception for a value whose text, or the value itself, breaks {@code constraint}.
+     *
+     * @param bound the {@code minLength} or {@code maxLength} the text broke, and -1 for any other constraint
+     */
+    RuntimeException constraint(Constraint constraint, int bound);
+
+    /**
+     * The exception for a value past {@code limit}, which no option moves.
+     *
+     * @param bound the end of the limit's range the value is past
+     */
+    RuntimeException limit(Limit limit, long bound);
+
+    /**
+     * The refusal that answers a {@link NumberSyntaxException}, a {@link NumberConstraintException} or a
+     * {@link NumberLimitException}, each with what its method is given and nothing of the value, the limit's index -1.
+     */
+    static WriteRefusal throwing() {
+        return Formats.WRITE;
+    }
+}

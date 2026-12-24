@@ -4,28 +4,32 @@ import static java.lang.invoke.MethodType.methodType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.ltr8.number.DecimalFormat;
+import io.ltr8.number.FloatFormat;
+import io.ltr8.number.IntegerFormat;
 import io.ltr8.number.NumberConstraintException;
 import io.ltr8.number.NumberConstraintException.Constraint;
-import io.ltr8.number.NumberGrammar;
-import io.ltr8.number.NumberParser;
+import io.ltr8.number.NumberLimitException;
 import io.ltr8.number.NumberParserException;
 import io.ltr8.number.NumberSyntaxException;
+import io.ltr8.number.ReadRefusal;
+import io.ltr8.number.WriteRefusal;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * A caller shaped as TSON's tie: a type's facets, as TSON's numeric.tn states them, made into one configured
- * {@link NumberParser}, and a field's Java type bound to two method handles on it, {@code (CharSequence)T} and
- * {@code (StringBuilder,T)void}, found by name and type and bound to the parser. No part of it is the library's. The
- * records copy the shape of TSON's {@code IntegerType}, {@code IntegerSize}, {@code DecimalType} and {@code FloatType},
- * and nothing of TSON is used.
+ * A caller shaped as TSON's tie: a type's facets, as TSON's numeric.tn states them, made into one configured format of
+ * the type's family, an {@link IntegerFormat}, a {@link DecimalFormat} or a {@link FloatFormat}, and a field's Java
+ * type bound to method handles on it, {@code (CharSequence)T}, {@code (CharSequence,int,int)T} and
+ * {@code (StringBuilder,T)void}: a read found by the rule that names it, {@code read} and the type's name, and a write
+ * by the value's type, with no table and no cast. No part of it is the library's. The records copy the shape of TSON's
+ * {@code IntegerType}, {@code IntegerSize}, {@code DecimalType} and {@code FloatType}, and nothing of TSON is used.
  */
 class TsonTieTest {
 
@@ -69,38 +73,28 @@ class TsonTieTest {
         }
     }
 
-    // ---- the facets made into one configured object
+    // ---- the facets made into one configured format
 
-    /**
-     * TSON's own grammar, five switches on and its bound of 1,024, but each family a grammar of its own: TSON reads
-     * an integer of a radix, and a decimal and a float of none, which one grammar of the library cannot say.
-     */
-    private static NumberGrammar.Builder tsonGrammar() {
-        return NumberGrammar.builder().allowPlusSign(true).allowLeadingPoint(true).allowSeparators(true)
-                .maxLength(1_024);
-    }
-
-    static NumberParser configure(IntegerFacets facets) {
+    /** TSON's grammar, as each family's builder takes it: four switches on and its bound of 1,024. */
+    static IntegerFormat configure(IntegerFacets facets) {
         if (facets.members().isPresent()) {
             throw new UnsupportedOperationException("members: no option of the library holds a set");
         }
-        // The builder takes one lower bound and one upper: the width's and the facets' are folded to the tighter,
-        // and an exclusive bound on an integer to an inclusive one.
-        BigInteger lower = facets.size().map(IntegerSize::floor).orElse(null);
-        lower = tighter(lower, facets.min().orElse(null), 1);
-        lower = tighter(lower, facets.exclusiveMin().map(m -> m.add(BigInteger.ONE)).orElse(null), 1);
-        BigInteger upper = facets.size().map(IntegerSize::ceiling).orElse(null);
-        upper = tighter(upper, facets.max().orElse(null), -1);
-        upper = tighter(upper, facets.exclusiveMax().map(m -> m.subtract(BigInteger.ONE)).orElse(null), -1);
-        NumberParser.Builder builder = NumberParser.builder(tsonGrammar().allowRadixPrefixes(true)
-                .allowSpecialValues(true).build());
-        if (lower != null) {
-            builder.min(new BigDecimal(lower));
+        IntegerFormat.Builder builder = IntegerFormat.builder().allowPlusSign(true).allowSeparators(true)
+                .allowRadixPrefixes(true).maxLength(1_024);
+        // The width is an inclusive bound, folded with the facets' inclusive ones; an exclusive one is kept apart.
+        BigInteger least = tighter(facets.size().map(IntegerSize::floor).orElse(null), facets.min().orElse(null), 1);
+        BigInteger greatest = tighter(facets.size().map(IntegerSize::ceiling).orElse(null), facets.max().orElse(null),
+                -1);
+        if (least != null) {
+            builder.min(least);
         }
-        if (upper != null) {
-            builder.max(new BigDecimal(upper));
+        if (greatest != null) {
+            builder.max(greatest);
         }
-        facets.multipleOf().ifPresent(m -> builder.multipleOf(new BigDecimal(m)));
+        facets.exclusiveMin().ifPresent(builder::exclusiveMin);
+        facets.exclusiveMax().ifPresent(builder::exclusiveMax);
+        facets.multipleOf().ifPresent(builder::multipleOf);
         return builder.build();
     }
 
@@ -108,7 +102,7 @@ class TsonTieTest {
         return given == null ? held : held == null || given.compareTo(held) * sign > 0 ? given : held;
     }
 
-    static NumberParser configure(DecimalFacets facets) {
+    static DecimalFormat configure(DecimalFacets facets) {
         if (facets.totalDigits().isPresent() || facets.fractionDigits().isPresent()) {
             // The grammar's maxFractionDigits counts the digits as written, 1.230 three; TSON's counts the value's.
             throw new UnsupportedOperationException("total_digits, fraction_digits: no option counts a value's digits");
@@ -116,7 +110,8 @@ class TsonTieTest {
         if (facets.members().isPresent()) {
             throw new UnsupportedOperationException("members: no option of the library holds a set");
         }
-        NumberParser.Builder builder = NumberParser.builder(tsonGrammar().build());
+        DecimalFormat.Builder builder = DecimalFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
+                .allowSeparators(true).maxLength(1_024);
         facets.min().ifPresent(builder::min);
         facets.exclusiveMin().ifPresent(builder::exclusiveMin);
         facets.max().ifPresent(builder::max);
@@ -125,63 +120,46 @@ class TsonTieTest {
         return builder.build();
     }
 
-    static NumberParser configure(FloatFacets facets) {
-        if (facets.allowNan() != facets.allowInfinity()) {
-            throw new UnsupportedOperationException("allow_nan apart from allow_infinity: one switch allows both");
-        }
+    static FloatFormat configure(FloatFacets facets) {
         if (!facets.allowSubnormal() || !facets.allowNegativeZero()) {
             throw new UnsupportedOperationException("allow_subnormal, allow_negative_zero: no option judges either");
         }
-        NumberParser.Builder builder = NumberParser.builder(tsonGrammar().allowSpecialValues(facets.allowNan())
-                .build());
-        facets.min().ifPresent(builder::min);
-        facets.exclusiveMin().ifPresent(builder::exclusiveMin);
-        facets.max().ifPresent(builder::max);
-        facets.exclusiveMax().ifPresent(builder::exclusiveMax);
+        FloatFormat.Builder builder = FloatFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
+                .allowSeparators(true).allowHexFloats(true).allowNan(facets.allowNan())
+                .allowInfinity(facets.allowInfinity()).maxLength(1_024);
+        // A float's bounds are doubles: a bound as written, 0.1, is held as the double nearest it.
+        facets.min().ifPresent(m -> builder.min(m.doubleValue()));
+        facets.exclusiveMin().ifPresent(m -> builder.exclusiveMin(m.doubleValue()));
+        facets.max().ifPresent(m -> builder.max(m.doubleValue()));
+        facets.exclusiveMax().ifPresent(m -> builder.exclusiveMax(m.doubleValue()));
         return builder.build();
     }
 
-    // ---- the tie: a Java type to one read and one write, each a method handle bound to the parser
+    // ---- the tie: a Java type to its read and its write, each a method handle bound to the format
 
-    record Tie(MethodHandle read, MethodHandle write) {
+    record Tie(MethodHandle read, MethodHandle slice, MethodHandle write) {
+    }
+
+    /** The name of the read of {@code type}, by the one rule: {@code read} and the type's simple name. */
+    private static String readOf(Class<?> type) {
+        String name = type.getSimpleName();
+        return "read" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     /**
-     * Each type the library reads, to the name of its read. The writes are one name, overloaded by the value's type,
-     * and need no table; the reads cannot be overloaded by what they return, and are named apart, not all by their
-     * type: a {@code float}'s is {@code parseBinary32}.
+     * The read and the write of {@code type} on {@code format}, found by name and type alone. A type the format does
+     * not read is refused here, at configuration, and not at a read.
      */
-    private static final Map<Class<?>, String> READS = Map.of(long.class, "parseLong", double.class, "parseDouble",
-            float.class, "parseBinary32", BigInteger.class, "parseBigInteger", BigDecimal.class, "parseBigDecimal");
-
-    /** The narrower integers, each to the range it holds: the library reads them as a {@code long}. */
-    private static final Map<Class<?>, long[]> NARROWER = Map.of(int.class,
-            new long[] {Integer.MIN_VALUE, Integer.MAX_VALUE}, short.class, new long[] {Short.MIN_VALUE,
-                    Short.MAX_VALUE}, byte.class, new long[] {Byte.MIN_VALUE, Byte.MAX_VALUE});
-
-    static Tie tie(NumberParser parser, Class<?> type) throws ReflectiveOperationException {
+    static Tie tie(Object format, Class<?> type) throws ReflectiveOperationException {
         MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-        long[] range = NARROWER.get(type);
-        Class<?> held = range == null ? type : long.class;
-        String name = READS.get(held);
-        if (name == null) {
-            throw new IllegalArgumentException(type + " is no type the library reads");
-        }
-        MethodHandle read = lookup.findVirtual(NumberParser.class, name, methodType(held, CharSequence.class))
-                .bindTo(parser);
-        MethodHandle write = lookup.findVirtual(NumberParser.class, "write",
-                methodType(void.class, StringBuilder.class, held)).bindTo(parser);
-        if (range != null) {
-            // A cast truncates: it is exact only where the parser's own bounds hold the narrower type's range.
-            boolean within = parser.min().filter(m -> m.compareTo(BigDecimal.valueOf(range[0])) >= 0).isPresent()
-                    && parser.max().filter(m -> m.compareTo(BigDecimal.valueOf(range[1])) <= 0).isPresent();
-            if (!within) {
-                throw new IllegalArgumentException("the parser's bounds do not hold " + type + "'s range");
-            }
-            read = MethodHandles.explicitCastArguments(read, methodType(type, CharSequence.class));
-            write = write.asType(methodType(void.class, StringBuilder.class, type));
-        }
-        return new Tie(read, write);
+        Class<?> of = format.getClass();
+        MethodHandle read = lookup.findVirtual(of, readOf(type), methodType(type, CharSequence.class))
+                .bindTo(format);
+        MethodHandle slice = lookup.findVirtual(of, readOf(type), methodType(type, CharSequence.class, int.class,
+                int.class)).bindTo(format);
+        MethodHandle write = lookup.findVirtual(of, "write", methodType(void.class, StringBuilder.class, type))
+                .bindTo(format);
+        return new Tie(read, slice, write);
     }
 
     // ---- the tie in use
@@ -191,24 +169,28 @@ class TsonTieTest {
     private static final IntegerSize UINT8 = new IntegerSize(8, false);
     private static final IntegerSize INT32 = new IntegerSize(32, true);
     private static final IntegerSize INT64 = new IntegerSize(64, true);
+    private static final IntegerFacets INTEGER = new IntegerFacets(Optional.empty(), Optional.empty(), Optional.empty(),
+            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
 
     @Test
     void eachHandleIsOfTheExactTypeAndAPrimitiveIsNotBoxed() throws ReflectiveOperationException {
         Object[][] ties = {{int.class, configure(IntegerFacets.of(INT32))},
             {short.class, configure(IntegerFacets.of(UINT8))}, {byte.class, configure(IntegerFacets.of(INT8))},
-            {long.class, configure(IntegerFacets.of(INT64))},
-            {BigInteger.class, configure(new IntegerFacets(Optional.empty(), Optional.empty(), Optional.empty(),
-                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))},
+            {long.class, configure(IntegerFacets.of(INT64))}, {BigInteger.class, configure(INTEGER)},
             {double.class, configure(FloatFacets.of(Format.BINARY64))},
             {float.class, configure(FloatFacets.of(Format.BINARY32))},
             {BigDecimal.class, configure(new DecimalFacets(Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))}};
         for (Object[] each : ties) {
             Class<?> type = (Class<?>) each[0];
-            Tie tie = tie((NumberParser) each[1], type);
+            Tie tie = tie(each[1], type);
             assertEquals(methodType(type, CharSequence.class), tie.read().type());
+            assertEquals(methodType(type, CharSequence.class, int.class, int.class), tie.slice().type());
             assertEquals(methodType(void.class, StringBuilder.class, type), tie.write().type());
         }
+        assertThrows(NoSuchMethodException.class, () -> tie(configure(INTEGER), double.class),
+                "a type the format does not read is refused at configuration");
+        assertThrows(NoSuchMethodException.class, () -> tie(configure(FloatFacets.of(Format.BINARY64)), long.class));
     }
 
     @Test
@@ -219,15 +201,21 @@ class TsonTieTest {
         StringBuilder sink = new StringBuilder();
         tie.write().invokeExact(sink, value);
         assertEquals("2147483647", sink.toString());
-        NumberConstraintException past = assertThrows(NumberConstraintException.class,
+        assertEquals(42, (int) tie.slice().invokeExact((CharSequence) "[42]", 1, 3));
+        NumberLimitException past = assertThrows(NumberLimitException.class,
                 () -> { int unused = (int) tie.read().invokeExact((CharSequence) "2147483648"); });
-        assertEquals(Constraint.MAX, past.constraint());
+        assertEquals(Integer.MAX_VALUE, past.bound(), "the int's range is judged before the bounds");
+        IntegerFacets int32Below = new IntegerFacets(Optional.of(INT32), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.of(BigInteger.valueOf(1_000)), Optional.empty(), Optional.empty());
+        Tie below = tie(configure(int32Below), int.class);
+        assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                () -> { int unused = (int) below.read().invokeExact((CharSequence) "1000"); }).constraint());
         assertEquals(NumberSyntaxException.Reason.DECIMAL, assertThrows(NumberSyntaxException.class,
                 () -> { int unused = (int) tie.read().invokeExact((CharSequence) "1.5"); }).reason());
     }
 
     @Test
-    void aBoundedInt32RefusesAWriteOutsideItsFacets() throws Throwable {
+    void aBoundedInt32RefusesAWriteOutsideItsFacetsAndNamesTheExclusiveBound() throws Throwable {
         IntegerFacets percent = new IntegerFacets(Optional.of(INT32), Optional.of(BigInteger.ZERO), Optional.empty(),
                 Optional.empty(), Optional.of(BigInteger.valueOf(101)), Optional.of(BigInteger.valueOf(5)),
                 Optional.empty());
@@ -238,13 +226,13 @@ class TsonTieTest {
         for (int[] refused : new int[][] {{-5, 0}, {105, 1}, {42, 2}}) {
             NumberConstraintException e = assertThrows(NumberConstraintException.class,
                     () -> { tie.write().invokeExact(new StringBuilder(), refused[0]); });
-            assertEquals(List.of(Constraint.MIN, Constraint.MAX, Constraint.MULTIPLE_OF).get(refused[1]),
+            assertEquals(List.of(Constraint.MIN, Constraint.EXCLUSIVE_MAX, Constraint.MULTIPLE_OF).get(refused[1]),
                     e.constraint());
         }
     }
 
     @Test
-    void aUint8FieldIsAShortAndAnInt8FieldAByte() throws Throwable {
+    void anIntegerOfAnyWidthBindsToANarrowerFieldAndIsHeldToItsRangePerValue() throws Throwable {
         Tie uint8 = tie(configure(IntegerFacets.of(UINT8)), short.class);
         assertEquals((short) 255, (short) uint8.read().invokeExact((CharSequence) "0xFF"));
         assertEquals(Constraint.MIN, assertThrows(NumberConstraintException.class,
@@ -254,7 +242,16 @@ class TsonTieTest {
         StringBuilder sink = new StringBuilder();
         int8.write().invokeExact(sink, least);
         assertEquals("-128", sink.toString());
-        assertThrows(IllegalArgumentException.class, () -> tie(configure(IntegerFacets.of(INT16)), byte.class));
+        // An int16 bound to a byte field: each value is held to a byte's range, and no cast truncates one.
+        Tie int16 = tie(configure(IntegerFacets.of(INT16)), byte.class);
+        assertEquals((byte) 100, (byte) int16.read().invokeExact((CharSequence) "100"));
+        NumberLimitException past = assertThrows(NumberLimitException.class,
+                () -> { byte unused = (byte) int16.read().invokeExact((CharSequence) "300"); });
+        assertEquals(NumberLimitException.Limit.RANGE, past.limit());
+        assertEquals(Byte.MAX_VALUE, past.bound());
+        Tie unbounded = tie(configure(INTEGER), int.class);
+        assertEquals(Integer.MIN_VALUE, assertThrows(NumberLimitException.class,
+                () -> { int unused = (int) unbounded.read().invokeExact((CharSequence) "-0x8000_0001"); }).bound());
     }
 
     @Test
@@ -290,41 +287,52 @@ class TsonTieTest {
                 () -> { tie.write().invokeExact(new StringBuilder(), new BigDecimal("19.995")); });
         assertThrows(NumberSyntaxException.class,
                 () -> { BigDecimal unused = (BigDecimal) tie.read().invokeExact((CharSequence) "0x10"); });
+        assertThrows(NumberSyntaxException.class,
+                () -> { BigDecimal unused = (BigDecimal) tie.read().invokeExact((CharSequence) ".nan"); });
         assertThrows(UnsupportedOperationException.class, () -> configure(new DecimalFacets(Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.of(2L), Optional.empty())));
     }
 
     @Test
-    void aFloat64FieldReadsAndWritesADouble() throws Throwable {
+    void aFloat64FieldReadsEverySpellingByOneHandle() throws Throwable {
         Tie tie = tie(configure(FloatFacets.of(Format.BINARY64)), double.class);
-        double value = (double) tie.read().invokeExact((CharSequence) ".1");
-        assertEquals(0.1, value);
+        assertEquals(0.1, (double) tie.read().invokeExact((CharSequence) ".1"));
+        assertEquals(8.0, (double) tie.read().invokeExact((CharSequence) "0x1p3"));
+        assertEquals(-1e3, (double) tie.read().invokeExact((CharSequence) "-1_000"));
+        assertEquals(Double.NEGATIVE_INFINITY, (double) tie.read().invokeExact((CharSequence) "-.inf"));
         StringBuilder sink = new StringBuilder();
-        tie.write().invokeExact(sink, value);
+        tie.write().invokeExact(sink, 0.1);
         sink.append(' ');
         tie.write().invokeExact(sink, Double.NaN);
         sink.append(' ');
         tie.write().invokeExact(sink, -0.0);
         assertEquals("0.1 .nan -0", sink.toString());
-        // TSON reads a hex float as a float64; the library reads it by another method, which no tie of one
-        // method reaches.
+    }
+
+    @Test
+    void allowNanIsApartFromAllowInfinity() throws Throwable {
+        FloatFacets finiteOrNan = new FloatFacets(Format.BINARY64, Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), true, false, true, true);
+        Tie tie = tie(configure(finiteOrNan), double.class);
+        assertEquals(Double.NaN, (double) tie.read().invokeExact((CharSequence) ".nan"));
         assertThrows(NumberSyntaxException.class,
-                () -> { double unused = (double) tie.read().invokeExact((CharSequence) "0x1p3"); });
-        assertEquals(8.0, configure(FloatFacets.of(Format.BINARY64)).parseHexFloat("0x1p3"));
+                () -> { double unused = (double) tie.read().invokeExact((CharSequence) ".inf"); });
+        assertThrows(NumberSyntaxException.class,
+                () -> { tie.write().invokeExact(new StringBuilder(), Double.POSITIVE_INFINITY); });
     }
 
     @Test
     void aBoundedFloat32FieldReadsAndWritesAFloat() throws Throwable {
         FloatFacets unit = new FloatFacets(Format.BINARY32, Optional.of(BigDecimal.ZERO), Optional.empty(),
-                Optional.of(new BigDecimal("0.1")), Optional.empty(), false, false, true, true);
+                Optional.empty(), Optional.of(new BigDecimal("0.5")), false, false, true, true);
         Tie tie = tie(configure(unit), float.class);
         float value = (float) tie.read().invokeExact((CharSequence) "0.1");
         StringBuilder sink = new StringBuilder();
         tie.write().invokeExact(sink, value);
         assertEquals("0.1", sink.toString());
-        assertThrows(NumberConstraintException.class,
-                () -> { tie.write().invokeExact(sink, Math.nextUp(0.1f)); });
+        assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                () -> { tie.write().invokeExact(sink, 0.5f); }).constraint());
         assertThrows(NumberSyntaxException.class, () -> { tie.write().invokeExact(sink, Float.NaN); });
     }
 
@@ -350,28 +358,68 @@ class TsonTieTest {
             float fBack = (float) floats.read().invokeExact((CharSequence) sink);
             assertEquals(Float.floatToIntBits(f), Float.floatToIntBits(fBack));
         }
-        for (String text : List.of("+1_000", "0x10", "+.5e1", "1e0")) {
-            Tie tied = text.startsWith("0x") || text.equals("+1_000") ? ints : doubles;
-            StringBuilder sink = new StringBuilder();
-            if (tied == ints) {
-                int value = (int) ints.read().invokeExact((CharSequence) text);
-                ints.write().invokeExact(sink, value);
-                assertEquals(value, (int) ints.read().invokeExact((CharSequence) sink));
-            } else {
-                double value = (double) doubles.read().invokeExact((CharSequence) text);
-                doubles.write().invokeExact(sink, value);
-                assertEquals(value, (double) doubles.read().invokeExact((CharSequence) sink));
-            }
+    }
+
+    /** A diagnostic of the caller's own, which the tie gives each format at configuration. */
+    static final class Diagnostic extends RuntimeException {
+        Diagnostic(String message) {
+            super(message, null, false, false);
         }
     }
 
     @Test
-    void aRefusalThroughAHandleIsTheLibrarysOwn() throws Throwable {
-        MethodType read = methodType(long.class, CharSequence.class);
-        Tie tie = tie(configure(IntegerFacets.of(INT64)), long.class);
-        assertEquals(read, tie.read().type());
+    void aRefusalThroughAHandleIsTheCallersOwnWhereTheFormatIsGivenOne() throws Throwable {
+        Tie plain = tie(configure(IntegerFacets.of(INT64)), long.class);
+        assertEquals(methodType(long.class, CharSequence.class), plain.read().type());
         NumberParserException e = assertThrows(NumberParserException.class,
-                () -> { long unused = (long) tie.read().invokeExact((CharSequence) "x"); });
+                () -> { long unused = (long) plain.read().invokeExact((CharSequence) "x"); });
         assertEquals(NumberSyntaxException.class, e.getClass());
+
+        ReadRefusal reads = new ReadRefusal() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason,
+                                           int index) {
+                return new Diagnostic("number.syntax." + reason + " at " + (index - begin));
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint,
+                                               int bound) {
+                return new Diagnostic("number.facet." + constraint);
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit,
+                                          long bound, int index) {
+                return new Diagnostic("number.limit." + limit + " " + bound);
+            }
+        };
+        WriteRefusal writes = new WriteRefusal() {
+            @Override
+            public RuntimeException syntax(NumberSyntaxException.Reason reason, int index) {
+                return new Diagnostic("write.syntax." + reason);
+            }
+
+            @Override
+            public RuntimeException constraint(Constraint constraint, int bound) {
+                return new Diagnostic("write.facet." + constraint);
+            }
+
+            @Override
+            public RuntimeException limit(NumberLimitException.Limit limit, long bound) {
+                return new Diagnostic("write.limit." + limit);
+            }
+        };
+        IntegerFormat percent = IntegerFormat.builder().min(0).max(100).readRefusal(reads).writeRefusal(writes)
+                .build();
+        Tie tie = tie(percent, byte.class);
+        assertEquals("number.syntax.CHARACTER at 1", assertThrows(Diagnostic.class,
+                () -> { byte unused = (byte) tie.slice().invokeExact((CharSequence) "[1x]", 1, 3); }).getMessage());
+        assertEquals("number.limit.RANGE 127", assertThrows(Diagnostic.class,
+                () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "128"); }).getMessage());
+        assertEquals("number.facet.MAX", assertThrows(Diagnostic.class,
+                () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "101"); }).getMessage());
+        assertEquals("write.facet.MIN", assertThrows(Diagnostic.class,
+                () -> { tie.write().invokeExact(new StringBuilder(), (byte) -1); }).getMessage());
     }
 }

@@ -1,0 +1,405 @@
+package io.ltr8.number;
+
+import io.ltr8.number.NumberConstraintException.Constraint;
+import java.util.Objects;
+
+/**
+ * Reads a number's text to the nearest {@code float} or {@code double}, and writes each back, under one set of
+ * options: from {@link #builder()}. Immutable, and as safe to share between threads as the refusals it is built with;
+ * safe where it is given none.
+ *
+ * <p>{@link #readFloat} and {@link #readDouble} each read every spelling the options admit: RFC 8259's {@code number};
+ * what the builder's switches add or take away, a {@code +}, a leading point, separators, leading zeros, no exponent;
+ * {@code .nan} with {@link Builder#allowNan}, {@code .inf} and {@code .infinity}, signed or not, with
+ * {@link Builder#allowInfinity}; and a {@code hex-float} with {@link Builder#allowHexFloats}, where the text opens with
+ * {@code 0x} after its sign. Each rounds once from the text's exact value to the nearest of its type, ties to even, a
+ * {@code float} never through a {@code double}, as {@link NumberParser}'s reads do; {@link Builder#refuseOverflow}
+ * refuses a finite text that rounds to an infinity. A value read is judged against the bounds, each a {@code double},
+ * as a value of its type: {@code 0.1} is within a {@code max} of {@code 0.1}, and so is every text that rounds to
+ * the same {@code double}. NaN breaks every bound. A read boxes nothing, and refuses through the format's
+ * {@link ReadRefusal}.
+ *
+ * <p>{@link #write(StringBuilder, double)} and {@link #write(StringBuilder, float)} append the fewest digits that read
+ * back to the same value, the nearest it of those, and of two as near the one whose last digit is even, laid out as
+ * ECMAScript lays out a number: plain where the power of ten of the first digit is -6 to 20, and otherwise with an
+ * exponent, {@code 1e+21}, {@code 1e-7}; always plain where the exponent is refused. A negative zero is {@code -0}, NaN
+ * {@code .nan} and the infinities {@code .inf} and {@code -.inf}. No hex float is written. A write refuses where the
+ * read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it was.
+ */
+public final class FloatFormat {
+
+    private final NumberGrammar grammar;
+    private final boolean hexFloats;
+    private final boolean hasMin;
+    private final double min;
+    private final boolean hasExclusiveMin;
+    private final double exclusiveMin;
+    private final boolean hasMax;
+    private final double max;
+    private final boolean hasExclusiveMax;
+    private final double exclusiveMax;
+    private final ReadRefusal readRefusal;
+    private final WriteRefusal writeRefusal;
+    private final NumberParser floats;
+
+    private FloatFormat(Builder builder, NumberGrammar grammar) {
+        this.grammar = grammar;
+        this.hexFloats = builder.hexFloats;
+        this.hasMin = builder.hasMin;
+        this.min = builder.min;
+        this.hasExclusiveMin = builder.hasExclusiveMin;
+        this.exclusiveMin = builder.exclusiveMin;
+        this.hasMax = builder.hasMax;
+        this.max = builder.max;
+        this.hasExclusiveMax = builder.hasExclusiveMax;
+        this.exclusiveMax = builder.exclusiveMax;
+        this.readRefusal = builder.readRefusal;
+        this.writeRefusal = builder.writeRefusal;
+        this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+                .doubleRefusal(Formats.reading(readRefusal)).floatRefusal(Formats.reading(readRefusal)).build();
+    }
+
+    /** A builder of RFC 8259's {@code number}, every switch off, no bound, and the library's refusals. */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /** As {@link #readFloat(CharSequence, int, int)}, of the whole of {@code text}. */
+    public float readFloat(CharSequence text) {
+        return readFloat(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The {@code float} nearest the value {@code [begin, end)} of {@code text} names.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is outside the bounds
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public float readFloat(CharSequence text, int begin, int end) {
+        float value = hexPrefixed(text, begin, end) ? floats.parseHexFloat32(text, begin, end)
+                : floats.parseBinary32(text, begin, end);
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw readRefusal.constraint(text, begin, end, broken, -1);
+        }
+        return value;
+    }
+
+    /** As {@link #readDouble(CharSequence, int, int)}, of the whole of {@code text}. */
+    public double readDouble(CharSequence text) {
+        return readDouble(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The {@code double} nearest the value {@code [begin, end)} of {@code text} names.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is outside the bounds
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public double readDouble(CharSequence text, int begin, int end) {
+        double value = hexPrefixed(text, begin, end) ? floats.parseHexFloat(text, begin, end)
+                : floats.parseDouble(text, begin, end);
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw readRefusal.constraint(text, begin, end, broken, -1);
+        }
+        return value;
+    }
+
+    /**
+     * Whether the format reads hex floats and {@code [begin, end)} opens as one does, {@code 0x} after an optional sign:
+     * the hex float's own grammar then judges it, so that its refusal is the hex float's.
+     */
+    private boolean hexPrefixed(CharSequence text, int begin, int end) {
+        if (!hexFloats) {
+            return false;
+        }
+        Objects.checkFromToIndex(begin, end, Formats.length(text));
+        int i = begin;
+        if (i < end && (NumberScanner.charAt(text, i) == '-' || NumberScanner.charAt(text, i) == '+')) {
+            i++;
+        }
+        return i + 1 < end && NumberScanner.charAt(text, i) == '0' && NumberScanner.charAt(text, i + 1) == 'x';
+    }
+
+    /**
+     * Appends {@code value}'s text to {@code sink}, which {@link #readDouble} reads back to the same {@code double}.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text or the value
+     * @throws NullPointerException if {@code sink} is null
+     */
+    public void write(StringBuilder sink, double value) {
+        Objects.requireNonNull(sink, "sink");
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            writeSpecial(sink, value);
+            return;
+        }
+        NumberText text = NumberText.ofDouble(value, grammar.exponentRefused);
+        Formats.text(grammar, writeRefusal, text);
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw writeRefusal.constraint(broken, -1);
+        }
+        text.appendTo(sink);
+    }
+
+    /**
+     * Appends {@code value}'s text to {@code sink}, which {@link #readFloat} reads back to the same {@code float}: its
+     * own fewest digits, so {@code 0.1f} is {@code 0.1}, and not the digits of the {@code double} it widens to.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text or the value
+     * @throws NullPointerException if {@code sink} is null
+     */
+    public void write(StringBuilder sink, float value) {
+        Objects.requireNonNull(sink, "sink");
+        if (Float.isNaN(value) || Float.isInfinite(value)) {
+            writeSpecial(sink, value);
+            return;
+        }
+        NumberText text = NumberText.ofFloat(value, grammar.exponentRefused);
+        Formats.text(grammar, writeRefusal, text);
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw writeRefusal.constraint(broken, -1);
+        }
+        text.appendTo(sink);
+    }
+
+    private void writeSpecial(StringBuilder sink, double value) {
+        boolean nan = Double.isNaN(value);
+        String text = nan ? ".nan" : value > 0 ? ".inf" : "-.inf";
+        Formats.special(grammar, writeRefusal, text, nan ? grammar.nan : grammar.infinity);
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw writeRefusal.constraint(broken, -1);
+        }
+        sink.append(text);
+    }
+
+    /** The first bound {@code value} breaks, or null; a {@code float} judged as the {@code double} it widens to. */
+    private Constraint judge(double value) {
+        if (hasMin && !(value >= min)) {
+            return Constraint.MIN;
+        }
+        if (hasExclusiveMin && !(value > exclusiveMin)) {
+            return Constraint.EXCLUSIVE_MIN;
+        }
+        if (hasMax && !(value <= max)) {
+            return Constraint.MAX;
+        }
+        if (hasExclusiveMax && !(value < exclusiveMax)) {
+            return Constraint.EXCLUSIVE_MAX;
+        }
+        return null;
+    }
+
+    /**
+     * The options of a {@link FloatFormat}, each off or unset until given, and its refusals, each the library's until
+     * given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so may
+     * {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     */
+    public static final class Builder {
+
+        private boolean plusSign;
+        private boolean leadingPoint;
+        private boolean separators;
+        private boolean leadingZeros;
+        private boolean exponentRefused;
+        private boolean nan;
+        private boolean infinity;
+        private boolean hexFloats;
+        private boolean overflowRefused;
+        private Integer integerDigits;
+        private Integer decimalIntegerDigits;
+        private Integer fractionDigits;
+        private int minLength;
+        private int maxLength = NumberGrammar.DEFAULT_MAX_LENGTH;
+        private boolean hasMin;
+        private double min;
+        private boolean hasExclusiveMin;
+        private double exclusiveMin;
+        private boolean hasMax;
+        private double max;
+        private boolean hasExclusiveMax;
+        private double exclusiveMax;
+        private ReadRefusal readRefusal = ReadRefusal.throwing();
+        private WriteRefusal writeRefusal = WriteRefusal.throwing();
+
+        private Builder() {
+        }
+
+        /** As {@link NumberGrammar.Builder#allowPlusSign}. */
+        public Builder allowPlusSign(boolean allow) {
+            plusSign = allow;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#allowLeadingPoint}. */
+        public Builder allowLeadingPoint(boolean allow) {
+            leadingPoint = allow;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#allowSeparators}, in a hex float's digits too. */
+        public Builder allowSeparators(boolean allow) {
+            separators = allow;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#allowLeadingZeros}. */
+        public Builder allowLeadingZeros(boolean allow) {
+            leadingZeros = allow;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#refuseExponent}; a write then writes every value plain. */
+        public Builder refuseExponent(boolean refuse) {
+            exponentRefused = refuse;
+            return this;
+        }
+
+        /**
+         * Whether {@code .nan} is read, and NaN written. Off, it is refused as syntax, as a grammar refuses a special
+         * value it does not allow. With {@link #allowInfinity} it is the grammar's {@code allowSpecialValues}.
+         */
+        public Builder allowNan(boolean allow) {
+            nan = allow;
+            return this;
+        }
+
+        /** Whether {@code .inf} and {@code .infinity} are read, signed or not, and the infinities written. */
+        public Builder allowInfinity(boolean allow) {
+            infinity = allow;
+            return this;
+        }
+
+        /**
+         * Whether a {@code hex-float} is read: {@code 0x1.8p3}, its {@code p} exponent required. A text that opens with
+         * {@code 0x} after its sign is then read as one, and refused as one. A hex float's {@code p} is no decimal's
+         * exponent, and {@link #refuseExponent} does not refuse it. None is written.
+         */
+        public Builder allowHexFloats(boolean allow) {
+            hexFloats = allow;
+            return this;
+        }
+
+        /** As {@link NumberParser.Builder#refuseOverflow}. It changes no write: no finite value's text overflows. */
+        public Builder refuseOverflow(boolean refuse) {
+            overflowRefused = refuse;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#maxIntegerDigits}. */
+        public Builder maxIntegerDigits(int digits) {
+            integerDigits = digits;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#maxDecimalIntegerDigits}. */
+        public Builder maxDecimalIntegerDigits(int digits) {
+            decimalIntegerDigits = digits;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#maxFractionDigits}: a write refuses a value of more places, and rounds none. */
+        public Builder maxFractionDigits(int digits) {
+            fractionDigits = digits;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#minLength}. */
+        public Builder minLength(int codePoints) {
+            minLength = codePoints;
+            return this;
+        }
+
+        /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
+        public Builder maxLength(int codePoints) {
+            maxLength = codePoints;
+            return this;
+        }
+
+        /** The least value admitted, not NaN. */
+        public Builder min(double min) {
+            this.min = notNaN(min, "min");
+            hasMin = true;
+            return this;
+        }
+
+        /** The value every value admitted is greater than, not NaN. */
+        public Builder exclusiveMin(double exclusiveMin) {
+            this.exclusiveMin = notNaN(exclusiveMin, "exclusiveMin");
+            hasExclusiveMin = true;
+            return this;
+        }
+
+        /** The greatest value admitted, not NaN. */
+        public Builder max(double max) {
+            this.max = notNaN(max, "max");
+            hasMax = true;
+            return this;
+        }
+
+        /** The value every value admitted is less than, not NaN. */
+        public Builder exclusiveMax(double exclusiveMax) {
+            this.exclusiveMax = notNaN(exclusiveMax, "exclusiveMax");
+            hasExclusiveMax = true;
+            return this;
+        }
+
+        private static double notNaN(double bound, String option) {
+            if (Double.isNaN(bound)) {
+                throw new IllegalArgumentException(option + " is NaN, which bounds nothing");
+            }
+            return bound;
+        }
+
+        /** What a read throws in place of a value it refuses. */
+        public Builder readRefusal(ReadRefusal refusal) {
+            readRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /** What a write throws in place of a value it refuses. */
+        public Builder writeRefusal(WriteRefusal refusal) {
+            writeRefusal = Objects.requireNonNull(refusal, "refusal");
+            return this;
+        }
+
+        /**
+         * The format of these options and refusals.
+         *
+         * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
+         *         ({@link NumberGrammar.Builder#build()}), or where the bounds admit no value
+         */
+        public FloatFormat build() {
+            NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
+                    .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowLeadingZeros(leadingZeros)
+                    .refuseExponent(exponentRefused).specialValues(nan, infinity).minLength(minLength)
+                    .maxLength(maxLength);
+            if (integerDigits != null) {
+                grammar.maxIntegerDigits(integerDigits);
+            }
+            if (decimalIntegerDigits != null) {
+                grammar.maxDecimalIntegerDigits(decimalIntegerDigits);
+            }
+            if (fractionDigits != null) {
+                grammar.maxFractionDigits(fractionDigits);
+            }
+            boolean lowerExclusive = hasExclusiveMin && (!hasMin || exclusiveMin >= min);
+            boolean upperExclusive = hasExclusiveMax && (!hasMax || exclusiveMax <= max);
+            boolean hasLower = hasMin || hasExclusiveMin;
+            boolean hasUpper = hasMax || hasExclusiveMax;
+            double lower = lowerExclusive ? exclusiveMin : min;
+            double upper = upperExclusive ? exclusiveMax : max;
+            if (hasLower && hasUpper && (lower > upper || lower == upper && (lowerExclusive || upperExclusive))) {
+                throw new IllegalArgumentException("the bounds leave no value between them");
+            }
+            return new FloatFormat(this, grammar.build());
+        }
+    }
+}
