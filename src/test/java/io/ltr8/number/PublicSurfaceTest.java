@@ -135,7 +135,7 @@ class PublicSurfaceTest {
         assertEquals(Set.of("constraint()", "bound()"), publicMethods(NumberConstraintException.class));
         assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
         assertEquals(Set.of(), publicMethods(NumberParserException.class));
-        assertEquals(List.of("EXPONENT", "RANGE"),
+        assertEquals(List.of("EXPONENT", "RANGE", "WIDTH"),
                 Arrays.stream(NumberLimitException.Limit.values()).map(Enum::name).toList());
     }
 }

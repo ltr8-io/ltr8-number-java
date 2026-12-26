@@ -245,6 +245,7 @@ class HubVectorsTest {
         return switch (limit) {
             case RANGE -> text.startsWith("-") ? Long.MIN_VALUE : Long.MAX_VALUE;
             case EXPONENT -> text.toLowerCase(Locale.ROOT).contains("e-") ? -6_176 : 6_144;
+            case WIDTH -> 32;
         };
     }
 

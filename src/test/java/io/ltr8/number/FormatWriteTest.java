@@ -226,9 +226,36 @@ class FormatWriteTest {
         return value;
     }
 
+    /**
+     * The value a float format's write writes for {@code value}: a value of the format's width, a {@code float} under
+     * binary64 widened and a {@code double} under binary32 narrowed, which the caller has seen a {@code float} holds.
+     */
+    private static Object ofWidth(Object format, Object value) {
+        if (format instanceof FloatFormat f) {
+            boolean b32 = f.width() == FloatFormat.Width.BINARY32;
+            if (b32 && value instanceof Double d) {
+                return (float) (double) d;
+            }
+            if (!b32 && value instanceof Float g) {
+                return (double) (float) g;
+            }
+        }
+        return value;
+    }
+
+    /** Whether {@code format} is of binary32 and {@code value} a {@code double} no {@code float} holds exactly. */
+    static boolean wider(Object format, Object value) {
+        return format instanceof FloatFormat f && f.width() == FloatFormat.Width.BINARY32 && value instanceof Double d
+                && !d.isNaN() && (double) (float) (double) d != d;
+    }
+
     /** The write of {@code value} answers what a read of its text answers: the text, or the read's own refusal. */
     private static void assertAgrees(Format format, Object value) {
-        String text = expectedText(value, format.exponentRefused());
+        if (wider(format.format(), value)) {
+            assertEquals("limit WIDTH 32 -1", written(format.format(), value), format.name() + ": " + value);
+            return;
+        }
+        String text = expectedText(ofWidth(format.format(), value), format.exponentRefused());
         String read = read(format.format(), value, text);
         String written = written(format.format(), value);
         String what = format.name() + ": " + value.getClass().getSimpleName() + " " + key(value) + " as " + text;
@@ -398,6 +425,22 @@ class FormatWriteTest {
                 .exclusiveMax(1e300).build(), false));
         formats.add(Format.of("float, both refused, no exponent", FloatFormat.builder().refuseSubnormal(true)
                 .refuseNegativeZero(true).refuseExponent(true).maxLength(1_024).build(), true));
+        FloatFormat.Width b32 = FloatFormat.Width.BINARY32;
+        formats.add(Format.of("float32", FloatFormat.builder().width(b32).build(), false));
+        formats.add(Format.of("float32, special values", FloatFormat.builder().width(b32).allowNan(true)
+                .allowInfinity(true).build(), false));
+        formats.add(Format.of("float32, widest", FloatFormat.builder().width(b32).refuseExponent(true).maxLength(1_024)
+                .build(), true));
+        formats.add(Format.of("float32, refuseOverflow, both refused", FloatFormat.builder().width(b32)
+                .refuseOverflow(true).refuseSubnormal(true).refuseNegativeZero(true).allowHexFloats(true).build(),
+                false));
+        formats.add(Format.of("float32, bounds no float holds", FloatFormat.builder().width(b32).allowNan(true)
+                .allowInfinity(true).min(new BigDecimal("-0.1")).exclusiveMax(new BigDecimal("1e30")).build(), false));
+        formats.add(Format.of("float32, exclusive bounds no float holds", FloatFormat.builder().width(b32)
+                .exclusiveMin(new BigDecimal("-1e-40")).max(new BigDecimal("123.456")).build(), false));
+        formats.add(Format.of("float64, bounds no double holds", FloatFormat.builder().allowNan(true)
+                .allowInfinity(true).min(new BigDecimal("-0.1")).exclusiveMax(new BigDecimal("1e300"))
+                .exclusiveMin(new BigDecimal("-0.30000000000000000001")).build(), false));
         return formats;
     }
 
@@ -418,6 +461,7 @@ class FormatWriteTest {
     private static final IntegerFormat INTEGER = IntegerFormat.builder().build();
     private static final DecimalFormat DECIMAL = DecimalFormat.builder().build();
     private static final FloatFormat FLOAT = FloatFormat.builder().build();
+    private static final FloatFormat FLOAT32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).build();
     private static final FloatFormat SPECIALS = FloatFormat.builder().allowNan(true).allowInfinity(true).build();
     private static final DecimalFormat DECIMAL_NO_EXPONENT = DecimalFormat.builder().refuseExponent(true).build();
     private static final FloatFormat FLOAT_NO_EXPONENT = FloatFormat.builder().refuseExponent(true).build();
@@ -441,8 +485,13 @@ class FormatWriteTest {
             {1e21f, "1e+21"}, {Float.MAX_VALUE, "3.4028235e+38"}, {Float.MIN_VALUE, "1e-45"},
             {Float.MIN_NORMAL, "1.1754944e-38"}, {-0f, "-0"}};
         for (Object[] c : cases) {
-            assertEquals("text " + c[1], written(FLOAT, c[0]), c[1].toString());
+            assertEquals("text " + c[1], written(FLOAT32, c[0]), c[1].toString());
+            assertEquals("text " + c[1], written(FLOAT32, (double) (float) c[0]), "a double a float holds");
         }
+        assertEquals("text 0.10000000149011612", written(FLOAT, 0.1f), "under binary64, the double it widens to");
+        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 0.1), "no float holds the double 0.1");
+        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 1e300));
+        assertEquals("limit WIDTH 32 -1", written(FLOAT32, Double.MIN_VALUE));
     }
 
     @Test
@@ -450,7 +499,7 @@ class FormatWriteTest {
         assertEquals("4.9E-324", Double.toString(Double.MIN_VALUE));
         assertEquals("text 5e-324", written(FLOAT, Double.MIN_VALUE));
         assertEquals("1.4E-45", Float.toString(Float.MIN_VALUE));
-        assertEquals("text 1e-45", written(FLOAT, Float.MIN_VALUE));
+        assertEquals("text 1e-45", written(FLOAT32, Float.MIN_VALUE));
     }
 
     @Test
@@ -529,6 +578,10 @@ class FormatWriteTest {
         assertEquals(12.0, every.readDouble("0x1.8p3"));
         assertEquals(-12.0, every.readDouble("-0x1.8p3"));
         assertEquals(12.0f, every.readFloat("0x1.8p3"));
+        FloatFormat every32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).allowHexFloats(true).build();
+        assertEquals(0x1.fffffep127f, every32.readFloat("0x1.fffffep127"), "a binary32 hex float is read as one");
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(0x1.000004p0f)), read(every32, 1.0f,
+                "0x1.000003p0"), "rounded once to a float, ties to even");
         assertEquals(1234.5, every.readDouble("1_234.5"));
         assertEquals(Double.POSITIVE_INFINITY, every.readDouble(".inf"));
         assertEquals(0x1.fffffffffffffp1023, every.readDouble("0x1.fffffffffffffp1023"));
@@ -540,7 +593,11 @@ class FormatWriteTest {
         assertEquals("syntax CHARACTER 1", read(noExponent, 1.0, "1e3"));
         FloatFormat overflow = FloatFormat.builder().allowHexFloats(true).refuseOverflow(true).build();
         assertEquals("constraint REFUSE_OVERFLOW -1", read(overflow, 1.0, "0x1p1024"));
-        assertEquals("constraint REFUSE_OVERFLOW -1", read(overflow, 1.0f, "0x1p128"));
+        assertEquals("limit WIDTH 32 0", read(overflow, 1.0f, "0x1p128"), "under binary64, a double no float holds");
+        FloatFormat overflow32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).allowHexFloats(true)
+                .refuseOverflow(true).build();
+        assertEquals("constraint REFUSE_OVERFLOW -1", read(overflow32, 1.0f, "0x1p128"));
+        assertEquals("constraint REFUSE_OVERFLOW -1", read(overflow32, 1.0, "1e39"), "the double read overflows too");
         assertEquals("constraint REFUSE_OVERFLOW -1", read(overflow, 1.0, "1e309"));
     }
 
@@ -632,8 +689,88 @@ class FormatWriteTest {
         assertEquals("constraint MAX -1", written(max, Math.nextUp(0.1)));
         assertEquals("value " + Long.toHexString(Double.doubleToLongBits(0.1)), read(max, 1.0,
                 "0.10000000000000000555"), "a text above 0.1 that reads as the double 0.1 is within it");
-        assertEquals("constraint MAX -1", written(max, 0.1f), "the float 0.1 is above the double 0.1");
-        assertEquals("constraint MAX -1", read(max, 1.0f, "0.1"));
+        assertEquals("constraint MAX -1", written(max, 0.1f), "under binary64 the float 0.1 is above the double 0.1");
+        // Under binary32 the bound is rounded to a float too, so the float nearest 0.1 is within a max of 0.1.
+        FloatFormat.Builder b32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32);
+        FloatFormat max32 = b32.max(new BigDecimal("0.1")).build();
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(0.1f)), read(max32, 1.0f, "0.1"));
+        assertEquals("value " + Long.toHexString(Double.doubleToLongBits(0.1f)), read(max32, 1.0, "0.1"));
+        assertEquals("text 0.1", written(max32, 0.1f));
+        assertEquals("constraint MAX -1", written(max32, Math.nextUp(0.1f)));
+        assertEquals("text 0.1", written(FloatFormat.builder().width(FloatFormat.Width.BINARY32).max(0.1).build(),
+                0.1f), "a double bound is rounded to the float nearest it");
+        FloatFormat below = FloatFormat.builder().width(FloatFormat.Width.BINARY32)
+                .exclusiveMax(new BigDecimal("0.1")).build();
+        assertEquals("constraint EXCLUSIVE_MAX -1", read(below, 1.0f, "0.0999999999"),
+                "a text below 0.1 that rounds to the float nearest 0.1 is not below it");
+        assertEquals("constraint EXCLUSIVE_MAX -1", read(below, 1.0, "0.0999999999"));
+        assertFalse(below.isValid("0.0999999999"));
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(Math.nextDown(0.1f))), read(below, 1.0f,
+                "0.099999994"));
+    }
+
+    @Test
+    void aBoundIsRoundedOnceToTheWidthStraightFromItsDecimal() {
+        // 1 + 2^-24 + 2^-60: above the midpoint of 1 and the next float, and nearer the midpoint than any other double.
+        BigDecimal above = BigDecimal.ONE.add(BigDecimal.ONE.divide(BigDecimal.valueOf(2).pow(24)))
+                .add(BigDecimal.ONE.divide(BigDecimal.valueOf(2).pow(60)));
+        assertEquals(1.0f, (float) above.doubleValue(), "through a double, the tie goes to the even float, 1");
+        assertEquals(Math.nextUp(1.0f), above.floatValue(), "straight to a float, it is the next one up");
+        FloatFormat max = FloatFormat.builder().width(FloatFormat.Width.BINARY32).max(above).build();
+        assertEquals("text 1.0000001", written(max, Math.nextUp(1.0f)));
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(Math.nextUp(1.0f))), read(max, 1.0f,
+                "1.0000001"));
+        FloatFormat max64 = FloatFormat.builder().max(above).build();
+        assertEquals("constraint MAX -1", written(max64, (double) Math.nextUp(1.0f)), "binary64 holds its own nearest");
+        assertEquals("text 1.0000000596046448", written(max64, 1 + 0x1p-24));
+        assertEquals("text 1", written(max64, 1.0));
+    }
+
+    @Test
+    void theBuilderRefusesBoundsThatLeaveNoValueOfTheWidth() {
+        FloatFormat.Width b32 = FloatFormat.Width.BINARY32;
+        IllegalArgumentException far = assertThrows(IllegalArgumentException.class,
+                () -> FloatFormat.builder().width(b32).max(new BigDecimal("1e39")).build());
+        assertEquals("max rounds to an infinity, past the greatest finite binary32", far.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().width(b32).min(1e39).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> FloatFormat.builder().exclusiveMax(new BigDecimal("1e309")).build());
+        FloatFormat.builder().width(b32).max(Double.POSITIVE_INFINITY).build();
+        FloatFormat.builder().max(new BigDecimal("1e39")).build();
+        // 0.1 and 0.10000000001 are one float, so nothing is between two exclusive bounds at it.
+        assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().width(b32)
+                .exclusiveMin(new BigDecimal("0.1")).exclusiveMax(new BigDecimal("0.10000000001")).build());
+        FloatFormat.builder().exclusiveMin(new BigDecimal("0.1")).exclusiveMax(new BigDecimal("0.10000000001")).build();
+        float f = 0.1f;
+        assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().width(b32).exclusiveMin(f)
+                .exclusiveMax(Math.nextUp(f)).build(), "adjacent floats leave none between them");
+        FloatFormat one = FloatFormat.builder().width(b32).exclusiveMin(f).exclusiveMax(Math.nextUp(Math.nextUp(f)))
+                .build();
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(Math.nextUp(f))), read(one, 1.0f,
+                "0.10000001"));
+        FloatFormat.builder().width(b32).min(f).max(new BigDecimal("0.1")).build();
+        assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().width(b32).min(f)
+                .exclusiveMax(new BigDecimal("0.1")).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> FloatFormat.builder().exclusiveMin(Double.POSITIVE_INFINITY).build());
+        assertThrows(NullPointerException.class, () -> FloatFormat.builder().width(null));
+        assertEquals(FloatFormat.Width.BINARY64, FloatFormat.builder().build().width());
+    }
+
+    @Test
+    void aBinary64FormatsFloatReadAnswersOnlyAValueAFloatHolds() {
+        assertEquals("limit WIDTH 32 0", read(FLOAT, 1.0f, "0.1"));
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(0.5f)), read(FLOAT, 1.0f, "0.5"));
+        assertEquals("value " + Integer.toHexString(Float.floatToIntBits(0.1f)), read(FLOAT, 1.0f,
+                "0.10000000149011612"));
+        assertEquals("limit WIDTH 32 1", refusal(assertThrows(NumberLimitException.class,
+                () -> FLOAT.readFloat("[0.1]", 1, 4))));
+        FloatFormat max = FloatFormat.builder().max(0).build();
+        assertEquals("limit WIDTH 32 0", read(max, 1.0f, "0.1"), "the width before the bounds");
+        assertEquals("constraint MAX -1", read(max, 1.0f, "0.5"));
+        assertEquals(java.util.OptionalDouble.empty(), FLOAT.tryReadFloat("0.1"));
+        assertEquals(java.util.OptionalDouble.of(0.5), FLOAT.tryReadFloat("0.5"));
+        assertTrue(FLOAT.isValid("0.1"), "the check is the double's");
     }
 
     @Test
@@ -847,7 +984,7 @@ class FormatWriteTest {
         assertEquals(union(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)",
                 "Builder builder()")), checks("Optional BigDecimal")), surface(DecimalFormat.class));
         assertEquals(union(union(reads("float", "double"), Set.of("void write(StringBuilder, float)",
-                "void write(StringBuilder, double)", "Builder builder()")),
+                "void write(StringBuilder, double)", "Builder builder()", "Width width()")),
                 checks("OptionalDouble Float", "OptionalDouble Double")), surface(FloatFormat.class));
         for (Class<?> type : List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class)) {
             assertTrue(Modifier.isFinal(type.getModifiers()));
@@ -879,7 +1016,9 @@ class FormatWriteTest {
                 "Builder allowInfinity(boolean)", "Builder allowHexFloats(boolean)", "Builder refuseOverflow(boolean)",
                 "Builder refuseSubnormal(boolean)", "Builder refuseNegativeZero(boolean)",
                 "Builder min(double)", "Builder exclusiveMin(double)", "Builder max(double)",
-                "Builder exclusiveMax(double)", "FloatFormat build()")), surface(FloatFormat.Builder.class));
+                "Builder exclusiveMax(double)", "Builder min(BigDecimal)", "Builder exclusiveMin(BigDecimal)",
+                "Builder max(BigDecimal)", "Builder exclusiveMax(BigDecimal)", "Builder width(Width)",
+                "FloatFormat build()")), surface(FloatFormat.Builder.class));
     }
 
     @Test

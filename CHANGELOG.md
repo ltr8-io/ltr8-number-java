@@ -51,6 +51,13 @@ port; its patch is this port's own.
   `BigDecimal`s. `write(sink, numerator, denominator)` and `write(sink, real, imaginary)` write a
   caller's type by its parts, under the same rule; a denominator of zero or less is refused as the
   read refuses its text.
+- On the same branch, `FloatFormat` is of one IEEE 754 type, its `width`, `BINARY64` until given or
+  `BINARY32`. A text and each bound, a `BigDecimal` or a `double`, are rounded once to it, and the
+  bounds, the overflow, a subnormal and a negative zero are judged in it. Under `BINARY64` a
+  `float` read answers only a value a `float` holds, and under `BINARY32` a `double` write writes
+  only one; any other is refused as the new limit `WIDTH`. A `switch` over
+  `NumberLimitException.Limit` with no `default` must name it. A `float` written to a `BINARY64`
+  format is the `double` it widens to.
 - On the same branch, `FloatFormat`'s `refuseSubnormal` and `refuseNegativeZero`, off until given,
   refuse a subnormal of the value's type and a negative zero, on a read and on a write, as the
   new constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged after the bounds. A

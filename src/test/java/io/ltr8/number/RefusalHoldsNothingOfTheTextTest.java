@@ -103,7 +103,9 @@ class RefusalHoldsNothingOfTheTextTest {
                         (t, b, e, r) -> bound(even).floatRefusal(as(r)).build().parseBinary32(t, b, e)),
                 // The two constraints of a FloatFormat alone, which takes no NumberRefusal.
                 new Case("7e-322", () -> REFUSING.readDouble("7e-322"), (t, b, e, r) -> REFUSING.readDouble(t, b, e)),
-                new Case("-0e-7", () -> REFUSING.readFloat("-0e-7"), (t, b, e, r) -> REFUSING.readFloat(t, b, e)));
+                new Case("-0e-7", () -> REFUSING.readFloat("-0e-7"), (t, b, e, r) -> REFUSING.readFloat(t, b, e)),
+                // A binary64 format's float read of a value no float holds: the limit WIDTH.
+                new Case("0.7", () -> REFUSING.readFloat("0.7"), (t, b, e, r) -> REFUSING.readFloat(t, b, e)));
     }
 
     @Test
@@ -137,7 +139,7 @@ class RefusalHoldsNothingOfTheTextTest {
         // A writer's MAX_INTEGER_DIGITS is no read's: aWritersRefusalHoldsNothingOfTheValue has it.
         assertEquals(EnumSet.complementOf(EnumSet.of(Constraint.MAX_INTEGER_DIGITS)), constraints);
         assertEquals(EnumSet.allOf(Limit.class), limits);
-        assertEquals(120, refusals);
+        assertEquals(125, refusals);
     }
 
     /** A writer's refusal holds nothing of the value: its figure alone, and no cause. */

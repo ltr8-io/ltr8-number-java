@@ -139,15 +139,16 @@ class TsonTieTest {
 
     static FloatFormat configure(FloatFacets facets) {
         // TSON's four facets admit when true; the family's two refusing options are off until given.
-        FloatFormat.Builder builder = FloatFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
+        FloatFormat.Builder builder = FloatFormat.builder().width(facets.format() == Format.BINARY32
+                ? FloatFormat.Width.BINARY32 : FloatFormat.Width.BINARY64).allowPlusSign(true).allowLeadingPoint(true)
                 .allowSeparators(true).allowHexFloats(true).allowNan(facets.allowNan())
                 .allowInfinity(facets.allowInfinity()).refuseSubnormal(!facets.allowSubnormal())
                 .refuseNegativeZero(!facets.allowNegativeZero()).maxLength(1_024);
-        // A float's bounds are doubles: a bound as written, 0.1, is held as the double nearest it.
-        facets.min().ifPresent(m -> builder.min(m.doubleValue()));
-        facets.exclusiveMin().ifPresent(m -> builder.exclusiveMin(m.doubleValue()));
-        facets.max().ifPresent(m -> builder.max(m.doubleValue()));
-        facets.exclusiveMax().ifPresent(m -> builder.exclusiveMax(m.doubleValue()));
+        // A bound as written, 0.1, is rounded once to the facets' width by the format: no check is left here.
+        facets.min().ifPresent(builder::min);
+        facets.exclusiveMin().ifPresent(builder::exclusiveMin);
+        facets.max().ifPresent(builder::max);
+        facets.exclusiveMax().ifPresent(builder::exclusiveMax);
         return builder.build();
     }
 
@@ -190,6 +191,10 @@ class TsonTieTest {
      * not read is refused here, at configuration, and not at a read.
      */
     static Tie tie(Object format, Class<?> type) throws ReflectiveOperationException {
+        // TSON binds a value to its own type or a wider one, never a narrower: a binary64 is no float.
+        if (format instanceof FloatFormat f && f.width() == FloatFormat.Width.BINARY64 && type == float.class) {
+            throw new NoSuchMethodException("a binary64 into a float narrows");
+        }
         MethodHandles.Lookup lookup = MethodHandles.publicLookup();
         Class<?> of = format.getClass();
         MethodHandle read = lookup.findVirtual(of, readOf(type), methodType(type, CharSequence.class))
@@ -684,5 +689,37 @@ class TsonTieTest {
                 () -> { float unused = (float) tie.read().invokeExact((CharSequence) ".nan"); });
         assertEquals(0.0f, configure(FloatFacets.of(Format.BINARY32)).readFloat("1e-50"),
                 "with every facet true, nothing is refused: an underflow is a zero");
+    }
+
+    @Test
+    void theWidthIsTsonsAndABoundAsWrittenIsRoundedOnceToIt() throws Throwable {
+        FloatFacets below = new FloatFacets(Format.BINARY32, Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new BigDecimal("0.1")), false, false, true, true);
+        FloatFormat format = configure(below);
+        assertEquals(FloatFormat.Width.BINARY32, format.width());
+        Tie floats = tie(format, float.class);
+        Tie doubles = tie(format, double.class);
+        assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                () -> { float unused = (float) floats.read().invokeExact((CharSequence) "0.0999999999"); }).constraint());
+        assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                () -> { double unused = (double) doubles.read().invokeExact((CharSequence) "0.0999999999"); })
+                .constraint());
+        java.util.Random random = new java.util.Random(43);
+        for (int i = 0; i < 2_000; i++) {
+            String text = "0.0" + random.nextInt(900_000_000);
+            float f = (float) floats.read().invokeExact((CharSequence) text);
+            double d = (double) doubles.read().invokeExact((CharSequence) text);
+            assertEquals(Double.doubleToRawLongBits(f), Double.doubleToRawLongBits(d), "one value, two types: " + text);
+        }
+        StringBuilder sink = new StringBuilder();
+        doubles.write().invokeExact(sink, (double) Math.nextDown(0.1f));
+        assertEquals("0.099999994", sink.toString());
+        assertEquals(NumberLimitException.Limit.WIDTH, assertThrows(NumberLimitException.class,
+                () -> { doubles.write().invokeExact(new StringBuilder(), 0.05); }).limit());
+        assertThrows(NoSuchMethodException.class, () -> tie(configure(FloatFacets.of(Format.BINARY64)), float.class),
+                "a binary64 is not bound to a float");
+        FloatFacets max = new FloatFacets(Format.BINARY32, Optional.empty(), Optional.empty(),
+                Optional.of(new BigDecimal("0.1")), Optional.empty(), false, false, true, true);
+        assertEquals(0.1f, (float) tie(configure(max), float.class).read().invokeExact((CharSequence) "0.1"));
     }
 }

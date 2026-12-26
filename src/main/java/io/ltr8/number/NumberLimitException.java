@@ -32,7 +32,15 @@ public final class NumberLimitException extends NumberParserException {
          * number's first character. In a read of {@link IntegerFormat} of a narrower integer, the range is that
          * type's, and the bound the end of it, {@link Integer#MAX_VALUE} for an {@code int}.
          */
-        RANGE
+        RANGE,
+
+        /**
+         * In a {@code float} read of a {@link FloatFormat} of {@link FloatFormat.Width#BINARY64}, or a {@code double}
+         * write to one of {@link FloatFormat.Width#BINARY32}, the value is not exactly a {@code float}: it needs the
+         * wider type. The bound is 32, the width in bits of the type that does not hold it, and the index is the
+         * number's first character on a read.
+         */
+        WIDTH
     }
 
     private final Limit limit;
@@ -45,6 +53,7 @@ public final class NumberLimitException extends NumberParserException {
                     + NumberParser.LEAST_EXPONENT + " to " + NumberParser.GREATEST_EXPONENT;
             case RANGE -> "a value at index " + index + " past " + bound + ", the end of the range " + holder(bound)
                     + " holds";
+            case WIDTH -> "a value that no binary" + bound + " holds exactly";
         });
         this.limit = limit;
         this.bound = bound;

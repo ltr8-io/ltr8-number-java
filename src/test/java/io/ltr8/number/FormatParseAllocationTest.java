@@ -29,6 +29,8 @@ class FormatParseAllocationTest {
             .allowRadixPrefixes(true).build();
     private static final IntegerFormat BOUNDED = IntegerFormat.builder().min(0).max(1_000).build();
     private static final FloatFormat FLOATS = FloatFormat.builder().allowHexFloats(true).build();
+    private static final FloatFormat FLOATS32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32)
+            .allowHexFloats(true).build();
     private static final NumberParser PARSER = NumberParser.builder(NumberGrammar.JSON).build();
     private static final DecimalFormat DECIMALS = DecimalFormat.builder().build();
 
@@ -137,8 +139,12 @@ class FormatParseAllocationTest {
                 () -> doubleSink = PARSER.parseDouble("-122.4194155"));
         ledger.sameAs("readDouble ranged", () -> doubleSink = FLOATS.readDouble(BUFFER, 19, 31),
                 () -> doubleSink = PARSER.parseDouble(BUFFER, 19, 31));
-        ledger.sameAs("readFloat \"-122.4194155\"", () -> floatSink = FLOATS.readFloat("-122.4194155"),
+        ledger.sameAs("readFloat \"-122.4194155\", binary32", () -> floatSink = FLOATS32.readFloat("-122.4194155"),
                 () -> floatSink = PARSER.parseBinary32("-122.4194155"));
+        ledger.sameAs("readDouble \"-122.4194155\", binary32", () -> doubleSink = FLOATS32.readDouble("-122.4194155"),
+                () -> doubleSink = PARSER.parseBinary32("-122.4194155"));
+        ledger.sameAs("readFloat \"0x1.8p3\" ranged, binary64", () -> floatSink = FLOATS.readFloat(BUFFER, 32, 39),
+                () -> doubleSink = PARSER.parseHexFloat(BUFFER, 32, 39));
         ledger.sameAs("readDouble \"0x1.8p3\" ranged", () -> doubleSink = FLOATS.readDouble(BUFFER, 32, 39),
                 () -> doubleSink = PARSER.parseHexFloat(BUFFER, 32, 39));
     }
@@ -287,14 +293,16 @@ class FormatParseAllocationTest {
 
     private static final FloatFormat REFUSING = FloatFormat.builder().allowHexFloats(true).refuseSubnormal(true)
             .refuseNegativeZero(true).build();
+    private static final FloatFormat REFUSING32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32)
+            .allowHexFloats(true).refuseSubnormal(true).refuseNegativeZero(true).build();
 
     @Test
     void refusingASubnormalAndANegativeZeroCostsNothingOnAValueAdmitted() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refuseSubnormal and refuseNegativeZero");
         ledger.sameAs("readDouble \"-122.4194155\" ranged, both refused", () -> doubleSink = REFUSING.readDouble(BUFFER,
                 19, 31), () -> doubleSink = FLOATS.readDouble(BUFFER, 19, 31));
-        ledger.sameAs("readFloat \"-122.4194155\" ranged, both refused", () -> floatSink = REFUSING.readFloat(BUFFER,
-                19, 31), () -> floatSink = FLOATS.readFloat(BUFFER, 19, 31));
+        ledger.sameAs("readFloat \"-122.4194155\" ranged, both refused", () -> floatSink = REFUSING32.readFloat(
+                BUFFER, 19, 31), () -> floatSink = FLOATS32.readFloat(BUFFER, 19, 31));
         ledger.sameAs("readDouble \"0x1.8p3\" ranged, both refused", () -> doubleSink = REFUSING.readDouble(BUFFER,
                 32, 39), () -> doubleSink = FLOATS.readDouble(BUFFER, 32, 39));
         ledger.sameAs("isValid \"-122.4194155\" ranged, both refused", () -> sink = REFUSING.isValid(BUFFER, 19, 31),

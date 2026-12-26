@@ -576,7 +576,7 @@ Each builder has only the switches that mean something for its family, named as 
 |---|---|
 | `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
 | `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
-| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `double` |
+| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
 
 An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
 radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
@@ -586,15 +586,33 @@ refuse it.
 
 A `min` and an `exclusiveMin` may both be set, and so may a `max` and an `exclusiveMax`: each is judged, and a value
 that breaks one is refused for that one, so a refusal names `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A
-float's bounds are judged against the value of its type read: `0.1` is within a `max` of `0.1`, and so is every text
-that rounds to the same `double`; a `float` is judged as the `double` it widens to, so the `float` `0.1` is above a
-`max` of `0.1`. NaN breaks every bound. A float format takes no step.
+float format takes no step.
+
+**A float format is of one IEEE 754 type, its `width`**: `BINARY64` until given, or `BINARY32`. A text is rounded
+once to that type, and so is each bound, at `build()`, straight from the value given: a `BigDecimal` from its decimal,
+and a `double` from its own value, so that a decimal written in code as a `double` is rounded twice under
+`BINARY32`, which may differ from once. The bounds, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero` all
+judge a value of that type. So under `BINARY32` the text `0.1` is within a `max` of `0.1`, since both are the
+`float` nearest 0.1, and `0.0999999999` is not below an `exclusiveMax` of `0.1`, since it rounds to that same
+`float`; under `BINARY64` `0.1` is within a `max` of `0.1` and every text that rounds to the same `double` is too.
+NaN breaks every bound. `build()` refuses a finite bound that rounds to an infinity of the width, and bounds that,
+once rounded, leave no value of the width between them, as an `exclusiveMin` and an `exclusiveMax` on adjacent
+`float`s; a `double` bound that is an infinity is kept. `width()` answers the width.
+
+`readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
+as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as
+the limit `WIDTH`, of bound 32 and the number's start as its index, before the bounds, as a narrower integer's read
+is held to its range. A write of a `double` to a `BINARY32` format is refused the same way where no `float` holds it,
+and written in the `float`'s own fewest digits where one does; a write of a `float` to a `BINARY64` format writes the
+`double` it widens to, so `0.1f` is `0.10000000149011612`. A `readString`, a check, a try read and a `String` write
+judge a text as the read of the format's own type does. A hex float is read as `parseHexFloat32` or `parseHexFloat`
+reads it, by the width, and a special value is the same in each.
 
 `refuseSubnormal` and `refuseNegativeZero`, each off until given, refuse a subnormal and a negative zero, as the
-constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value as its type holds it, after the bounds
-and so after `refuseOverflow`, and only where the bounds admit it. A subnormal is a value of no zero below its type's
-least normal magnitude, so `1e-40` is one as a `float` and not as a `double`, and a `readString`, a check or a `String`
-write judges it as a `double`. A text that rounds to zero is a zero and no subnormal: `1e-400` is `0.0` and `-1e-400`
+constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value of the width, after the bounds and so
+after `refuseOverflow`, and only where the bounds admit it. A subnormal is a value of no zero below the width's least
+normal magnitude, so `1e-40` is one under `BINARY32` and not under `BINARY64`, whichever type is read or written. A
+text that rounds to zero is a zero and no subnormal: `1e-400` is `0.0` and `-1e-400`
 is `-0.0`, which `refuseNegativeZero` refuses, as it refuses `-0`, `-0.0`, `-0e5` and `-0x0p0`. A write of either is
 refused the same way, `-0.0` among them. No special value is either. With both off, a format reads and writes as it
 does without them, and neither costs anything on a value admitted.
