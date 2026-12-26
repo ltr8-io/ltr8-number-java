@@ -17,28 +17,28 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 public interface ReadRefusal {
 
     /**
-     * The exception for {@code [begin, end)} of {@code text}, which the read cannot take, for {@code reason}.
+     * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason}.
      *
      * @param index the index into {@code text}, not into the range, that {@code reason} names
      */
-    RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index);
+    RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index);
 
     /**
-     * The exception for {@code [begin, end)} of {@code text}, whose length or value breaks {@code constraint}, the first
+     * The exception for {@code [from, to)} of {@code text}, whose length or value breaks {@code constraint}, the first
      * option in judging order it breaks.
      *
      * @param bound the {@code minLength} or {@code maxLength} the text broke, and -1 for any other constraint
      */
-    RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound);
+    RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint, int bound);
 
     /**
-     * The exception for {@code [begin, end)} of {@code text}, a number whose value is past {@code limit}, which no option
+     * The exception for {@code [from, to)} of {@code text}, a number whose value is past {@code limit}, which no option
      * moves.
      *
      * @param bound the end of the limit's range the value is past
      * @param index the index into {@code text} that {@code limit} names, or -1
      */
-    RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index);
+    RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index);
 
     /**
      * The refusal that answers a {@link NumberSyntaxException}, a {@link NumberConstraintException} or a

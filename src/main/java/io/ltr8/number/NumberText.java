@@ -91,11 +91,11 @@ final class NumberText {
     /** {@code Double.toString} or {@code Float.toString} of a positive finite value, as digits and a point. */
     private static NumberText parse(String jdk, boolean negative) {
         int e = jdk.indexOf('E');
-        int end = e < 0 ? jdk.length() : e;
+        int to = e < 0 ? jdk.length() : e;
         int exponent = e < 0 ? 0 : Integer.parseInt(jdk, e + 1, jdk.length(), 10);
-        StringBuilder all = new StringBuilder(end);
-        int dot = end;
-        for (int i = 0; i < end; i++) {
+        StringBuilder all = new StringBuilder(to);
+        int dot = to;
+        for (int i = 0; i < to; i++) {
             char c = NumberScanner.charAt(jdk, i);
             if (c == '.') {
                 dot = i;

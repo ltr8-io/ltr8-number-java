@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 /**
  * Reads a number's text to the nearest value of one IEEE 754 type, binary32 or binary64, its {@link Width}, and writes
@@ -70,6 +71,8 @@ public final class FloatFormat {
     private final double max;
     private final boolean hasExclusiveMax;
     private final double exclusiveMax;
+    /** Whether the options on a text's length or its digits could refuse a finite value's text. */
+    private final boolean textJudged;
     private final boolean subnormalRefused;
     private final boolean negativeZeroRefused;
     private final ReadRefusal readRefusal;
@@ -84,7 +87,17 @@ public final class FloatFormat {
     /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
     private final NumberParser written;
 
+    /**
+     * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
+     * place its name is given.
+     */
+    public static final FloatFormat STANDARD = builder().build();
+
+    /** The options the format was built of, which no caller holds. */
+    private final Builder options;
+
     private FloatFormat(Builder builder, NumberGrammar grammar) {
+        this.options = builder.copy();
         this.width = builder.width;
         this.binary32 = builder.width == Width.BINARY32;
         this.grammar = grammar;
@@ -108,8 +121,11 @@ public final class FloatFormat {
         this.checksAgain = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.answering(1.0)).floatRefusal(Formats.answering(1.0f)).build();
         this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.reading(Formats.asWritten(writeRefusal)))
-                .floatRefusal(Formats.reading(Formats.asWritten(writeRefusal))).build();
+                .doubleRefusal(Formats.reading(Formats.asWrittenText(writeRefusal)))
+                .floatRefusal(Formats.reading(Formats.asWrittenText(writeRefusal))).build();
+        // No text of a finite value is longer than 25 code points, unless written plain, nor shorter than one.
+        this.textJudged = grammar.exponentRefused || grammar.digitBounds || grammar.minLength > 1
+                || grammar.maxLength < 32;
     }
 
     /** The IEEE 754 type of the format's values: {@link Width#BINARY64} until given. */
@@ -122,13 +138,113 @@ public final class FloatFormat {
         return new Builder();
     }
 
+    /** Whether a {@code +} is read: as {@link Builder#allowPlusSign} was given. */
+    public boolean allowPlusSign() {
+        return options.plusSign;
+    }
+
+    /** Whether a number may open with its point: as {@link Builder#allowLeadingPoint} was given. */
+    public boolean allowLeadingPoint() {
+        return options.leadingPoint;
+    }
+
+    /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
+    public boolean allowSeparators() {
+        return options.separators;
+    }
+
+    /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
+    public boolean allowLeadingZeros() {
+        return options.leadingZeros;
+    }
+
+    /** Whether an exponent is refused: as {@link Builder#refuseExponent} was given. */
+    public boolean refuseExponent() {
+        return options.exponentRefused;
+    }
+
+    /** Whether {@code .nan} is read and NaN written: as {@link Builder#allowNan} was given. */
+    public boolean allowNan() {
+        return options.nan;
+    }
+
+    /** Whether the infinities are read and written: as {@link Builder#allowInfinity} was given. */
+    public boolean allowInfinity() {
+        return options.infinity;
+    }
+
+    /** Whether a {@code hex-float} is read: as {@link Builder#allowHexFloats} was given. */
+    public boolean allowHexFloats() {
+        return options.hexFloats;
+    }
+
+    /** Whether a finite text that rounds to an infinity is refused: as {@link Builder#refuseOverflow} was given. */
+    public boolean refuseOverflow() {
+        return options.overflowRefused;
+    }
+
+    /** Whether a subnormal is refused: as {@link Builder#refuseSubnormal} was given. */
+    public boolean refuseSubnormal() {
+        return options.subnormalRefused;
+    }
+
+    /** Whether a negative zero is refused: as {@link Builder#refuseNegativeZero} was given. */
+    public boolean refuseNegativeZero() {
+        return options.negativeZeroRefused;
+    }
+
+    /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
+    public OptionalInt maxIntegerDigits() {
+        return options.integerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.integerDigits);
+    }
+
+    /** The most digits before a decimal's point, where given: as {@link Builder#maxDecimalIntegerDigits} was given. */
+    public OptionalInt maxDecimalIntegerDigits() {
+        return options.decimalIntegerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.decimalIntegerDigits);
+    }
+
+    /** The most digits after the point, where given: as {@link Builder#maxFractionDigits} was given. */
+    public OptionalInt maxFractionDigits() {
+        return options.fractionDigits == null ? OptionalInt.empty() : OptionalInt.of(options.fractionDigits);
+    }
+
+    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
+    public int minLength() {
+        return options.minLength;
+    }
+
+    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
+    public int maxLength() {
+        return options.maxLength;
+    }
+
+    /** The least value admitted, rounded to the width, a binary32 widened, where given. */
+    public OptionalDouble min() {
+        return hasMin ? OptionalDouble.of(min) : OptionalDouble.empty();
+    }
+
+    /** The value every value admitted is greater than, rounded to the width, a binary32 widened, where given. */
+    public OptionalDouble exclusiveMin() {
+        return hasExclusiveMin ? OptionalDouble.of(exclusiveMin) : OptionalDouble.empty();
+    }
+
+    /** The greatest value admitted, rounded to the width, a binary32 widened, where given. */
+    public OptionalDouble max() {
+        return hasMax ? OptionalDouble.of(max) : OptionalDouble.empty();
+    }
+
+    /** The value every value admitted is less than, rounded to the width, a binary32 widened, where given. */
+    public OptionalDouble exclusiveMax() {
+        return hasExclusiveMax ? OptionalDouble.of(exclusiveMax) : OptionalDouble.empty();
+    }
+
     /** As {@link #readFloat(CharSequence, int, int)}, of the whole of {@code text}. */
     public float readFloat(CharSequence text) {
         return readFloat(text, 0, Formats.length(text));
     }
 
     /**
-     * The value {@code [begin, end)} of {@code text} names, as a {@code float}: under binary32 the {@code float}
+     * The value {@code [from, to)} of {@code text} names, as a {@code float}: under binary32 the {@code float}
      * nearest it, and under binary64 the {@code double} nearest it where a {@code float} holds that exactly.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
@@ -136,25 +252,25 @@ public final class FloatFormat {
      *         binary64, no {@code float} holds it, the limit {@link Limit#WIDTH}
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public float readFloat(CharSequence text, int begin, int end) {
+    public float readFloat(CharSequence text, int from, int to) {
         if (binary32) {
-            float value = hexPrefixed(text, begin, end) ? floats.parseHexFloat32(text, begin, end)
-                    : floats.parseBinary32(text, begin, end);
-            judged(value, text, begin, end);
+            float value = hexPrefixed(text, from, to) ? floats.parseHexFloat32(text, from, to)
+                    : floats.parseBinary32(text, from, to);
+            judged(value, text, from, to);
             return value;
         }
-        double value = toDouble(floats, text, begin, end);
+        double value = toDouble(floats, text, from, to);
         if (!heldByFloat(value)) {
-            throw readRefusal.limit(text, begin, end, Limit.WIDTH, 32, begin);
+            throw readRefusal.limit(text, from, to, Limit.WIDTH, 32, from);
         }
-        judged(value, text, begin, end);
+        judged(value, text, from, to);
         return (float) value;
     }
 
-    private void judged(double value, CharSequence text, int begin, int end) {
+    private void judged(double value, CharSequence text, int from, int to) {
         Constraint broken = judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, begin, end, broken, -1);
+            throw readRefusal.constraint(text, from, to, broken, -1);
         }
     }
 
@@ -169,33 +285,33 @@ public final class FloatFormat {
     }
 
     /**
-     * The value of the format's type nearest the value {@code [begin, end)} of {@code text} names, as a
+     * The value of the format's type nearest the value {@code [from, to)} of {@code text} names, as a
      * {@code double}: a binary32 widened, which a {@code double} holds exactly.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is outside the bounds
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public double readDouble(CharSequence text, int begin, int end) {
-        double value = toDouble(floats, text, begin, end);
-        judged(value, text, begin, end);
+    public double readDouble(CharSequence text, int from, int to) {
+        double value = toDouble(floats, text, from, to);
+        judged(value, text, from, to);
         return value;
     }
 
     /**
-     * Whether the format reads hex floats and {@code [begin, end)} opens as one does, {@code 0x} after an optional sign:
+     * Whether the format reads hex floats and {@code [from, to)} opens as one does, {@code 0x} after an optional sign:
      * the hex float's own grammar then judges it, so that its refusal is the hex float's.
      */
-    private boolean hexPrefixed(CharSequence text, int begin, int end) {
+    private boolean hexPrefixed(CharSequence text, int from, int to) {
         if (!hexFloats) {
             return false;
         }
-        Objects.checkFromToIndex(begin, end, Formats.length(text));
-        int i = begin;
-        if (i < end && (NumberScanner.charAt(text, i) == '-' || NumberScanner.charAt(text, i) == '+')) {
+        Objects.checkFromToIndex(from, to, Formats.length(text));
+        int i = from;
+        if (i < to && (NumberScanner.charAt(text, i) == '-' || NumberScanner.charAt(text, i) == '+')) {
             i++;
         }
-        return i + 1 < end && NumberScanner.charAt(text, i) == '0' && NumberScanner.charAt(text, i + 1) == 'x';
+        return i + 1 < to && NumberScanner.charAt(text, i) == '0' && NumberScanner.charAt(text, i + 1) == 'x';
     }
 
     /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -204,7 +320,7 @@ public final class FloatFormat {
     }
 
     /**
-     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readDouble}, the read of the format's
+     * The text {@code [from, to)} of {@code text}, as written, where {@link #readDouble}, the read of the format's
      * type, admits it: judged by every
      * option, and answered as text and not as a number. A whole {@code String} is answered itself.
      *
@@ -212,9 +328,9 @@ public final class FloatFormat {
      *         {@link NumberParserException}, where {@link #readDouble} refuses the text
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public String readString(CharSequence text, int begin, int end) {
-        readDouble(text, begin, end);
-        return Formats.string(text, begin, end);
+    public String readString(CharSequence text, int from, int to) {
+        readDouble(text, from, to);
+        return Formats.string(text, from, to);
     }
 
     /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -228,8 +344,8 @@ public final class FloatFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
-        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    public Optional<String> tryReadString(CharSequence text, int from, int to) {
+        return isValid(text, from, to) ? Optional.of(Formats.string(text, from, to)) : Optional.empty();
     }
 
     /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -238,14 +354,14 @@ public final class FloatFormat {
     }
 
     /**
-     * Whether {@link #readDouble}, the read of the format's type, admits {@code [begin, end)} of {@code text}, the
+     * Whether {@link #readDouble}, the read of the format's type, admits {@code [from, to)} of {@code text}, the
      * bounds judged on the value of that type it rounds to. It makes no exception, and calls no refusal, for a text
      * refused.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public boolean isValid(CharSequence text, int begin, int end) {
-        return admitted(toDouble(checks, text, begin, end), text, begin, end);
+    public boolean isValid(CharSequence text, int from, int to) {
+        return admitted(toDouble(checks, text, from, to), text, from, to);
     }
 
     /** As {@link #tryReadFloat(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -260,9 +376,9 @@ public final class FloatFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public OptionalDouble tryReadFloat(CharSequence text, int begin, int end) {
-        double value = toDouble(checks, text, begin, end);
-        return admitted(value, text, begin, end) && (binary32 || heldByFloat(value)) ? OptionalDouble.of(value)
+    public OptionalDouble tryReadFloat(CharSequence text, int from, int to) {
+        double value = toDouble(checks, text, from, to);
+        return admitted(value, text, from, to) && (binary32 || heldByFloat(value)) ? OptionalDouble.of(value)
                 : OptionalDouble.empty();
     }
 
@@ -277,28 +393,28 @@ public final class FloatFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public OptionalDouble tryReadDouble(CharSequence text, int begin, int end) {
-        double value = toDouble(checks, text, begin, end);
-        return admitted(value, text, begin, end) ? OptionalDouble.of(value) : OptionalDouble.empty();
+    public OptionalDouble tryReadDouble(CharSequence text, int from, int to) {
+        double value = toDouble(checks, text, from, to);
+        return admitted(value, text, from, to) ? OptionalDouble.of(value) : OptionalDouble.empty();
     }
 
-    /** {@code parser}'s read of {@code [begin, end)} to the format's type, a binary32 widened. */
-    private double toDouble(NumberParser parser, CharSequence text, int begin, int end) {
-        boolean hex = hexPrefixed(text, begin, end);
+    /** {@code parser}'s read of {@code [from, to)} to the format's type, a binary32 widened. */
+    private double toDouble(NumberParser parser, CharSequence text, int from, int to) {
+        boolean hex = hexPrefixed(text, from, to);
         if (binary32) {
-            return hex ? parser.parseHexFloat32(text, begin, end) : parser.parseBinary32(text, begin, end);
+            return hex ? parser.parseHexFloat32(text, from, to) : parser.parseBinary32(text, from, to);
         }
-        return hex ? parser.parseHexFloat(text, begin, end) : parser.parseDouble(text, begin, end);
+        return hex ? parser.parseHexFloat(text, from, to) : parser.parseDouble(text, from, to);
     }
 
     /**
-     * Whether {@link #checks}' read of {@code [begin, end)}, which answered {@code value}, admitted it, and the
+     * Whether {@link #checks}' read of {@code [from, to)}, which answered {@code value}, admitted it, and the
      * bounds and the options judging the value admit it too.
      */
-    private boolean admitted(double value, CharSequence text, int begin, int end) {
+    private boolean admitted(double value, CharSequence text, int from, int to) {
         // 0 is every refusal's answer as well as a value's, -0 apart; the second parser's refusals answer 1.
         return (Double.doubleToRawLongBits(value) != 0
-                || Double.doubleToRawLongBits(toDouble(checksAgain, text, begin, end)) == 0) && judge(value) == null;
+                || Double.doubleToRawLongBits(toDouble(checksAgain, text, from, to)) == 0) && judge(value) == null;
     }
 
     /**
@@ -314,7 +430,7 @@ public final class FloatFormat {
         double value = toDouble(written, text, 0, Formats.length(text));
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw writeRefusal.constraint(text, broken, -1);
         }
         sink.append(text);
     }
@@ -329,28 +445,51 @@ public final class FloatFormat {
      * @throws NullPointerException if {@code sink} is null
      */
     public void write(StringBuilder sink, double value) {
-        Objects.requireNonNull(sink, "sink");
-        if (Double.isNaN(value) || Double.isInfinite(value)) {
-            writeSpecial(sink, value);
-            return;
-        }
-        if (binary32) {
-            if (!heldByFloat(value)) {
-                throw writeRefusal.limit(Limit.WIDTH, 32);
-            }
-            writeFinite(sink, NumberText.ofFloat((float) value, grammar.exponentRefused), value);
-            return;
-        }
-        writeFinite(sink, NumberText.ofDouble(value, grammar.exponentRefused), value);
+        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
     }
 
-    private void writeFinite(StringBuilder sink, NumberText text, double value) {
-        Formats.text(grammar, writeRefusal, text);
+    /** As {@link #violation(double)}, of the {@code double} {@code value} widens to, as its write writes it. */
+    public Optional<Enum<?>> violation(float value) {
+        return violation((double) value);
+    }
+
+    /**
+     * What a write of {@code value} would be refused for, and empty where it would be written: a
+     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link Limit}. No refusal is called and nothing
+     * is written. The digits are made only where a bound on the text's length or its digits, or a refused exponent,
+     * could refuse them; otherwise nothing is allocated.
+     */
+    public Optional<Enum<?>> violation(double value) {
+        try {
+            write(null, value, Formats.QUIET);
+            return Optional.empty();
+        } catch (Formats.Violation violation) {
+            return violation.kind;
+        }
+    }
+
+    /** The write of {@code value} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
+    private void write(StringBuilder sink, double value, WriteRefusal refusal) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            writeSpecial(sink, value, refusal);
+            return;
+        }
+        if (binary32 && !heldByFloat(value)) {
+            throw refusal.limit(Limit.WIDTH, 32);
+        }
+        NumberText text = sink == null && !textJudged ? null : binary32
+                ? NumberText.ofFloat((float) value, grammar.exponentRefused)
+                : NumberText.ofDouble(value, grammar.exponentRefused);
+        if (text != null) {
+            Formats.text(grammar, refusal, text);
+        }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw refusal.constraint(broken, -1);
         }
-        text.appendTo(sink);
+        if (sink != null) {
+            text.appendTo(sink);
+        }
     }
 
     /**
@@ -367,15 +506,17 @@ public final class FloatFormat {
         write(sink, (double) value);
     }
 
-    private void writeSpecial(StringBuilder sink, double value) {
+    private void writeSpecial(StringBuilder sink, double value, WriteRefusal refusal) {
         boolean nan = Double.isNaN(value);
         String text = nan ? ".nan" : value > 0 ? ".inf" : "-.inf";
-        Formats.special(grammar, writeRefusal, text, nan ? grammar.nan : grammar.infinity);
+        Formats.special(grammar, refusal, text, nan ? grammar.nan : grammar.infinity);
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw refusal.constraint(broken, -1);
         }
-        sink.append(text);
+        if (sink != null) {
+            sink.append(text);
+        }
     }
 
     /**
@@ -438,6 +579,35 @@ public final class FloatFormat {
         private WriteRefusal writeRefusal = WriteRefusal.throwing();
 
         private Builder() {
+        }
+
+        /** A builder of the same options, which nothing else holds: what a format keeps of the options it was built of. */
+        Builder copy() {
+            Builder copy = new Builder();
+            copy.plusSign = plusSign;
+            copy.leadingPoint = leadingPoint;
+            copy.separators = separators;
+            copy.leadingZeros = leadingZeros;
+            copy.exponentRefused = exponentRefused;
+            copy.nan = nan;
+            copy.infinity = infinity;
+            copy.hexFloats = hexFloats;
+            copy.overflowRefused = overflowRefused;
+            copy.subnormalRefused = subnormalRefused;
+            copy.negativeZeroRefused = negativeZeroRefused;
+            copy.integerDigits = integerDigits;
+            copy.decimalIntegerDigits = decimalIntegerDigits;
+            copy.fractionDigits = fractionDigits;
+            copy.minLength = minLength;
+            copy.maxLength = maxLength;
+            copy.width = width;
+            copy.min = min;
+            copy.exclusiveMin = exclusiveMin;
+            copy.max = max;
+            copy.exclusiveMax = exclusiveMax;
+            copy.readRefusal = readRefusal;
+            copy.writeRefusal = writeRefusal;
+            return copy;
         }
 
         /**

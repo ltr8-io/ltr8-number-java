@@ -16,7 +16,7 @@ import java.util.OptionalLong;
  *
  * <p>Each read is named for the type it answers, {@code read} and the type's name, and each write is
  * {@code write(StringBuilder, value)}, overloaded by the value's type. A read takes a whole text or a range
- * {@code [begin, end)} of one. It reads RFC 8259's integer, {@code -} and digits with no leading zero, and what the
+ * {@code [from, to)} of one. It reads RFC 8259's integer, {@code -} and digits with no leading zero, and what the
  * builder's switches add: a {@code +}, separators, a radix prefix, leading zeros, and with
  * {@link Builder#allowIntegralDecimals} a decimal whose value is an integer. A text of a length the options refuse is
  * refused first, then one that is no integer, then a value past the read's type, as the limit
@@ -64,7 +64,17 @@ public final class IntegerFormat {
     /** What {@link #checks} answers for a {@link BigInteger} refused: no read answers this instance. */
     private static final BigInteger NO_INTEGER = new BigInteger("0");
 
+    /**
+     * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
+     * place its name is given.
+     */
+    public static final IntegerFormat STANDARD = builder().build();
+
+    /** The options the format was built of, which no caller holds. */
+    private final Builder options;
+
     private IntegerFormat(Builder builder, NumberGrammar grammar, Bounds bounds) {
+        this.options = builder.copy();
         this.grammar = grammar;
         this.bounds = bounds;
         this.readRefusal = builder.readRefusal;
@@ -79,7 +89,7 @@ public final class IntegerFormat {
         this.checksAgain = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
                 .longRefusal(Formats.answering(1L)).build();
         this.written = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .bigIntegerRefusal(Formats.reading(Formats.asWritten(writeRefusal))).build();
+                .bigIntegerRefusal(Formats.reading(Formats.asWrittenText(writeRefusal))).build();
         this.integralDecimals = builder.integralDecimals;
     }
 
@@ -93,20 +103,85 @@ public final class IntegerFormat {
         return new Builder();
     }
 
+    /** Whether a {@code +} is read: as {@link Builder#allowPlusSign} was given. */
+    public boolean allowPlusSign() {
+        return options.plusSign;
+    }
+
+    /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
+    public boolean allowSeparators() {
+        return options.separators;
+    }
+
+    /** Whether a radix prefix is read: as {@link Builder#allowRadixPrefixes} was given. */
+    public boolean allowRadixPrefixes() {
+        return options.radixPrefixes;
+    }
+
+    /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
+    public boolean allowLeadingZeros() {
+        return options.leadingZeros;
+    }
+
+    /** Whether a decimal whose value is an integer is read: as {@link Builder#allowIntegralDecimals} was given. */
+    public boolean allowIntegralDecimals() {
+        return options.integralDecimals;
+    }
+
+    /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
+    public OptionalInt maxIntegerDigits() {
+        return options.integerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.integerDigits);
+    }
+
+    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
+    public int minLength() {
+        return options.minLength;
+    }
+
+    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
+    public int maxLength() {
+        return options.maxLength;
+    }
+
+    /** The least value admitted, where given. */
+    public Optional<BigInteger> min() {
+        return Optional.ofNullable(options.min);
+    }
+
+    /** The value every value admitted is greater than, where given. */
+    public Optional<BigInteger> exclusiveMin() {
+        return Optional.ofNullable(options.exclusiveMin);
+    }
+
+    /** The greatest value admitted, where given. */
+    public Optional<BigInteger> max() {
+        return Optional.ofNullable(options.max);
+    }
+
+    /** The value every value admitted is less than, where given. */
+    public Optional<BigInteger> exclusiveMax() {
+        return Optional.ofNullable(options.exclusiveMax);
+    }
+
+    /** The step every value admitted is a multiple of, where given. */
+    public Optional<BigInteger> multipleOf() {
+        return Optional.ofNullable(options.multipleOf);
+    }
+
     /** As {@link #readByte(CharSequence, int, int)}, of the whole of {@code text}. */
     public byte readByte(CharSequence text) {
         return readByte(text, 0, Formats.length(text));
     }
 
     /**
-     * The {@code byte} {@code [begin, end)} of {@code text} names.
+     * The {@code byte} {@code [from, to)} of {@code text} names.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code byte}'s range
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public byte readByte(CharSequence text, int begin, int end) {
-        return (byte) narrow(bytes.parseLong(text, begin, end), text, begin, end, Byte.MIN_VALUE, Byte.MAX_VALUE);
+    public byte readByte(CharSequence text, int from, int to) {
+        return (byte) narrow(bytes.parseLong(text, from, to), text, from, to, Byte.MIN_VALUE, Byte.MAX_VALUE);
     }
 
     /** As {@link #readShort(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -115,14 +190,14 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code short} {@code [begin, end)} of {@code text} names.
+     * The {@code short} {@code [from, to)} of {@code text} names.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code short}'s range
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public short readShort(CharSequence text, int begin, int end) {
-        return (short) narrow(shorts.parseLong(text, begin, end), text, begin, end, Short.MIN_VALUE,
+    public short readShort(CharSequence text, int from, int to) {
+        return (short) narrow(shorts.parseLong(text, from, to), text, from, to, Short.MIN_VALUE,
                 Short.MAX_VALUE);
     }
 
@@ -132,14 +207,14 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code int} {@code [begin, end)} of {@code text} names.
+     * The {@code int} {@code [from, to)} of {@code text} names.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past an {@code int}'s range
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public int readInt(CharSequence text, int begin, int end) {
-        return (int) narrow(ints.parseLong(text, begin, end), text, begin, end, LEAST_INT, GREATEST_INT);
+    public int readInt(CharSequence text, int from, int to) {
+        return (int) narrow(ints.parseLong(text, from, to), text, from, to, LEAST_INT, GREATEST_INT);
     }
 
     /** As {@link #readLong(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -148,17 +223,17 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code long} {@code [begin, end)} of {@code text} names.
+     * The {@code long} {@code [from, to)} of {@code text} names.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code long}'s range
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public long readLong(CharSequence text, int begin, int end) {
-        long value = longs.parseLong(text, begin, end);
+    public long readLong(CharSequence text, int from, int to) {
+        long value = longs.parseLong(text, from, to);
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, begin, end, broken, -1);
+            throw readRefusal.constraint(text, from, to, broken, -1);
         }
         return value;
     }
@@ -169,29 +244,29 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@link BigInteger} {@code [begin, end)} of {@code text} names. The grammar's {@code maxLength} holds the
+     * The {@link BigInteger} {@code [from, to)} of {@code text} names. The grammar's {@code maxLength} holds the
      * digits of an integral decimal's value written out, as {@link NumberParser#parseBigInteger} holds them.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public BigInteger readBigInteger(CharSequence text, int begin, int end) {
-        BigInteger value = longs.parseBigInteger(text, begin, end);
+    public BigInteger readBigInteger(CharSequence text, int from, int to) {
+        BigInteger value = longs.parseBigInteger(text, from, to);
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, begin, end, broken, -1);
+            throw readRefusal.constraint(text, from, to, broken, -1);
         }
         return value;
     }
 
-    private long narrow(long value, CharSequence text, int begin, int end, long least, long greatest) {
+    private long narrow(long value, CharSequence text, int from, int to, long least, long greatest) {
         if (value < least || value > greatest) {
-            throw readRefusal.limit(text, begin, end, Limit.RANGE, value < least ? least : greatest, begin);
+            throw readRefusal.limit(text, from, to, Limit.RANGE, value < least ? least : greatest, from);
         }
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, begin, end, broken, -1);
+            throw readRefusal.constraint(text, from, to, broken, -1);
         }
         return value;
     }
@@ -202,16 +277,27 @@ public final class IntegerFormat {
     }
 
     /**
-     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readBigInteger} admits it: judged by every
+     * The text {@code [from, to)} of {@code text}, as written, where {@link #readBigInteger} admits it: judged by every
      * option, and answered as text and not as a number. A whole {@code String} is answered itself.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where {@link #readBigInteger} refuses the text
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public String readString(CharSequence text, int begin, int end) {
-        readBigInteger(text, begin, end);
-        return Formats.string(text, begin, end);
+    public String readString(CharSequence text, int from, int to) {
+        // A long first, as the check does, so that a text a long holds builds no BigInteger.
+        if (!integralDecimals) {
+            long value = checks.parseLong(text, from, to);
+            if (admitted(value, text, from, to)) {
+                Constraint broken = bounds == null ? null : bounds.judge(value);
+                if (broken != null) {
+                    throw readRefusal.constraint(text, from, to, broken, -1);
+                }
+                return Formats.string(text, from, to);
+            }
+        }
+        readBigInteger(text, from, to);
+        return Formats.string(text, from, to);
     }
 
     /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -225,8 +311,8 @@ public final class IntegerFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
-        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    public Optional<String> tryReadString(CharSequence text, int from, int to) {
+        return isValid(text, from, to) ? Optional.of(Formats.string(text, from, to)) : Optional.empty();
     }
 
     /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -235,21 +321,21 @@ public final class IntegerFormat {
     }
 
     /**
-     * Whether {@link #readBigInteger} admits {@code [begin, end)} of {@code text}, the bounds and the step judged: the
+     * Whether {@link #readBigInteger} admits {@code [from, to)} of {@code text}, the bounds and the step judged: the
      * verdict of an integer of any width, which says nothing of a narrower type's range. It makes no exception, and
      * calls no refusal, for a text refused.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public boolean isValid(CharSequence text, int begin, int end) {
+    public boolean isValid(CharSequence text, int from, int to) {
         // An integral decimal is held to maxLength written out by a BigInteger read alone, and so read by it.
         if (!integralDecimals) {
-            long value = checks.parseLong(text, begin, end);
-            if (admitted(value, text, begin, end)) {
+            long value = checks.parseLong(text, from, to);
+            if (admitted(value, text, from, to)) {
                 return bounds == null || bounds.judge(value) == null;
             }
         }
-        BigInteger value = checks.parseBigInteger(text, begin, end);
+        BigInteger value = checks.parseBigInteger(text, from, to);
         return value != NO_INTEGER && (bounds == null || bounds.judge(value) == null);
     }
 
@@ -264,9 +350,9 @@ public final class IntegerFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public OptionalInt tryReadByte(CharSequence text, int begin, int end) {
-        long value = checks.parseLong(text, begin, end);
-        return admitted(value, text, begin, end) && within(value, Byte.MIN_VALUE, Byte.MAX_VALUE)
+    public OptionalInt tryReadByte(CharSequence text, int from, int to) {
+        long value = checks.parseLong(text, from, to);
+        return admitted(value, text, from, to) && within(value, Byte.MIN_VALUE, Byte.MAX_VALUE)
                 ? OptionalInt.of((int) value) : OptionalInt.empty();
     }
 
@@ -281,9 +367,9 @@ public final class IntegerFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public OptionalInt tryReadShort(CharSequence text, int begin, int end) {
-        long value = checks.parseLong(text, begin, end);
-        return admitted(value, text, begin, end) && within(value, Short.MIN_VALUE, Short.MAX_VALUE)
+    public OptionalInt tryReadShort(CharSequence text, int from, int to) {
+        long value = checks.parseLong(text, from, to);
+        return admitted(value, text, from, to) && within(value, Short.MIN_VALUE, Short.MAX_VALUE)
                 ? OptionalInt.of((int) value) : OptionalInt.empty();
     }
 
@@ -298,9 +384,9 @@ public final class IntegerFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public OptionalInt tryReadInt(CharSequence text, int begin, int end) {
-        long value = checks.parseLong(text, begin, end);
-        return admitted(value, text, begin, end) && within(value, LEAST_INT, GREATEST_INT)
+    public OptionalInt tryReadInt(CharSequence text, int from, int to) {
+        long value = checks.parseLong(text, from, to);
+        return admitted(value, text, from, to) && within(value, LEAST_INT, GREATEST_INT)
                 ? OptionalInt.of((int) value) : OptionalInt.empty();
     }
 
@@ -315,9 +401,9 @@ public final class IntegerFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public OptionalLong tryReadLong(CharSequence text, int begin, int end) {
-        long value = checks.parseLong(text, begin, end);
-        return admitted(value, text, begin, end) && within(value, Long.MIN_VALUE, Long.MAX_VALUE)
+    public OptionalLong tryReadLong(CharSequence text, int from, int to) {
+        long value = checks.parseLong(text, from, to);
+        return admitted(value, text, from, to) && within(value, Long.MIN_VALUE, Long.MAX_VALUE)
                 ? OptionalLong.of(value) : OptionalLong.empty();
     }
 
@@ -332,16 +418,16 @@ public final class IntegerFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public Optional<BigInteger> tryReadBigInteger(CharSequence text, int begin, int end) {
-        BigInteger value = checks.parseBigInteger(text, begin, end);
+    public Optional<BigInteger> tryReadBigInteger(CharSequence text, int from, int to) {
+        BigInteger value = checks.parseBigInteger(text, from, to);
         return value != NO_INTEGER && (bounds == null || bounds.judge(value) == null) ? Optional.of(value)
                 : Optional.empty();
     }
 
-    /** Whether {@link #checks}' read of {@code [begin, end)}, which answered {@code value}, admitted it. */
-    private boolean admitted(long value, CharSequence text, int begin, int end) {
+    /** Whether {@link #checks}' read of {@code [from, to)}, which answered {@code value}, admitted it. */
+    private boolean admitted(long value, CharSequence text, int from, int to) {
         // 0 is every refusal's answer as well as a value's; the second parser's refusals answer 1.
-        return value != 0 || checksAgain.parseLong(text, begin, end) == 0;
+        return value != 0 || checksAgain.parseLong(text, from, to) == 0;
     }
 
     private boolean within(long value, long least, long greatest) {
@@ -358,27 +444,35 @@ public final class IntegerFormat {
      */
     public void write(StringBuilder sink, String text) {
         Objects.requireNonNull(sink, "sink");
-        BigInteger value = written.parseBigInteger(text, 0, Formats.length(text));
-        Constraint broken = bounds == null ? null : bounds.judge(value);
+        int to = Formats.length(text);
+        Constraint broken;
+        // A long first, as the check does, so that a text a long holds builds no BigInteger.
+        long held = integralDecimals ? 0 : checks.parseLong(text, 0, to);
+        if (!integralDecimals && admitted(held, text, 0, to)) {
+            broken = bounds == null ? null : bounds.judge(held);
+        } else {
+            BigInteger value = written.parseBigInteger(text, 0, to);
+            broken = bounds == null ? null : bounds.judge(value);
+        }
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw writeRefusal.constraint(text, broken, -1);
         }
         sink.append(text);
     }
 
     /** As {@link #write(StringBuilder, long)}. */
     public void write(StringBuilder sink, byte value) {
-        writeLong(sink, value);
+        writeLong(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
     }
 
     /** As {@link #write(StringBuilder, long)}. */
     public void write(StringBuilder sink, short value) {
-        writeLong(sink, value);
+        writeLong(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
     }
 
     /** As {@link #write(StringBuilder, long)}. */
     public void write(StringBuilder sink, int value) {
-        writeLong(sink, value);
+        writeLong(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
     }
 
     /**
@@ -389,24 +483,70 @@ public final class IntegerFormat {
      * @throws NullPointerException if {@code sink} is null
      */
     public void write(StringBuilder sink, long value) {
-        writeLong(sink, value);
+        writeLong(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
     }
 
-    private void writeLong(StringBuilder sink, long value) {
-        Objects.requireNonNull(sink, "sink");
+    /** As {@link #violation(long)}. */
+    public Optional<Enum<?>> violation(byte value) {
+        return violation((long) value);
+    }
+
+    /** As {@link #violation(long)}. */
+    public Optional<Enum<?>> violation(short value) {
+        return violation((long) value);
+    }
+
+    /** As {@link #violation(long)}. */
+    public Optional<Enum<?>> violation(int value) {
+        return violation((long) value);
+    }
+
+    /**
+     * What a write of {@code value} would be refused for, and empty where it would be written: a
+     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link Limit}. No text is made, no refusal is
+     * called, and nothing is allocated.
+     */
+    public Optional<Enum<?>> violation(long value) {
+        try {
+            writeLong(null, value, Formats.QUIET);
+            return Optional.empty();
+        } catch (Formats.Violation violation) {
+            return violation.kind;
+        }
+    }
+
+    /**
+     * As {@link #violation(long)}, of a {@link BigInteger}: its digits are made where a bound on the text's length or
+     * on its digits needs them, as the write makes them, but nothing is written.
+     *
+     * @throws NullPointerException if {@code value} is null
+     */
+    public Optional<Enum<?>> violation(BigInteger value) {
+        try {
+            write(null, value, Formats.QUIET);
+            return Optional.empty();
+        } catch (Formats.Violation violation) {
+            return violation.kind;
+        }
+    }
+
+    /** The write of a {@code long} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
+    private void writeLong(StringBuilder sink, long value, WriteRefusal refusal) {
         int digits = 1;
         for (long rest = value / 10; rest != 0; rest /= 10) {
             digits++;
         }
-        Formats.length(grammar, writeRefusal, digits + (value < 0 ? 1L : 0L));
+        Formats.length(grammar, refusal, digits + (value < 0 ? 1L : 0L));
         if (grammar.digitBounds && digits > grammar.integerDigits) {
-            Formats.asRead(grammar, writeRefusal, Long.toString(value));
+            Formats.asRead(grammar, refusal, Long.toString(value));
         }
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw refusal.constraint(broken, -1);
         }
-        sink.append(value);
+        if (sink != null) {
+            sink.append(value);
+        }
     }
 
     /**
@@ -418,22 +558,32 @@ public final class IntegerFormat {
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, BigInteger value) {
-        Objects.requireNonNull(sink, "sink");
+        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
+    }
+
+    /** The write of a {@link BigInteger} through {@code refusal}, into {@code sink}, or into nothing where null. */
+    private void write(StringBuilder sink, BigInteger value, WriteRefusal refusal) {
         // Past 4 bits a digit of the bound, the value is past 16^maxLength, and its digits past the bound.
         if (value.bitLength() > 4L * grammar.maxLength) {
-            Formats.length(grammar, writeRefusal, Long.MAX_VALUE);
+            Formats.length(grammar, refusal, Long.MAX_VALUE);
+        }
+        if (sink == null && value.bitLength() < Long.SIZE) {
+            writeLong(null, value.longValue(), refusal);
+            return;
         }
         String text = value.toString();
-        Formats.length(grammar, writeRefusal, text.length());
+        Formats.length(grammar, refusal, text.length());
         if (grammar.digitBounds && text.length() - (value.signum() < 0 ? 1 : 0) > grammar.integerDigits) {
-            Formats.asRead(grammar, writeRefusal, text);
+            Formats.asRead(grammar, refusal, text);
         }
         Constraint broken = bounds == null ? null : value.bitLength() < Long.SIZE ? bounds.judge(value.longValue())
                 : bounds.judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw refusal.constraint(broken, -1);
         }
-        sink.append(text);
+        if (sink != null) {
+            sink.append(text);
+        }
     }
 
     /**
@@ -538,6 +688,27 @@ public final class IntegerFormat {
         private WriteRefusal writeRefusal = WriteRefusal.throwing();
 
         private Builder() {
+        }
+
+        /** A builder of the same options, which nothing else holds: what a format keeps of the options it was built of. */
+        Builder copy() {
+            Builder copy = new Builder();
+            copy.plusSign = plusSign;
+            copy.separators = separators;
+            copy.radixPrefixes = radixPrefixes;
+            copy.leadingZeros = leadingZeros;
+            copy.integralDecimals = integralDecimals;
+            copy.integerDigits = integerDigits;
+            copy.minLength = minLength;
+            copy.maxLength = maxLength;
+            copy.min = min;
+            copy.exclusiveMin = exclusiveMin;
+            copy.max = max;
+            copy.exclusiveMax = exclusiveMax;
+            copy.multipleOf = multipleOf;
+            copy.readRefusal = readRefusal;
+            copy.writeRefusal = writeRefusal;
+            return copy;
         }
 
         /** As {@link NumberGrammar.Builder#allowPlusSign}. */

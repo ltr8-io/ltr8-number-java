@@ -5,6 +5,7 @@ import io.ltr8.number.NumberLimitException.Limit;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * Reads a decimal's text to a {@link BigDecimal} with its scale as written, and writes one back with its scale, under
@@ -51,7 +52,17 @@ public final class DecimalFormat {
     /** What {@link #checks} answers for a text refused: no read answers this instance. */
     private static final BigDecimal NO_DECIMAL = new BigDecimal(java.math.BigInteger.ZERO, 0);
 
+    /**
+     * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
+     * place its name is given.
+     */
+    public static final DecimalFormat STANDARD = builder().build();
+
+    /** The options the format was built of, which no caller holds. */
+    private final Builder options;
+
     private DecimalFormat(Builder builder, NumberGrammar grammar, NumberConstraints step) {
+        this.options = builder.copy();
         this.grammar = grammar;
         this.min = builder.min;
         this.exclusiveMin = builder.exclusiveMin;
@@ -63,12 +74,87 @@ public final class DecimalFormat {
         this.decimals = NumberParser.builder(grammar).bigDecimalRefusal(Formats.reading(readRefusal)).build();
         this.checks = NumberParser.builder(grammar).bigDecimalRefusal(Formats.answering(NO_DECIMAL)).build();
         this.written = NumberParser.builder(grammar)
-                .bigDecimalRefusal(Formats.reading(Formats.asWritten(writeRefusal))).build();
+                .bigDecimalRefusal(Formats.reading(Formats.asWrittenText(writeRefusal))).build();
     }
 
     /** A builder of RFC 8259's {@code number}, every switch off, no bound and no step, and the library's refusals. */
     public static Builder builder() {
         return new Builder();
+    }
+
+    /** Whether a {@code +} is read: as {@link Builder#allowPlusSign} was given. */
+    public boolean allowPlusSign() {
+        return options.plusSign;
+    }
+
+    /** Whether a number may open with its point: as {@link Builder#allowLeadingPoint} was given. */
+    public boolean allowLeadingPoint() {
+        return options.leadingPoint;
+    }
+
+    /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
+    public boolean allowSeparators() {
+        return options.separators;
+    }
+
+    /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
+    public boolean allowLeadingZeros() {
+        return options.leadingZeros;
+    }
+
+    /** Whether an exponent is refused: as {@link Builder#refuseExponent} was given. */
+    public boolean refuseExponent() {
+        return options.exponentRefused;
+    }
+
+    /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
+    public OptionalInt maxIntegerDigits() {
+        return options.integerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.integerDigits);
+    }
+
+    /** The most digits before a decimal's point, where given: as {@link Builder#maxDecimalIntegerDigits} was given. */
+    public OptionalInt maxDecimalIntegerDigits() {
+        return options.decimalIntegerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.decimalIntegerDigits);
+    }
+
+    /** The most digits after the point, where given: as {@link Builder#maxFractionDigits} was given. */
+    public OptionalInt maxFractionDigits() {
+        return options.fractionDigits == null ? OptionalInt.empty() : OptionalInt.of(options.fractionDigits);
+    }
+
+    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
+    public int minLength() {
+        return options.minLength;
+    }
+
+    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
+    public int maxLength() {
+        return options.maxLength;
+    }
+
+    /** The least value admitted, where given. */
+    public Optional<BigDecimal> min() {
+        return Optional.ofNullable(options.min);
+    }
+
+    /** The value every value admitted is greater than, where given. */
+    public Optional<BigDecimal> exclusiveMin() {
+        return Optional.ofNullable(options.exclusiveMin);
+    }
+
+    /** The greatest value admitted, where given. */
+    public Optional<BigDecimal> max() {
+        return Optional.ofNullable(options.max);
+    }
+
+    /** The value every value admitted is less than, where given. */
+    public Optional<BigDecimal> exclusiveMax() {
+        return Optional.ofNullable(options.exclusiveMax);
+    }
+
+    /** The step every value admitted is a multiple of, where given. */
+    public Optional<BigDecimal> multipleOf() {
+        return Optional.ofNullable(options.multipleOf);
     }
 
     /** As {@link #readBigDecimal(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -77,17 +163,17 @@ public final class DecimalFormat {
     }
 
     /**
-     * The {@link BigDecimal} {@code [begin, end)} of {@code text} names, its scale as written.
+     * The {@link BigDecimal} {@code [from, to)} of {@code text} names, its scale as written.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public BigDecimal readBigDecimal(CharSequence text, int begin, int end) {
-        BigDecimal value = decimals.parseBigDecimal(text, begin, end);
+    public BigDecimal readBigDecimal(CharSequence text, int from, int to) {
+        BigDecimal value = decimals.parseBigDecimal(text, from, to);
         Constraint broken = judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, begin, end, broken, -1);
+            throw readRefusal.constraint(text, from, to, broken, -1);
         }
         return value;
     }
@@ -98,16 +184,16 @@ public final class DecimalFormat {
     }
 
     /**
-     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readBigDecimal} admits it: judged by every
+     * The text {@code [from, to)} of {@code text}, as written, where {@link #readBigDecimal} admits it: judged by every
      * option, and answered as text and not as a number. A whole {@code String} is answered itself.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where {@link #readBigDecimal} refuses the text
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public String readString(CharSequence text, int begin, int end) {
-        readBigDecimal(text, begin, end);
-        return Formats.string(text, begin, end);
+    public String readString(CharSequence text, int from, int to) {
+        readBigDecimal(text, from, to);
+        return Formats.string(text, from, to);
     }
 
     /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -121,8 +207,8 @@ public final class DecimalFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
-        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    public Optional<String> tryReadString(CharSequence text, int from, int to) {
+        return isValid(text, from, to) ? Optional.of(Formats.string(text, from, to)) : Optional.empty();
     }
 
     /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -131,13 +217,13 @@ public final class DecimalFormat {
     }
 
     /**
-     * Whether {@link #readBigDecimal} admits {@code [begin, end)} of {@code text}, the bounds and the step judged. It
+     * Whether {@link #readBigDecimal} admits {@code [from, to)} of {@code text}, the bounds and the step judged. It
      * makes no exception, and calls no refusal, for a text refused.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public boolean isValid(CharSequence text, int begin, int end) {
-        BigDecimal value = checks.parseBigDecimal(text, begin, end);
+    public boolean isValid(CharSequence text, int from, int to) {
+        BigDecimal value = checks.parseBigDecimal(text, from, to);
         return value != NO_DECIMAL && judge(value) == null;
     }
 
@@ -152,8 +238,8 @@ public final class DecimalFormat {
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
-    public Optional<BigDecimal> tryReadBigDecimal(CharSequence text, int begin, int end) {
-        BigDecimal value = checks.parseBigDecimal(text, begin, end);
+    public Optional<BigDecimal> tryReadBigDecimal(CharSequence text, int from, int to) {
+        BigDecimal value = checks.parseBigDecimal(text, from, to);
         return value != NO_DECIMAL && judge(value) == null ? Optional.of(value) : Optional.empty();
     }
 
@@ -170,7 +256,7 @@ public final class DecimalFormat {
         BigDecimal value = written.parseBigDecimal(text, 0, Formats.length(text));
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw writeRefusal.constraint(text, broken, -1);
         }
         sink.append(text);
     }
@@ -183,11 +269,32 @@ public final class DecimalFormat {
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, BigDecimal value) {
-        Objects.requireNonNull(sink, "sink");
+        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
+    }
+
+    /**
+     * What a write of {@code value} would be refused for, and empty where it would be written: a
+     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link Limit}. No refusal is called and nothing
+     * is written; the digits are made, as the write makes them, since the bounds on the text's length and its runs of
+     * digits judge them.
+     *
+     * @throws NullPointerException if {@code value} is null
+     */
+    public Optional<Enum<?>> violation(BigDecimal value) {
+        try {
+            write(null, value, Formats.QUIET);
+            return Optional.empty();
+        } catch (Formats.Violation violation) {
+            return violation.kind;
+        }
+    }
+
+    /** The write of {@code value} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
+    private void write(StringBuilder sink, BigDecimal value, WriteRefusal refusal) {
         int precision = value.precision();
         // Every text of the value writes each of its digits.
         if (precision > grammar.maxLength) {
-            Formats.length(grammar, writeRefusal, Long.MAX_VALUE);
+            Formats.length(grammar, refusal, Long.MAX_VALUE);
         }
         long scale = value.scale();
         if (value.signum() == 0) {
@@ -195,20 +302,22 @@ public final class DecimalFormat {
         }
         NumberText text = NumberText.ofDecimal(value.signum() < 0, value.unscaledValue().abs().toString(), scale,
                 grammar.exponentRefused);
-        Formats.text(grammar, writeRefusal, text);
+        Formats.text(grammar, refusal, text);
         if (value.signum() != 0) {
             long leading = precision - scale - 1;
             if (leading < NumberParser.LEAST_EXPONENT || leading > NumberParser.GREATEST_EXPONENT) {
-                throw writeRefusal.limit(Limit.EXPONENT,
+                throw refusal.limit(Limit.EXPONENT,
                         leading < NumberParser.LEAST_EXPONENT ? NumberParser.LEAST_EXPONENT
                                 : NumberParser.GREATEST_EXPONENT);
             }
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(broken, -1);
+            throw refusal.constraint(broken, -1);
         }
-        text.appendTo(sink);
+        if (sink != null) {
+            text.appendTo(sink);
+        }
     }
 
     private Constraint judge(BigDecimal value) {
@@ -253,6 +362,29 @@ public final class DecimalFormat {
         private WriteRefusal writeRefusal = WriteRefusal.throwing();
 
         private Builder() {
+        }
+
+        /** A builder of the same options, which nothing else holds: what a format keeps of the options it was built of. */
+        Builder copy() {
+            Builder copy = new Builder();
+            copy.plusSign = plusSign;
+            copy.leadingPoint = leadingPoint;
+            copy.separators = separators;
+            copy.leadingZeros = leadingZeros;
+            copy.exponentRefused = exponentRefused;
+            copy.integerDigits = integerDigits;
+            copy.decimalIntegerDigits = decimalIntegerDigits;
+            copy.fractionDigits = fractionDigits;
+            copy.minLength = minLength;
+            copy.maxLength = maxLength;
+            copy.min = min;
+            copy.exclusiveMin = exclusiveMin;
+            copy.max = max;
+            copy.exclusiveMax = exclusiveMax;
+            copy.multipleOf = multipleOf;
+            copy.readRefusal = readRefusal;
+            copy.writeRefusal = writeRefusal;
+            return copy;
         }
 
         /** As {@link NumberGrammar.Builder#allowPlusSign}. */

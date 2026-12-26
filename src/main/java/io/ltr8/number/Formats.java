@@ -7,6 +7,7 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * What the formats share: the refusals they are given where none is, a read refusal as the refusal of a
@@ -17,17 +18,17 @@ final class Formats {
 
     static final ReadRefusal READ = new ReadRefusal() {
         @Override
-        public RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+        public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
             return new NumberSyntaxException(reason, index);
         }
 
         @Override
-        public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+        public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
             return new NumberConstraintException(constraint, bound);
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+        public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
             return new NumberLimitException(limit, bound, index);
         }
     };
@@ -62,18 +63,18 @@ final class Formats {
         }
         return new NumberRefusal<>() {
             @Override
-            public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
-                throw refusal.syntax(text, begin, end, reason, index);
+            public T syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                throw refusal.syntax(text, from, to, reason, index);
             }
 
             @Override
-            public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
-                throw refusal.constraint(text, begin, end, constraint, bound);
+            public T constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
+                throw refusal.constraint(text, from, to, constraint, bound);
             }
 
             @Override
-            public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
-                throw refusal.limit(text, begin, end, limit, bound, index);
+            public T limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                throw refusal.limit(text, from, to, limit, bound, index);
             }
         };
     }
@@ -86,18 +87,18 @@ final class Formats {
         NumberRefusal<Long> rest = reading(refusal);
         return new NumberRefusal<>() {
             @Override
-            public Long syntax(CharSequence text, int begin, int end, Reason reason, int index) {
-                return rest.syntax(text, begin, end, reason, index);
+            public Long syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return rest.syntax(text, from, to, reason, index);
             }
 
             @Override
-            public Long constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
-                return rest.constraint(text, begin, end, constraint, bound);
+            public Long constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
+                return rest.constraint(text, from, to, constraint, bound);
             }
 
             @Override
-            public Long limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
-                throw refusal.limit(text, begin, end, limit, bound < 0 ? least : greatest, index);
+            public Long limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                throw refusal.limit(text, from, to, limit, bound < 0 ? least : greatest, index);
             }
         };
     }
@@ -159,17 +160,17 @@ final class Formats {
     }
 
     /**
-     * The exception {@code refusal} answers for what {@link NumberGrammar#refusal} found of {@code [begin, end)}: a
+     * The exception {@code refusal} answers for what {@link NumberGrammar#refusal} found of {@code [from, to)}: a
      * syntax refusal at an index, or the length bound broken.
      */
-    static RuntimeException refuse(NumberGrammar grammar, ReadRefusal refusal, CharSequence text, int begin, int end,
+    static RuntimeException refuse(NumberGrammar grammar, ReadRefusal refusal, CharSequence text, int from, int to,
             int refused) {
-        if (refused >= begin) {
-            return refusal.syntax(text, begin, end, refused == end ? Reason.END : Reason.CHARACTER, refused);
+        if (refused >= from) {
+            return refusal.syntax(text, from, to, refused == to ? Reason.END : Reason.CHARACTER, refused);
         }
         return refused == NumberGrammar.TOO_SHORT
-                ? refusal.constraint(text, begin, end, Constraint.MIN_LENGTH, grammar.minLength)
-                : refusal.constraint(text, begin, end, Constraint.MAX_LENGTH, grammar.maxLength);
+                ? refusal.constraint(text, from, to, Constraint.MIN_LENGTH, grammar.minLength)
+                : refusal.constraint(text, from, to, Constraint.MAX_LENGTH, grammar.maxLength);
     }
 
     /**
@@ -256,21 +257,92 @@ final class Formats {
     static <T> NumberRefusal<T> answering(T value) {
         return new NumberRefusal<>() {
             @Override
-            public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+            public T syntax(CharSequence text, int from, int to, Reason reason, int index) {
                 return value;
             }
 
             @Override
-            public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+            public T constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
                 return value;
             }
 
             @Override
-            public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+            public T limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
                 return value;
             }
         };
     }
+
+    /**
+     * As {@link #asWritten}, of a {@code String} a write was given: each refusal is handed the text, through the
+     * methods of {@link WriteRefusal} that take it.
+     */
+    static ReadRefusal asWrittenText(WriteRefusal refusal) {
+        return new ReadRefusal() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, reason, index - from);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint,
+                    int bound) {
+                return refusal.constraint(text, constraint, bound);
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(text, limit, bound);
+            }
+        };
+    }
+
+    /**
+     * What a check of a value with no text throws inside a format, in place of a refusal: one made for each kind, of
+     * no stack trace, which holds the answer the check gives, so that a check allocates nothing, refused or not.
+     */
+    static final class Violation extends RuntimeException {
+
+        final Optional<Enum<?>> kind;
+
+        private Violation(Enum<?> kind) {
+            super(null, null, false, false);
+            this.kind = Optional.of(kind);
+        }
+
+        private static Violation[] each(Enum<?>[] kinds) {
+            Violation[] each = new Violation[kinds.length];
+            for (int i = 0; i < kinds.length; i++) {
+                each[i] = new Violation(kinds[i]);
+            }
+            return each;
+        }
+    }
+
+    private static final Violation[] REASONS = Violation.each(Reason.values());
+    private static final Violation[] CONSTRAINTS = Violation.each(Constraint.values());
+    private static final Violation[] LIMITS = Violation.each(Limit.values());
+
+    /** The write refusal of a check of a value: each kind answers its {@link Violation}. */
+    static final WriteRefusal QUIET = new WriteRefusal() {
+        @Override
+        public RuntimeException syntax(Reason reason, int index) {
+            return REASONS[reason.ordinal()];
+        }
+
+        @Override
+        public RuntimeException constraint(Constraint constraint, int bound) {
+            return CONSTRAINTS[constraint.ordinal()];
+        }
+
+        @Override
+        public RuntimeException limit(Limit limit, long bound) {
+            return LIMITS[limit.ordinal()];
+        }
+    };
+
+    /** {@link #QUIET} as a read's refusal, for a write that judges the text it made by a read of it. */
+    static final ReadRefusal QUIET_READ = asWritten(QUIET);
 
     /**
      * A read's refusal that answers what {@code refusal} answers for the same fault in a text to be written: the
@@ -280,26 +352,26 @@ final class Formats {
     static ReadRefusal asWritten(WriteRefusal refusal) {
         return new ReadRefusal() {
             @Override
-            public RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
-                return refusal.syntax(reason, index - begin);
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(reason, index - from);
             }
 
             @Override
-            public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint,
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint,
                     int bound) {
                 return refusal.constraint(constraint, bound);
             }
 
             @Override
-            public RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
                 return refusal.limit(limit, bound);
             }
         };
     }
 
-    /** The text {@code [begin, end)} of {@code text}, as written: {@code text} itself where it is a whole String. */
-    static String string(CharSequence text, int begin, int end) {
-        return text.subSequence(begin, end).toString();
+    /** The text {@code [from, to)} of {@code text}, as written: {@code text} itself where it is a whole String. */
+    static String string(CharSequence text, int from, int to) {
+        return text.subSequence(from, to).toString();
     }
 
     /** A fraction's value that builds nothing, for a read of a fraction's text for its verdict alone. */

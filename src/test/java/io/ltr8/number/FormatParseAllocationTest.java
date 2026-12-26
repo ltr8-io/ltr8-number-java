@@ -264,6 +264,12 @@ class FormatParseAllocationTest {
         ledger.none("ComplexFormat isValid \"3-4i\" ranged, INTEGER", () -> sink = GAUSSIANS.isValid(GAUSSIAN, 1, 5));
         ledger.noneBeyond("IntegerFormat tryReadLong \"1234567890123\" ranged",
                 () -> sink = INTEGERS.tryReadLong(BUFFER, 1, 14), () -> sink = OptionalLong.of(1234567890123L));
+        ledger.none("IntegerFormat readString \"12345\", a whole String, a long first",
+                () -> sink = INTEGERS.readString("12345"));
+        ledger.none("IntegerFormat write String \"12345\", a long first", () -> {
+            SINK.setLength(0);
+            INTEGERS.write(SINK, "12345");
+        });
         ledger.none("RationalFormat readString \"-2/3\", a whole String", () -> sink = FRACTIONS_ONLY.readString(THIRDS));
         ledger.none("ComplexFormat readString \"3-4i\", a whole String", () -> sink = GAUSSIANS.readString(PLAIN));
         ledger.none("RationalFormat write String \"-2/3\"", () -> {
@@ -275,11 +281,6 @@ class FormatParseAllocationTest {
             GAUSSIANS.write(SINK, PLAIN);
         });
         Object[][] printed = {
-            {"IntegerFormat readString \"12345\", a whole String", (Runnable) () -> sink = INTEGERS.readString("12345")},
-            {"IntegerFormat write String \"12345\"", (Runnable) () -> {
-                SINK.setLength(0);
-                INTEGERS.write(SINK, "12345");
-            }},
             {"DecimalFormat isValid \"19.90\"", (Runnable) () -> sink = DECIMALS.isValid("19.90")},
             {"FloatFormat isValid \"-122.4194155\"", (Runnable) () -> sink = FLOATS.isValid("-122.4194155")},
             {"FloatFormat tryReadDouble \"-122.4194155\"", (Runnable) () -> sink = FLOATS.tryReadDouble("-122.4194155")},
@@ -290,6 +291,27 @@ class FormatParseAllocationTest {
                     AllocationProbe.bytesPerCall((Runnable) row[1]));
         }
     }
+
+    @Test
+    void aViolationAllocatesNothingWhereTheReadAllocatesNothing() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("violation");
+        ledger.none("IntegerFormat violation(long) admitted", () -> sink = INTEGERS.violation(1234567890123L));
+        ledger.none("IntegerFormat violation(int) admitted, bounded", () -> sink = BOUNDED.violation(999));
+        ledger.none("IntegerFormat violation(int) above the max", () -> sink = BOUNDED.violation(1001));
+        ledger.none("IntegerFormat violation(BigInteger) a long holds", () -> sink = BOUNDED.violation(TEN));
+        ledger.none("FloatFormat violation(double) admitted", () -> sink = FLOATS.violation(-122.4194155));
+        ledger.none("FloatFormat violation(float) admitted, binary32", () -> sink = FLOATS32.violation(-122.4194f));
+        ledger.none("FloatFormat violation(double) no float holds, binary32", () -> sink = FLOATS32.violation(0.1));
+        ledger.none("FloatFormat violation(double) NaN refused", () -> sink = FLOATS.violation(Double.NaN));
+        ledger.none("FloatFormat violation(double) admitted, both refused", () -> sink = REFUSING.violation(1.5));
+        ledger.none("FloatFormat violation(double) a negative zero refused", () -> sink = REFUSING.violation(-0.0));
+        ledger.none("RationalFormat violation(long, long) admitted", () -> sink = FRACTIONS_ONLY.violation(-2, 3));
+        ledger.none("RationalFormat violation(long, long) a denominator of 0", () -> sink = FRACTIONS_ONLY
+                .violation(1, 0));
+        ledger.none("ComplexFormat violation(long, long) admitted", () -> sink = GAUSSIANS.violation(3, -4));
+    }
+
+    private static final BigInteger TEN = BigInteger.TEN;
 
     private static final FloatFormat REFUSING = FloatFormat.builder().allowHexFloats(true).refuseSubnormal(true)
             .refuseNegativeZero(true).build();

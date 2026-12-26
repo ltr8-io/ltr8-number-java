@@ -51,6 +51,12 @@ port; its patch is this port's own.
   `BigDecimal`s. `write(sink, numerator, denominator)` and `write(sink, real, imaginary)` write a
   caller's type by its parts, under the same rule; a denominator of zero or less is refused as the
   read refuses its text.
+- On the same branch, every format has `violation(value)` for each type it writes, what a write of
+  the value would be refused for, with no text made; reads back each option it was built of; and
+  has `STANDARD`, the format of no option set. A `String` write's refusal is handed the text,
+  through three new methods of `WriteRefusal` that answer what the others do until overridden.
+  The formats name a range `from, to`. `IntegerFormat.readString` and `write(StringBuilder,
+  String)` try a `long` first.
 - On the same branch, `FloatFormat` is of one IEEE 754 type, its `width`, `BINARY64` until given or
   `BINARY32`. A text and each bound, a `BigDecimal` or a `double`, are rounded once to it, and the
   bounds, the overflow, a subnormal and a negative zero are judged in it. Under `BINARY64` a

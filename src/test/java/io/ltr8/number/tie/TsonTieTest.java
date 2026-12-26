@@ -722,4 +722,33 @@ class TsonTieTest {
                 Optional.of(new BigDecimal("0.1")), Optional.empty(), false, false, true, true);
         assertEquals(0.1f, (float) tie(configure(max), float.class).read().invokeExact((CharSequence) "0.1"));
     }
+
+    /**
+     * The check of a host value of {@code type} on {@code format}, found by name and type alone as the read and the
+     * write are: what a write would be refused for, so that a value is validated with no text made.
+     */
+    static MethodHandle check(Object format, Class<?> type) throws ReflectiveOperationException {
+        return MethodHandles.publicLookup().findVirtual(format.getClass(), "violation",
+                methodType(Optional.class, type)).bindTo(format);
+    }
+
+    @Test
+    void aHostValueIsValidatedWithNoTextMade() throws Throwable {
+        IntegerFacets percent = new IntegerFacets(Optional.of(INT32), Optional.of(BigInteger.ZERO), Optional.empty(),
+                Optional.of(BigInteger.valueOf(100)), Optional.empty(), Optional.empty(), Optional.empty());
+        MethodHandle ints = check(configure(percent), int.class);
+        assertEquals(Optional.empty(), (Optional<?>) ints.invokeExact(42));
+        assertEquals(Optional.of(Constraint.MAX), (Optional<?>) ints.invokeExact(101));
+        FloatFacets strict = new FloatFacets(Format.BINARY32, Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), false, false, false, false);
+        MethodHandle floats = check(configure(strict), float.class);
+        MethodHandle doubles = check(configure(strict), double.class);
+        assertEquals(Optional.of(Constraint.REFUSE_NEGATIVE_ZERO), (Optional<?>) floats.invokeExact(-0.0f));
+        assertEquals(Optional.of(NumberLimitException.Limit.WIDTH), (Optional<?>) doubles.invokeExact(0.1));
+        assertEquals(Optional.of(NumberSyntaxException.Reason.CHARACTER), (Optional<?>) doubles.invokeExact(Double.NaN));
+        MethodHandle complexes = check(configure(new ComplexFacets(ComplexComponent.INTEGER)), Complex.class);
+        assertEquals(Optional.empty(), (Optional<?>) complexes.invokeExact(new Complex(BigDecimal.ONE, BigDecimal.TEN)));
+        assertEquals(NumberSyntaxException.Reason.class, ((Optional<?>) complexes.invokeExact(new Complex(
+                new BigDecimal("1.5"), BigDecimal.ONE))).orElseThrow().getClass(), "an integer part is read as one");
+    }
 }

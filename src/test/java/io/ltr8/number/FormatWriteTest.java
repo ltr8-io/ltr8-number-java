@@ -939,6 +939,38 @@ class FormatWriteTest {
                 .collect(Collectors.toSet());
     }
 
+    /** A violation of each type named, as {@code Optional violation(type)}. */
+    static Set<String> violations(String... types) {
+        return Arrays.stream(types).map(type -> "Optional violation(" + type + ")").collect(Collectors.toSet());
+    }
+
+    /**
+     * The public methods of {@code format} but its readers of an option, each a method of no parameter that is not
+     * {@code builder()}, which {@link #readsEachOption} holds, and the violations {@code expected} names, each held
+     * here and taken away.
+     */
+    static Set<String> operations(Class<?> format, Set<String> expected) {
+        Set<String> all = surface(format);
+        assertTrue(all.containsAll(expected), () -> format.getSimpleName() + " lacks " + expected);
+        return all.stream().filter(m -> !m.endsWith("()") || m.equals("Builder builder()"))
+                .filter(m -> !expected.contains(m)).collect(Collectors.toSet());
+    }
+
+    /**
+     * A format reads each option its builder takes, by the option's name with no parameter, and reads nothing else:
+     * the refusals are not read.
+     */
+    static void readsEachOption(Class<?> format) {
+        Set<String> options = Arrays.stream(format.getDeclaredClasses()).filter(c -> c.getSimpleName().equals("Builder"))
+                .flatMap(c -> Arrays.stream(c.getDeclaredMethods())).filter(m -> Modifier.isPublic(m.getModifiers()))
+                .map(Method::getName).filter(n -> !n.equals("build") && !n.endsWith("Refusal"))
+                .collect(Collectors.toSet());
+        Set<String> readers = Arrays.stream(format.getDeclaredMethods()).filter(m -> Modifier.isPublic(m.getModifiers()))
+                .filter(m -> !Modifier.isStatic(m.getModifiers()) && m.getParameterCount() == 0).map(Method::getName)
+                .collect(Collectors.toSet());
+        assertEquals(options, readers, format.getSimpleName());
+    }
+
     /**
      * What every format has beside its family's reads and writes: the read and the write of a {@code String}, the
      * check, and a try read of {@code String} and of each type {@code tries} names, as its answer and its name.
@@ -980,12 +1012,19 @@ class FormatWriteTest {
                         "void write(StringBuilder, int)", "void write(StringBuilder, long)",
                         "void write(StringBuilder, BigInteger)")), Set.of("Builder builder()")),
                 checks("OptionalInt Byte", "OptionalInt Short", "OptionalInt Int", "OptionalLong Long",
-                        "Optional BigInteger")), surface(IntegerFormat.class));
+                        "Optional BigInteger")), operations(IntegerFormat.class, violations("byte", "short", "int",
+                "long", "BigInteger")));
         assertEquals(union(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)",
-                "Builder builder()")), checks("Optional BigDecimal")), surface(DecimalFormat.class));
+                "Builder builder()")), checks("Optional BigDecimal")), operations(DecimalFormat.class,
+                violations("BigDecimal")));
         assertEquals(union(union(reads("float", "double"), Set.of("void write(StringBuilder, float)",
-                "void write(StringBuilder, double)", "Builder builder()", "Width width()")),
-                checks("OptionalDouble Float", "OptionalDouble Double")), surface(FloatFormat.class));
+                "void write(StringBuilder, double)", "Builder builder()")),
+                checks("OptionalDouble Float", "OptionalDouble Double")), operations(FloatFormat.class,
+                violations("float", "double")));
+        for (Class<?> format : List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class,
+                RationalFormat.class, ComplexFormat.class)) {
+            readsEachOption(format);
+        }
         for (Class<?> type : List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class)) {
             assertTrue(Modifier.isFinal(type.getModifiers()));
             for (Method m : type.getDeclaredMethods()) {
