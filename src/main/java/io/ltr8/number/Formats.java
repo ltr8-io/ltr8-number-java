@@ -567,51 +567,69 @@ final class Formats {
     }
 
     /**
-     * What a check of a value with no text throws inside a format, in place of a refusal: one made for each kind, of
-     * no stack trace, which holds the answer the check gives, so that a check allocates nothing, refused or not.
+     * What a check throws inside a format, in place of a refusal: one exception, made once, of no stack trace, so that
+     * a check allocates nothing for it, refused or not. Nothing holds what was refused.
      */
-    static final class Violation extends RuntimeException {
+    static final class Refused extends RuntimeException {
 
-        final Optional<Enum<?>> kind;
-
-        private Violation(Enum<?> kind) {
+        private Refused() {
             super(null, null, false, false);
-            this.kind = Optional.of(kind);
-        }
-
-        private static Violation[] each(Enum<?>[] kinds) {
-            Violation[] each = new Violation[kinds.length];
-            for (int i = 0; i < kinds.length; i++) {
-                each[i] = new Violation(kinds[i]);
-            }
-            return each;
         }
     }
 
-    private static final Violation[] REASONS = Violation.each(Reason.values());
-    private static final Violation[] CONSTRAINTS = Violation.each(Constraint.values());
-    private static final Violation[] LIMITS = Violation.each(Limit.values());
+    /** The one {@link Refused} of a refusal. */
+    static final Refused REFUSED = new Refused();
 
-    /** The write refusal of a check of a value: each kind answers its {@link Violation}. */
+    /** The one {@link Refused} of a {@code long} read of a text past a {@code long}'s range, which a wider read reads. */
+    static final Refused PAST = new Refused();
+
+    /**
+     * The refusal of a check's parser: it throws {@link #REFUSED}, or {@link #PAST} for a text past the range of the
+     * type read, and so reports the verdict apart from the value, in one scan of the text, with no sentinel value to
+     * tell from a value read and nothing allocated.
+     */
+    @SuppressWarnings("unchecked")
+    static <T> NumberRefusal<T> checking() {
+        return (NumberRefusal<T>) CHECKING;
+    }
+
+    private static final NumberRefusal<Object> CHECKING = new NumberRefusal<>() {
+        @Override
+        public Object syntax(CharSequence text, int from, int to, Reason reason, int index) {
+            throw REFUSED;
+        }
+
+        @Override
+        public Object constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
+            throw REFUSED;
+        }
+
+        @Override
+        public Object limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+            throw limit == Limit.RANGE ? PAST : REFUSED;
+        }
+    };
+
+    /** The write refusal of a check of a value: every kind answers {@link #REFUSED}. */
     static final WriteRefusal QUIET = new Kinds() {
         @Override
         RuntimeException syntaxOf(NumberFormat format, Reason reason, int index) {
-            return REASONS[reason.ordinal()];
+            return REFUSED;
         }
 
         @Override
         RuntimeException lengthOf(NumberFormat format, Constraint constraint, long count, long bound) {
-            return CONSTRAINTS[constraint.ordinal()];
+            return REFUSED;
         }
 
         @Override
         RuntimeException constraintOf(NumberFormat format, Constraint constraint) {
-            return CONSTRAINTS[constraint.ordinal()];
+            return REFUSED;
         }
 
         @Override
         RuntimeException limitOf(NumberFormat format, Limit limit, long bound, int index) {
-            return LIMITS[limit.ordinal()];
+            return REFUSED;
         }
     };
 

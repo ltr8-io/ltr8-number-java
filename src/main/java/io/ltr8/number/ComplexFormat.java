@@ -388,35 +388,35 @@ public final class ComplexFormat implements NumberFormat {
     }
 
     /**
-     * What a write of {@code value} would be refused for, and empty where it would be written: a
-     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link Limit}. No refusal is called and nothing
+     * Whether a write of {@code value} would succeed: true exactly where the write would write it, and false where
+     * its refusal would be called. No refusal is called and nothing
      * is written; the parts' digits are made, as the write makes them, to judge the text's length.
      *
      * @throws NullPointerException if {@code value} is null
      */
-    public Optional<Enum<?>> violation(Complex value) {
-        return violation(value.real(), value.imaginary());
+    public boolean isWritable(Complex value) {
+        return isWritable(value.real(), value.imaginary());
     }
 
-    /** As {@link #violation(Complex)}, of the two parts a write by parts is given. */
-    public Optional<Enum<?>> violation(BigDecimal real, BigDecimal imaginary) {
+    /** As {@link #isWritable(Complex)}, of the two parts a write by parts is given. */
+    public boolean isWritable(BigDecimal real, BigDecimal imaginary) {
         Objects.requireNonNull(real, "real");
         Objects.requireNonNull(imaginary, "imaginary");
         try {
             write(null, real, imaginary, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 
-    /** As {@link #violation(Complex)}, of two integer parts a {@code long} holds; it allocates nothing. */
-    public Optional<Enum<?>> violation(long real, long imaginary) {
+    /** As {@link #isWritable(Complex)}, of two integer parts a {@code long} holds; it allocates nothing. */
+    public boolean isWritable(long real, long imaginary) {
         try {
             write(null, real, imaginary, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 

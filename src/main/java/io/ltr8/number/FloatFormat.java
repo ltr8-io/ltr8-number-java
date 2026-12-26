@@ -79,11 +79,10 @@ public final class FloatFormat implements NumberFormat {
     private final WriteRefusal writeRefusal;
     private final NumberParser floats;
     /**
-     * Two parsers of the same reading whose refusals answer 0 and 1 and throw nothing, and so tell a refused text from
-     * one of the value 0 with no exception made: the check and the try reads.
+     * A parser of the same reading for the check and the try reads, whose refusal reports the verdict apart from the
+     * value ({@link Formats#checking()}): one scan of a text, and none again for a refused text or a zero.
      */
     private final NumberParser checks;
-    private final NumberParser checksAgain;
     /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
     private final NumberParser written;
 
@@ -117,9 +116,7 @@ public final class FloatFormat implements NumberFormat {
         this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.reading(this, readRefusal)).floatRefusal(Formats.reading(this, readRefusal)).build();
         this.checks = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.answering(0.0)).floatRefusal(Formats.answering(0.0f)).build();
-        this.checksAgain = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.answering(1.0)).floatRefusal(Formats.answering(1.0f)).build();
+                .doubleRefusal(Formats.checking()).floatRefusal(Formats.checking()).build();
         this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal)))
                 .floatRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal))).build();
@@ -415,7 +412,11 @@ public final class FloatFormat implements NumberFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public boolean isValid(CharSequence text, int from, int to) {
-        return admitted(toDouble(checks, text, from, to), text, from, to);
+        try {
+            return judge(toDouble(checks, text, from, to)) == null;
+        } catch (Formats.Refused refused) {
+            return false;
+        }
     }
 
     /** As {@link #tryReadFloat(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -431,9 +432,13 @@ public final class FloatFormat implements NumberFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public OptionalDouble tryReadFloat(CharSequence text, int from, int to) {
-        double value = toDouble(checks, text, from, to);
-        return admitted(value, text, from, to) && (binary32 || heldByFloat(value)) ? OptionalDouble.of(value)
-                : OptionalDouble.empty();
+        try {
+            double value = toDouble(checks, text, from, to);
+            return judge(value) == null && (binary32 || heldByFloat(value)) ? OptionalDouble.of(value)
+                    : OptionalDouble.empty();
+        } catch (Formats.Refused refused) {
+            return OptionalDouble.empty();
+        }
     }
 
     /** As {@link #tryReadDouble(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -448,8 +453,12 @@ public final class FloatFormat implements NumberFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public OptionalDouble tryReadDouble(CharSequence text, int from, int to) {
-        double value = toDouble(checks, text, from, to);
-        return admitted(value, text, from, to) ? OptionalDouble.of(value) : OptionalDouble.empty();
+        try {
+            double value = toDouble(checks, text, from, to);
+            return judge(value) == null ? OptionalDouble.of(value) : OptionalDouble.empty();
+        } catch (Formats.Refused refused) {
+            return OptionalDouble.empty();
+        }
     }
 
     /** {@code parser}'s read of {@code [from, to)} to the format's type, a binary32 widened. */
@@ -459,16 +468,6 @@ public final class FloatFormat implements NumberFormat {
             return hex ? parser.parseHexFloat32(text, from, to) : parser.parseBinary32(text, from, to);
         }
         return hex ? parser.parseHexFloat(text, from, to) : parser.parseDouble(text, from, to);
-    }
-
-    /**
-     * Whether {@link #checks}' read of {@code [from, to)}, which answered {@code value}, admitted it, and the
-     * bounds and the options judging the value admit it too.
-     */
-    private boolean admitted(double value, CharSequence text, int from, int to) {
-        // 0 is every refusal's answer as well as a value's, -0 apart; the second parser's refusals answer 1.
-        return (Double.doubleToRawLongBits(value) != 0
-                || Double.doubleToRawLongBits(toDouble(checksAgain, text, from, to)) == 0) && judge(value) == null;
     }
 
     /**
@@ -502,23 +501,23 @@ public final class FloatFormat implements NumberFormat {
         write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
     }
 
-    /** As {@link #violation(double)}, of the {@code double} {@code value} widens to, as its write writes it. */
-    public Optional<Enum<?>> violation(float value) {
-        return violation((double) value);
+    /** As {@link #isWritable(double)}, of the {@code double} {@code value} widens to, as its write writes it. */
+    public boolean isWritable(float value) {
+        return isWritable((double) value);
     }
 
     /**
-     * What a write of {@code value} would be refused for, and empty where it would be written: a
-     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link Limit}. No refusal is called and nothing
+     * Whether a write of {@code value} would succeed: true exactly where the write would write it, and false where
+     * its refusal would be called. No refusal is called and nothing
      * is written. The digits are made only where a bound on the text's length or its digits, or a refused exponent,
      * could refuse them; otherwise nothing is allocated.
      */
-    public Optional<Enum<?>> violation(double value) {
+    public boolean isWritable(double value) {
         try {
             write(null, value, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 

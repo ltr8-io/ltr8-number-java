@@ -417,8 +417,8 @@ class RationalComplexFormatTest {
                 "Builder builder()", "Optional tryReadValue(CharSequence, RationalValue)",
                 "Optional tryReadValue(CharSequence, int, int, RationalValue)"));
         rationalFormat.addAll(FormatWriteTest.checks("Optional Rational"));
-        assertEquals(rationalFormat, FormatWriteTest.operations(RationalFormat.class, Set.of("Optional violation(Rational)",
-                "Optional violation(BigInteger, BigInteger)", "Optional violation(long, long)")));
+        assertEquals(rationalFormat, FormatWriteTest.operations(RationalFormat.class, Set.of("boolean isWritable(Rational)",
+                "boolean isWritable(BigInteger, BigInteger)", "boolean isWritable(long, long)")));
         Set<String> complexFormat = new HashSet<>(Set.of("Complex readComplex(CharSequence)",
                 "Complex readComplex(CharSequence, int, int)", "Object readValue(CharSequence, ComplexValue)",
                 "Object readValue(CharSequence, int, int, ComplexValue)", "void write(StringBuilder, Complex)",
@@ -426,8 +426,8 @@ class RationalComplexFormatTest {
                 "Builder builder()", "Optional tryReadValue(CharSequence, ComplexValue)",
                 "Optional tryReadValue(CharSequence, int, int, ComplexValue)"));
         complexFormat.addAll(FormatWriteTest.checks("Optional Complex"));
-        assertEquals(complexFormat, FormatWriteTest.operations(ComplexFormat.class, Set.of("Optional violation(Complex)",
-                "Optional violation(BigDecimal, BigDecimal)", "Optional violation(long, long)")));
+        assertEquals(complexFormat, FormatWriteTest.operations(ComplexFormat.class, Set.of("boolean isWritable(Complex)",
+                "boolean isWritable(BigDecimal, BigDecimal)", "boolean isWritable(long, long)")));
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",
                 "Builder allowLeadingZeros(boolean)", "Builder minLength(long)", "Builder maxLength(long)",
                 "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");

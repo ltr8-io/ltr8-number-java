@@ -95,6 +95,10 @@ port; its patch is this port's own.
   answer the decimal the builder was given, an `Optional<BigDecimal>`, and `roundedMin()` and the
   others the bound rounded to the width; a `double` bound that is NaN or an infinity is refused at
   `build()`.
+- On the same branch, `violation(value)` is replaced by `boolean isWritable(value)`, for every type
+  a format writes and by parts: true exactly where the same format's write would succeed. A check
+  and a try read of an integer or a float scan a text once, where a zero or a refused text was
+  read a second time; an integer past a `long` is still scanned twice.
 
 ## 1.0.0 - 2026-12-17
 

@@ -275,19 +275,19 @@ public final class DecimalFormat implements NumberFormat {
     }
 
     /**
-     * What a write of {@code value} would be refused for, and empty where it would be written: a
-     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link Limit}. No refusal is called and nothing
+     * Whether a write of {@code value} would succeed: true exactly where the write would write it, and false where
+     * its refusal would be called. No refusal is called and nothing
      * is written; the digits are made, as the write makes them, since the bounds on the text's length and its runs of
      * digits judge them.
      *
      * @throws NullPointerException if {@code value} is null
      */
-    public Optional<Enum<?>> violation(BigDecimal value) {
+    public boolean isWritable(BigDecimal value) {
         try {
             write(null, value, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 

@@ -2,7 +2,9 @@ package io.ltr8.number.tie;
 
 import static java.lang.invoke.MethodType.methodType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.ltr8.number.Complex;
 import io.ltr8.number.ComplexValue;
@@ -933,12 +935,12 @@ class TsonTieTest {
     }
 
     /**
-     * The check of a host value of {@code type} on {@code format}, found by name and type alone as the read and the
-     * write are: what a write would be refused for, so that a value is validated with no text made.
+     * The check of a host value of {@code type} on {@code format}, found by its signature alone, as the read and the
+     * write are: whether a write would write it, so that a value is validated with no text made.
      */
     static MethodHandle check(Object format, Class<?> type) throws ReflectiveOperationException {
-        return MethodHandles.publicLookup().findVirtual(format.getClass(), "violation",
-                methodType(Optional.class, type)).bindTo(format);
+        return MethodHandles.publicLookup().findVirtual(format.getClass(), "isWritable",
+                methodType(boolean.class, type)).bindTo(format);
     }
 
     @Test
@@ -946,18 +948,19 @@ class TsonTieTest {
         IntegerFacets percent = new IntegerFacets(Optional.of(INT32), Optional.of(BigInteger.ZERO), Optional.empty(),
                 Optional.of(BigInteger.valueOf(100)), Optional.empty(), Optional.empty(), Optional.empty());
         MethodHandle ints = check(configure(percent), int.class);
-        assertEquals(Optional.empty(), (Optional<?>) ints.invokeExact(42));
-        assertEquals(Optional.of(Constraint.MAX), (Optional<?>) ints.invokeExact(101));
+        assertTrue((boolean) ints.invokeExact(42));
+        assertFalse((boolean) ints.invokeExact(101), "above the maximum");
         FloatFacets strict = new FloatFacets(Format.BINARY32, Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), false, false, false, false);
         MethodHandle floats = check(configure(strict), float.class);
         MethodHandle doubles = check(configure(strict), double.class);
-        assertEquals(Optional.of(Constraint.REFUSE_NEGATIVE_ZERO), (Optional<?>) floats.invokeExact(-0.0f));
-        assertEquals(Optional.of(NumberLimitException.Limit.WIDTH), (Optional<?>) doubles.invokeExact(0.1));
-        assertEquals(Optional.of(NumberSyntaxException.Reason.CHARACTER), (Optional<?>) doubles.invokeExact(Double.NaN));
+        assertFalse((boolean) floats.invokeExact(-0.0f), "a negative zero refused");
+        assertFalse((boolean) doubles.invokeExact(0.1), "no float holds the double 0.1");
+        assertFalse((boolean) doubles.invokeExact(Double.NaN));
+        assertTrue((boolean) floats.invokeExact(0.1f));
         MethodHandle complexes = check(configure(new ComplexFacets(ComplexComponent.INTEGER)), Complex.class);
-        assertEquals(Optional.empty(), (Optional<?>) complexes.invokeExact(new Complex(BigDecimal.ONE, BigDecimal.TEN)));
-        assertEquals(NumberSyntaxException.Reason.class, ((Optional<?>) complexes.invokeExact(new Complex(
-                new BigDecimal("1.5"), BigDecimal.ONE))).orElseThrow().getClass(), "an integer part is read as one");
+        assertTrue((boolean) complexes.invokeExact(new Complex(BigDecimal.ONE, BigDecimal.TEN)));
+        assertFalse((boolean) complexes.invokeExact(new Complex(new BigDecimal("1.5"), BigDecimal.ONE)),
+                "an integer part is read as one");
     }
 }

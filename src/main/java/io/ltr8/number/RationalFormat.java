@@ -307,39 +307,39 @@ public final class RationalFormat implements NumberFormat {
     }
 
     /**
-     * What a write of {@code value} would be refused for, and empty where it would be written: a
-     * {@link NumberSyntaxException.Reason}, a {@link Constraint} or a {@link NumberLimitException.Limit}. No refusal
+     * Whether a write of {@code value} would succeed: true exactly where the write would write it, and false where
+     * its refusal would be called. No refusal
      * is called and nothing is written; parts past a {@code long} have their digits made, as the write makes them.
      *
      * @throws NullPointerException if {@code value} is null
      */
-    public Optional<Enum<?>> violation(Rational value) {
+    public boolean isWritable(Rational value) {
         try {
             write(null, value.numerator(), value.denominator(), value, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 
-    /** As {@link #violation(Rational)}, of a numerator and a denominator a write by parts is given. */
-    public Optional<Enum<?>> violation(BigInteger numerator, BigInteger denominator) {
+    /** As {@link #isWritable(Rational)}, of a numerator and a denominator a write by parts is given. */
+    public boolean isWritable(BigInteger numerator, BigInteger denominator) {
         try {
             write(null, Objects.requireNonNull(numerator, "numerator"), Objects.requireNonNull(denominator,
                     "denominator"), null, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 
-    /** As {@link #violation(Rational)}, of two {@code long}s: where the format has no bound and no step, no allocation. */
-    public Optional<Enum<?>> violation(long numerator, long denominator) {
+    /** As {@link #isWritable(Rational)}, of two {@code long}s: where the format has no bound and no step, no allocation. */
+    public boolean isWritable(long numerator, long denominator) {
         try {
             write(null, numerator, denominator, null, null, null, Formats.QUIET);
-            return Optional.empty();
-        } catch (Formats.Violation violation) {
-            return violation.kind;
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
         }
     }
 

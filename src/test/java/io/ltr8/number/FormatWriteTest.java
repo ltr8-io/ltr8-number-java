@@ -943,14 +943,14 @@ class FormatWriteTest {
                 .collect(Collectors.toSet());
     }
 
-    /** A violation of each type named, as {@code Optional violation(type)}. */
-    static Set<String> violations(String... types) {
-        return Arrays.stream(types).map(type -> "Optional violation(" + type + ")").collect(Collectors.toSet());
+    /** A check of each type named, as {@code boolean isWritable(type)}. */
+    static Set<String> checksOfValues(String... types) {
+        return Arrays.stream(types).map(type -> "boolean isWritable(" + type + ")").collect(Collectors.toSet());
     }
 
     /**
      * The public methods of {@code format} but its readers of an option, each a method of no parameter that is not
-     * {@code builder()}, which {@link #readsEachOption} holds, and the violations {@code expected} names, each held
+     * {@code builder()}, which {@link #readsEachOption} holds, and the checks of values {@code expected} names, each held
      * here and taken away.
      */
     static Set<String> operations(Class<?> format, Set<String> expected) {
@@ -1019,15 +1019,15 @@ class FormatWriteTest {
                         "void write(StringBuilder, int)", "void write(StringBuilder, long)",
                         "void write(StringBuilder, BigInteger)")), Set.of("Builder builder()")),
                 checks("OptionalInt Byte", "OptionalInt Short", "OptionalInt Int", "OptionalLong Long",
-                        "Optional BigInteger")), operations(IntegerFormat.class, violations("byte", "short", "int",
+                        "Optional BigInteger")), operations(IntegerFormat.class, checksOfValues("byte", "short", "int",
                 "long", "BigInteger")));
         assertEquals(union(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)",
                 "Builder builder()")), checks("Optional BigDecimal")), operations(DecimalFormat.class,
-                violations("BigDecimal")));
+                checksOfValues("BigDecimal")));
         assertEquals(union(union(reads("float", "double"), Set.of("void write(StringBuilder, float)",
                 "void write(StringBuilder, double)", "Builder builder()")),
                 checks("OptionalDouble Float", "OptionalDouble Double")), operations(FloatFormat.class,
-                violations("float", "double")));
+                checksOfValues("float", "double")));
         for (Class<?> format : List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class,
                 RationalFormat.class, ComplexFormat.class)) {
             readsEachOption(format);

@@ -675,7 +675,7 @@ would write; a length's count is the code points of that text, or, where a value
 the fewest it would have. Nothing is boxed or made to hand the
 value over, and a refused write of a primitive through a refusal that answers an exception it holds still allocates
 nothing. The library's own exceptions hold nothing of what they are handed, as they hold nothing of a text. A
-`violation(value)` is not changed by it.
+`isWritable(value)` calls no refusal.
 
 ### A fraction and a complex number
 
@@ -764,10 +764,9 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   write a spelling the format's switches admit beyond the standard's, `+0x1F` under `allowRadixPrefixes`; every other
   write writes the standard's spelling. It holds to the write rule all the same, since `readString` reads the text
   written back to the same text. A text refused is refused through the `WriteRefusal`, with the reason and the index
-  the read gives, from the text's start, and through the methods that are handed the text too, `syntax(text, reason,
-  index)`, `constraint(text, constraint, bound)` and `limit(text, limit, bound)`, so that a caller may quote it. Until
-  a caller overrides them they answer what the others do, which hold nothing of the text. A write of a typed value is
-  handed its value in the same way.
+  the read gives, from the text's start, and through the methods that are handed the text, so that a caller may quote
+  it. The library's own exceptions hold nothing of the text. A write of a typed value is handed its value in the same
+  way.
 - `isValid(text)` and `isValid(text, from, to)` answer whether `readString`, and so the read of the widest type,
   admits the text. An integer format's says nothing of an `int`'s range: its try read of an `int` does.
 - `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
@@ -777,17 +776,19 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   Nothing answers null.
 - So one rule names every read: `read` and the name of a type the library answers, `readString` for text, and
   `readValue` for a caller's value function, each with `tryRead` beside it.
-- A check and a try read make no exception and call no refusal for a text refused: they read through parsers whose
-  refusals answer a value in place of throwing. A text whose value is 0, or one refused, is read a second time by a
-  parser whose refusals answer 1, since a `long`, an `int` or a `double` has no value that no text reads to; an object
-  read is refused as an instance no read answers, and is read once.
-- `violation(value)`, one for each type a format writes, answers what a write of the value would be refused for, and
-  empty where it would be written: an `Optional` of a `NumberSyntaxException.Reason`, a
-  `NumberConstraintException.Constraint` or a `NumberLimitException.Limit`, since a write may be refused as any of
-  the three. It writes nothing and calls no refusal, and allocates nothing for a primitive value, nor for a `float`
-  or a `double` where no bound on the text's length or its digits, and no refused exponent, could refuse its text. A
-  `BigInteger` past a `long`, a `BigDecimal` and the parts of a `Complex` have their digits made, as the write makes
-  them. A check of a host value is so made with no text: `percent.violation(101)` is `Optional[MAX]`.
+- A check and a try read make no exception and call no refusal for a text refused, and scan a text once. They read
+  through a parser whose refusal reports the verdict apart from the value: it throws one exception the library holds,
+  made once and of no stack trace, so that a refused text, a zero and a value are each told apart in one scan and
+  nothing is allocated for it. A decimal read is refused as an instance no read answers. An integer past a `long` is
+  scanned a second time, by the read that builds its `BigInteger`.
+- `isWritable(value)`, one for each type a format writes, and by parts where there is a write by parts, answers true
+  exactly where the same format's write of the value would write it, and false where its refusal would be called. It
+  writes nothing, never throws for a value refused, and calls neither refusal. It allocates nothing for a primitive
+  value, nor for a `float` or a `double` where no bound on the text's length or its digits, and no refused exponent,
+  could refuse its text. A `BigInteger` past a `long`, a `BigDecimal` and the parts of a `Complex` have their digits
+  made, as the write makes them. A check of a host value is so made with no text: `percent.isWritable(101)` is false.
+  A caller who wants the reason, the figure and the index writes, and its refusal is handed them with the value. A
+  `String` needs no `isWritable`: `isValid(text)` is that check.
 
 Every format reads back the options in force, each by the builder's name with no argument. An option with a default
 answers the value in force, the default included: `allowPlusSign()` and the other switches, `width()` and

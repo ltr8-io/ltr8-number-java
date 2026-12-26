@@ -360,6 +360,8 @@ class FormatParseAllocationTest {
         ledger.none("IntegerFormat tryReadInt \"2000\", above the max", () -> sink = BOUNDED.tryReadInt("2000"));
         ledger.none("DecimalFormat isValid \"x\"", () -> sink = DECIMALS.isValid("x"));
         ledger.none("FloatFormat isValid \"x\"", () -> sink = FLOATS.isValid("x"));
+        ledger.none("IntegerFormat isValid \"0\", one scan", () -> sink = BOUNDED.isValid("0"));
+        ledger.none("FloatFormat isValid \"-0.0\", one scan", () -> sink = FLOATS.isValid("-0.0"));
         ledger.none("FloatFormat tryReadDouble \".nan\"", () -> sink = FLOATS.tryReadDouble(".nan"));
         ledger.none("RationalFormat isValid \"1/0\"", () -> sink = FRACTIONS_ONLY.isValid("1/0"));
         ledger.none("RationalFormat isValid \"2/3x\", a max set", () -> sink = RATIONALS.isValid("2/3x"));
@@ -400,22 +402,22 @@ class FormatParseAllocationTest {
     }
 
     @Test
-    void aViolationAllocatesNothingWhereTheReadAllocatesNothing() {
-        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("violation");
-        ledger.none("IntegerFormat violation(long) admitted", () -> sink = INTEGERS.violation(1234567890123L));
-        ledger.none("IntegerFormat violation(int) admitted, bounded", () -> sink = BOUNDED.violation(999));
-        ledger.none("IntegerFormat violation(int) above the max", () -> sink = BOUNDED.violation(1001));
-        ledger.none("IntegerFormat violation(BigInteger) a long holds", () -> sink = BOUNDED.violation(TEN));
-        ledger.none("FloatFormat violation(double) admitted", () -> sink = FLOATS.violation(-122.4194155));
-        ledger.none("FloatFormat violation(float) admitted, binary32", () -> sink = FLOATS32.violation(-122.4194f));
-        ledger.none("FloatFormat violation(double) no float holds, binary32", () -> sink = FLOATS32.violation(0.1));
-        ledger.none("FloatFormat violation(double) NaN refused", () -> sink = FLOATS.violation(Double.NaN));
-        ledger.none("FloatFormat violation(double) admitted, both refused", () -> sink = REFUSING.violation(1.5));
-        ledger.none("FloatFormat violation(double) a negative zero refused", () -> sink = REFUSING.violation(-0.0));
-        ledger.none("RationalFormat violation(long, long) admitted", () -> sink = FRACTIONS_ONLY.violation(-2, 3));
-        ledger.none("RationalFormat violation(long, long) a denominator of 0", () -> sink = FRACTIONS_ONLY
-                .violation(1, 0));
-        ledger.none("ComplexFormat violation(long, long) admitted", () -> sink = GAUSSIANS.violation(3, -4));
+    void isWritableAllocatesNothingWhereTheWriteAllocatesNothing() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("isWritable");
+        ledger.none("IntegerFormat isWritable(long) admitted", () -> sink = INTEGERS.isWritable(1234567890123L));
+        ledger.none("IntegerFormat isWritable(int) admitted, bounded", () -> sink = BOUNDED.isWritable(999));
+        ledger.none("IntegerFormat isWritable(int) above the max", () -> sink = BOUNDED.isWritable(1001));
+        ledger.none("IntegerFormat isWritable(BigInteger) a long holds", () -> sink = BOUNDED.isWritable(TEN));
+        ledger.none("FloatFormat isWritable(double) admitted", () -> sink = FLOATS.isWritable(-122.4194155));
+        ledger.none("FloatFormat isWritable(float) admitted, binary32", () -> sink = FLOATS32.isWritable(-122.4194f));
+        ledger.none("FloatFormat isWritable(double) no float holds, binary32", () -> sink = FLOATS32.isWritable(0.1));
+        ledger.none("FloatFormat isWritable(double) NaN refused", () -> sink = FLOATS.isWritable(Double.NaN));
+        ledger.none("FloatFormat isWritable(double) admitted, both refused", () -> sink = REFUSING.isWritable(1.5));
+        ledger.none("FloatFormat isWritable(double) a negative zero refused", () -> sink = REFUSING.isWritable(-0.0));
+        ledger.none("RationalFormat isWritable(long, long) admitted", () -> sink = FRACTIONS_ONLY.isWritable(-2, 3));
+        ledger.none("RationalFormat isWritable(long, long) a denominator of 0", () -> sink = FRACTIONS_ONLY
+                .isWritable(1, 0));
+        ledger.none("ComplexFormat isWritable(long, long) admitted", () -> sink = GAUSSIANS.isWritable(3, -4));
     }
 
     private static final BigInteger TEN = BigInteger.TEN;

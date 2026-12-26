@@ -18,8 +18,8 @@ import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * What every format has beside its reads and writes: a check of a value with no text, {@code violation}, which answers
- * what its write would be refused for; a {@code String} write whose refusal is handed the text; the options read back
+ * What every format has beside its reads and writes: a check of a value with no text, {@code isWritable}, which
+ * answers whether its write would write it; a {@code String} write whose refusal is handed the text; the options read back
  * from a format; and {@code STANDARD}, the format of no option set.
  */
 class FormatCheckAndOptionsTest {
@@ -33,43 +33,42 @@ class FormatCheckAndOptionsTest {
         };
     }
 
-    /** What a write of {@code value} is refused for, or empty where it writes it. */
-    private static Optional<Enum<?>> refusedFor(Runnable write) {
+    /** Whether a write of {@code value} writes it, and is not refused. */
+    private static boolean writes(Runnable write) {
         try {
             write.run();
-            return Optional.empty();
+            return true;
         } catch (NumberParserException e) {
-            return Optional.of(kind(e));
+            return false;
         }
     }
 
-    private static Optional<Enum<?>> violation(Object format, Object value) {
+    private static boolean isWritable(Object format, Object value) {
         return switch (format) {
             case IntegerFormat i -> switch (value) {
-                case Byte b -> i.violation((byte) b);
-                case Short h -> i.violation((short) h);
-                case Integer n -> i.violation((int) n);
-                case Long l -> i.violation((long) l);
-                case BigInteger b -> i.violation(b);
+                case Byte b -> i.isWritable((byte) b);
+                case Short h -> i.isWritable((short) h);
+                case Integer n -> i.isWritable((int) n);
+                case Long l -> i.isWritable((long) l);
+                case BigInteger b -> i.isWritable(b);
                 default -> throw new AssertionError(value);
             };
-            case DecimalFormat d -> d.violation((BigDecimal) value);
-            case FloatFormat f -> value instanceof Float g ? f.violation((float) g) : f.violation((double) value);
+            case DecimalFormat d -> d.isWritable((BigDecimal) value);
+            case FloatFormat f -> value instanceof Float g ? f.isWritable((float) g) : f.isWritable((double) value);
             default -> throw new AssertionError(format);
         };
     }
 
     @Test
-    void aViolationIsWhatTheWriteOfTheValueIsRefusedFor() {
+    void aValueIsWritableExactlyWhereItsWriteWritesIt() {
         List<Object> values = FormatWriteTest.values();
         int refused = 0;
         for (FormatWriteTest.Format format : FormatWriteTest.formats()) {
             for (Object value : values) {
                 if (format.takes(value)) {
-                    Optional<Enum<?>> expected = refusedFor(() -> FormatWriteTest.write(format.format(),
-                            new StringBuilder(), value));
-                    assertEquals(expected, violation(format.format(), value), () -> format.name() + ": " + value);
-                    refused += expected.isPresent() ? 1 : 0;
+                    boolean expected = writes(() -> FormatWriteTest.write(format.format(), new StringBuilder(), value));
+                    assertEquals(expected, isWritable(format.format(), value), () -> format.name() + ": " + value);
+                    refused += expected ? 0 : 1;
                 }
             }
         }
@@ -77,53 +76,50 @@ class FormatCheckAndOptionsTest {
     }
 
     @Test
-    void aFractionsAndAComplexNumbersViolationIsWhatItsWriteIsRefusedFor() {
+    void aFractionOrAComplexNumberIsWritableExactlyWhereItsWriteWritesIt() {
         List<Rational> rationals = RationalComplexFormatTest.rationals();
         List<Complex> complexes = RationalComplexFormatTest.complexes();
         for (RationalComplexFormatTest.Format each : RationalComplexFormatTest.formats()) {
             if (each.format() instanceof RationalFormat format) {
                 for (Rational r : rationals) {
-                    Optional<Enum<?>> expected = refusedFor(() -> format.write(new StringBuilder(), r));
-                    assertEquals(expected, format.violation(r), () -> each.name() + ": " + r);
-                    assertEquals(expected, format.violation(r.numerator(), r.denominator()));
+                    boolean expected = writes(() -> format.write(new StringBuilder(), r));
+                    assertEquals(expected, format.isWritable(r), () -> each.name() + ": " + r);
+                    assertEquals(expected, format.isWritable(r.numerator(), r.denominator()));
                     if (r.numerator().bitLength() < Long.SIZE && r.denominator().bitLength() < Long.SIZE) {
-                        assertEquals(expected, format.violation(r.numerator().longValue(),
+                        assertEquals(expected, format.isWritable(r.numerator().longValue(),
                                 r.denominator().longValue()));
                     }
                 }
-                assertEquals(refusedFor(() -> format.write(new StringBuilder(), 1, 0)), format.violation(1, 0),
-                        "a denominator of zero");
-                assertEquals(refusedFor(() -> format.write(new StringBuilder(), BigInteger.ONE, BigInteger.ONE
-                        .negate())), format.violation(BigInteger.ONE, BigInteger.ONE.negate()));
+                assertFalse(format.isWritable(1, 0), "a denominator of zero");
+                assertFalse(format.isWritable(BigInteger.ONE, BigInteger.ONE.negate()));
             } else {
                 ComplexFormat format = (ComplexFormat) each.format();
                 for (Complex c : complexes) {
-                    Optional<Enum<?>> expected = refusedFor(() -> format.write(new StringBuilder(), c));
-                    assertEquals(expected, format.violation(c), () -> each.name() + ": " + c);
-                    assertEquals(expected, format.violation(c.real(), c.imaginary()));
+                    boolean expected = writes(() -> format.write(new StringBuilder(), c));
+                    assertEquals(expected, format.isWritable(c), () -> each.name() + ": " + c);
+                    assertEquals(expected, format.isWritable(c.real(), c.imaginary()));
                 }
-                assertEquals(refusedFor(() -> format.write(new StringBuilder(), Long.MIN_VALUE, Long.MAX_VALUE)),
-                        format.violation(Long.MIN_VALUE, Long.MAX_VALUE));
+                assertEquals(writes(() -> format.write(new StringBuilder(), Long.MIN_VALUE, Long.MAX_VALUE)),
+                        format.isWritable(Long.MIN_VALUE, Long.MAX_VALUE));
             }
         }
     }
 
     @Test
-    void aViolationNamesEachKindOfRefusal() {
+    void aValueIsNotWritableForEachKindOfRefusal() {
         IntegerFormat bounded = IntegerFormat.builder().max(100).maxIntegerDigits(4).maxLength(6).build();
-        assertEquals(Optional.of(Constraint.MAX), bounded.violation(101));
-        assertEquals(Optional.of(Reason.CHARACTER), RationalFormat.STANDARD.violation(1, 0), "a denominator of 0");
-        assertEquals(Optional.of(Reason.CHARACTER), bounded.violation(-12345), "past maxIntegerDigits, as syntax");
-        assertEquals(Optional.of(Constraint.MAX_LENGTH), bounded.violation(BigInteger.TEN.pow(10).negate()));
-        assertEquals(Optional.empty(), bounded.violation((byte) 7));
+        assertFalse(bounded.isWritable(101), "a constraint");
+        assertFalse(RationalFormat.STANDARD.isWritable(1, 0), "a denominator of 0, as syntax");
+        assertFalse(bounded.isWritable(-12345), "past maxIntegerDigits, as syntax");
+        assertFalse(bounded.isWritable(BigInteger.TEN.pow(10).negate()), "a length");
+        assertTrue(bounded.isWritable((byte) 7));
         FloatFormat float32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).refuseNegativeZero(true).build();
-        assertEquals(Optional.of(Limit.WIDTH), float32.violation(0.1));
-        assertEquals(Optional.of(Reason.CHARACTER), float32.violation(Double.NaN), "no NaN is allowed");
-        assertEquals(Optional.of(Constraint.REFUSE_NEGATIVE_ZERO), float32.violation(-0.0f));
-        assertEquals(Optional.empty(), float32.violation(0.1f));
-        assertEquals(Optional.of(Limit.EXPONENT), DecimalFormat.STANDARD.violation(new BigDecimal("1E+7000")));
-        assertSame(bounded.violation(101), bounded.violation(102), "one answer for each kind, made once");
-        assertThrows(NullPointerException.class, () -> DecimalFormat.STANDARD.violation(null));
+        assertFalse(float32.isWritable(0.1), "the limit WIDTH");
+        assertFalse(float32.isWritable(Double.NaN), "no NaN is allowed");
+        assertFalse(float32.isWritable(-0.0f));
+        assertTrue(float32.isWritable(0.1f));
+        assertFalse(DecimalFormat.STANDARD.isWritable(new BigDecimal("1E+7000")), "the limit EXPONENT");
+        assertThrows(NullPointerException.class, () -> DecimalFormat.STANDARD.isWritable(null));
     }
 
     /** A write refusal that keeps the text a {@code String} write hands it, and words the rest as the library does. */
