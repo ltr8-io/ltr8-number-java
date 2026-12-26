@@ -7,6 +7,7 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 /**
  * Reads a {@code complex}'s text to a {@link Complex}, each part a {@link BigDecimal} with its scale as written, and
@@ -40,7 +41,7 @@ import java.util.Optional;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class ComplexFormat {
+public final class ComplexFormat implements NumberFormat {
 
     /** What each part of a complex number is: the reading of its magnitude, and the value it is read to. */
     public enum Component {
@@ -136,14 +137,16 @@ public final class ComplexFormat {
         return options.exponentRefused;
     }
 
-    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
-    public int minLength() {
-        return options.minLength;
+    /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
+    @Override
+    public long minLength() {
+        return Formats.inForce(options.minLength, 0);
     }
 
-    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
-    public int maxLength() {
-        return options.maxLength;
+    /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
+    @Override
+    public long maxLength() {
+        return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
     /** The type of each part, {@link Component#DECIMAL} until given: as {@link Builder#component} was given. */
@@ -278,7 +281,7 @@ public final class ComplexFormat {
             if (refusal == null) {
                 return Formats.FAULT;
             }
-            throw Formats.refuse(grammar, refusal, text, from, to, refused);
+            throw Formats.refuse(grammar, refusal, this, text, from, to, refused);
         }
         char first = NumberScanner.charAt(text, from);
         int s = first == '-' || first == '+' ? from + 1 : from;
@@ -321,7 +324,7 @@ public final class ComplexFormat {
      * point or an exponent; 1 where its value, of the sign {@code negative} gives, is past a {@code long}'s range;
      * {@link #FAULTED} where it would be refused and {@code refusal} is null.
      */
-    private static long integer(CharSequence text, int from, int to, int partFrom, int partTo, boolean negative,
+    private long integer(CharSequence text, int from, int to, int partFrom, int partTo, boolean negative,
             ReadRefusal refusal) {
         for (int i = partFrom; i < partTo; i++) {
             char c = NumberScanner.charAt(text, i);
@@ -329,7 +332,7 @@ public final class ComplexFormat {
                 if (refusal == null) {
                     return FAULTED;
                 }
-                throw refusal.syntax(text, from, to, Reason.DECIMAL, i);
+                throw refusal.syntax(text, from, to, this, Reason.DECIMAL, i);
             }
         }
         long digits = Formats.negatedDigits(text, partFrom, partTo);
@@ -353,7 +356,7 @@ public final class ComplexFormat {
                     if (refusal == null) {
                         return PAST;
                     }
-                    throw refusal.syntax(text, from, to, Reason.DECIMAL, i);
+                    throw refusal.syntax(text, from, to, this, Reason.DECIMAL, i);
                 }
             }
         }
@@ -366,8 +369,8 @@ public final class ComplexFormat {
             while (!isExponent(NumberScanner.charAt(text, e))) {
                 e++;
             }
-            throw refusal.limit(text, from, to, Limit.EXPONENT, NumberParser.decimal128EndPast(text, partFrom, e, partTo),
-                    -1);
+            throw refusal.limit(text, from, to, this, Limit.EXPONENT,
+                    NumberParser.decimal128EndPast(text, partFrom, e, partTo), -1);
         }
         return negative ? value.negate() : value;
     }
@@ -436,14 +439,15 @@ public final class ComplexFormat {
     private void write(StringBuilder sink, BigDecimal real, BigDecimal imaginary, WriteRefusal refusal) {
         // Every text of a part writes each of its digits.
         if (real.precision() > grammar.maxLength || imaginary.precision() > grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, real, imaginary, Formats.length(grammar, Long.MAX_VALUE), 0);
+            throw Formats.refused(grammar, refusal, this, real, imaginary, Formats.length(grammar, Long.MAX_VALUE),
+                    Formats.fewest(real) + 1 + Formats.fewest(imaginary.abs()) + 1);
         }
         NumberText realText = text(real);
         NumberText imaginaryText = text(imaginary.abs());
         long length = realText.length() + 1L + imaginaryText.length() + 1L;
         int refused = Formats.length(grammar, length);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, real, imaginary, refused, 0);
+            throw Formats.refused(grammar, refusal, this, real, imaginary, refused, length);
         }
         if (refusable(real) || refusable(imaginary)) {
             String text = realText + (imaginary.signum() < 0 ? "-" : "+") + imaginaryText + "i";
@@ -485,10 +489,10 @@ public final class ComplexFormat {
 
     /** The write of two {@code long} parts through {@code refusal}, into {@code sink}, or into nothing where null. */
     private void write(StringBuilder sink, long real, long imaginary, WriteRefusal refusal) {
-        int refused = Formats.length(grammar, Formats.characters(real) + Formats.characters(imaginary)
-                + (imaginary < 0 ? 1L : 2L));
+        long count = Formats.characters(real) + Formats.characters(imaginary) + (imaginary < 0 ? 1L : 2L);
+        int refused = Formats.length(grammar, count);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, real, imaginary, refused, 0);
+            throw Formats.refused(grammar, refusal, this, real, imaginary, refused, count);
         }
         if (sink == null) {
             return;
@@ -537,8 +541,8 @@ public final class ComplexFormat {
         private boolean separators;
         private boolean leadingZeros;
         private boolean exponentRefused;
-        private int minLength;
-        private int maxLength = NumberGrammar.DEFAULT_MAX_LENGTH;
+        private Long minLength;
+        private Long maxLength;
         private Component component = Component.DECIMAL;
         private ReadRefusal readRefusal = ReadRefusal.throwing();
         private WriteRefusal writeRefusal = WriteRefusal.throwing();
@@ -593,13 +597,13 @@ public final class ComplexFormat {
         }
 
         /** As {@link NumberGrammar.Builder#minLength}, of the whole number. */
-        public Builder minLength(int codePoints) {
+        public Builder minLength(long codePoints) {
             minLength = codePoints;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxLength}, of the whole number, 128 until given. */
-        public Builder maxLength(int codePoints) {
+        public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;
         }
@@ -631,7 +635,8 @@ public final class ComplexFormat {
         public ComplexFormat build() {
             NumberGrammar grammar = NumberGrammar.builder().allowPlusSign(plusSign).allowLeadingPoint(leadingPoint)
                     .allowSeparators(separators).allowLeadingZeros(leadingZeros).refuseExponent(exponentRefused)
-                    .minLength(minLength).maxLength(maxLength).build();
+                    .minLength(Formats.figure(minLength, 0))
+                    .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH)).build();
             return new ComplexFormat(this, grammar);
         }
     }

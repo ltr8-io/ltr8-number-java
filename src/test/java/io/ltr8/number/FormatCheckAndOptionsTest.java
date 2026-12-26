@@ -14,7 +14,7 @@ import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -127,41 +127,53 @@ class FormatCheckAndOptionsTest {
     }
 
     /** A write refusal that keeps the text a {@code String} write hands it, and words the rest as the library does. */
-    private static final class Quoting implements WriteRefusal {
+    private static final class Quoting extends Formats.Kinds {
 
         String quoted;
 
         @Override
-        public RuntimeException syntax(Reason reason, int index) {
-            return WriteRefusal.throwing().syntax(reason, index);
+        RuntimeException syntaxOf(NumberFormat format, Reason reason, int index) {
+            return WriteRefusal.throwing().syntax(0L, format, reason, index);
         }
 
         @Override
-        public RuntimeException constraint(Constraint constraint, int bound) {
-            return WriteRefusal.throwing().constraint(constraint, bound);
+        RuntimeException lengthOf(NumberFormat format, Constraint constraint, long count, long bound) {
+            return WriteRefusal.throwing().length(0L, format, constraint, count, bound);
         }
 
         @Override
-        public RuntimeException limit(Limit limit, long bound) {
-            return WriteRefusal.throwing().limit(limit, bound);
+        RuntimeException constraintOf(NumberFormat format, Constraint constraint) {
+            return WriteRefusal.throwing().constraint(0L, format, constraint);
         }
 
         @Override
-        public RuntimeException syntax(CharSequence text, Reason reason, int index) {
+        RuntimeException limitOf(NumberFormat format, Limit limit, long bound, int index) {
+            return WriteRefusal.throwing().limit(0.0, format, limit, bound, index);
+        }
+
+        @Override
+        public RuntimeException syntax(CharSequence text, NumberFormat format, Reason reason, int index) {
             quoted = text.toString();
-            return syntax(reason, index);
+            return syntaxOf(format, reason, index);
         }
 
         @Override
-        public RuntimeException constraint(CharSequence text, Constraint constraint, int bound) {
+        public RuntimeException length(CharSequence text, NumberFormat format, Constraint constraint, long count,
+                long bound) {
             quoted = text.toString();
-            return constraint(constraint, bound);
+            return lengthOf(format, constraint, count, bound);
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, Limit limit, long bound) {
+        public RuntimeException constraint(CharSequence text, NumberFormat format, Constraint constraint) {
             quoted = text.toString();
-            return limit(limit, bound);
+            return constraintOf(format, constraint);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, NumberFormat format, Limit limit, long bound, int index) {
+            quoted = text.toString();
+            return limitOf(format, limit, bound, index);
         }
     }
 
@@ -197,9 +209,9 @@ class FormatCheckAndOptionsTest {
         assertThrows(NumberConstraintException.class, () -> integers.write(new StringBuilder(), 101));
         assertThrows(NumberSyntaxException.class, () -> floats.write(new StringBuilder(), Double.NaN));
         assertEquals(null, q.quoted, "a typed write has no text to hand");
-        // Until overridden, the methods given the text answer what the others do.
+        // The library's own refusal answers the same for the text as for a value.
         WriteRefusal plain = WriteRefusal.throwing();
-        assertEquals(Constraint.MAX, ((NumberConstraintException) plain.constraint("101", Constraint.MAX, -1))
+        assertEquals(Constraint.MAX, ((NumberConstraintException) plain.constraint("101", integers, Constraint.MAX))
                 .constraint());
     }
 
@@ -211,7 +223,7 @@ class FormatCheckAndOptionsTest {
         assertTrue(integers.allowPlusSign());
         assertTrue(integers.allowRadixPrefixes());
         assertFalse(integers.allowSeparators());
-        assertEquals(OptionalInt.of(9), integers.maxIntegerDigits());
+        assertEquals(OptionalLong.of(9), integers.maxIntegerDigits());
         assertEquals(2, integers.minLength());
         assertEquals(40, integers.maxLength());
         assertEquals(Optional.of(BigInteger.valueOf(-5)), integers.min());
@@ -221,8 +233,8 @@ class FormatCheckAndOptionsTest {
         DecimalFormat decimals = DecimalFormat.builder().refuseExponent(true).maxDecimalIntegerDigits(3)
                 .exclusiveMax(new BigDecimal("1.50")).build();
         assertTrue(decimals.refuseExponent());
-        assertEquals(OptionalInt.of(3), decimals.maxDecimalIntegerDigits());
-        assertEquals(OptionalInt.empty(), decimals.maxIntegerDigits(), "what was given, not what the grammar folds");
+        assertEquals(OptionalLong.of(3), decimals.maxDecimalIntegerDigits());
+        assertEquals(OptionalLong.empty(), decimals.maxIntegerDigits(), "what was given, not what the grammar folds");
         assertEquals(Optional.of(new BigDecimal("1.50")), decimals.exclusiveMax());
         FloatFormat floats = FloatFormat.builder().width(FloatFormat.Width.BINARY32).allowNan(true)
                 .refuseSubnormal(true).max(new BigDecimal("0.1")).build();
@@ -230,8 +242,13 @@ class FormatCheckAndOptionsTest {
         assertTrue(floats.allowNan());
         assertFalse(floats.allowInfinity());
         assertTrue(floats.refuseSubnormal());
-        assertEquals(OptionalDouble.of(0.1f), floats.max(), "the bound as the width holds it");
-        assertEquals(OptionalDouble.empty(), floats.min());
+        assertEquals(Optional.of(new BigDecimal("0.1")), floats.max(), "the bound as it was given");
+        assertEquals(OptionalDouble.of(0.1f), floats.roundedMax(), "the bound as the width holds it");
+        assertEquals(Optional.empty(), floats.min());
+        assertEquals(OptionalDouble.empty(), floats.roundedMin());
+        FloatFormat given = FloatFormat.builder().width(FloatFormat.Width.BINARY32).min(0.1).build();
+        assertEquals(Optional.of(new BigDecimal("0.1")), given.min(), "a double as the shortest decimal of it");
+        assertEquals(OptionalDouble.of(0.1f), given.roundedMin());
         RationalFormat rationals = RationalFormat.builder().allowSeparators(true).max(RationalComplexFormatTest.r(2, 3))
                 .build();
         assertTrue(rationals.allowSeparators());
@@ -247,7 +264,8 @@ class FormatCheckAndOptionsTest {
 
     @Test
     void theStandardFormatIsTheFormatOfNoOptionSet() {
-        assertEquals(128, IntegerFormat.STANDARD.maxLength());
+        assertEquals(128, IntegerFormat.STANDARD.maxLength(), "the default in force");
+        assertEquals(0, IntegerFormat.STANDARD.minLength());
         assertFalse(IntegerFormat.STANDARD.allowPlusSign());
         assertEquals(Optional.empty(), IntegerFormat.STANDARD.min());
         assertEquals(FloatFormat.Width.BINARY64, FloatFormat.STANDARD.width());

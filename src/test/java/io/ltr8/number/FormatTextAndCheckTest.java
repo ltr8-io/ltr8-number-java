@@ -296,23 +296,23 @@ class FormatTextAndCheckTest {
     }
 
     /** A refusal that counts each call and throws: the check and the try reads never call it. */
-    private static final class Counting implements ReadRefusal {
+    private static final class Counting extends TestRefusals.Reads {
         int calls;
 
         @Override
-        public RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+        RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
             calls++;
             return new IllegalStateException("called");
         }
 
         @Override
-        public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+        RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
             calls++;
             return new IllegalStateException("called");
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+        RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
             calls++;
             return new IllegalStateException("called");
         }

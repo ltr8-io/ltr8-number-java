@@ -252,7 +252,7 @@ class FormatWriteTest {
     /** The write of {@code value} answers what a read of its text answers: the text, or the read's own refusal. */
     private static void assertAgrees(Format format, Object value) {
         if (wider(format.format(), value)) {
-            assertEquals("limit WIDTH 32 -1", written(format.format(), value), format.name() + ": " + value);
+            assertEquals("limit WIDTH 32 0", written(format.format(), value), format.name() + ": " + value);
             return;
         }
         String text = expectedText(ofWidth(format.format(), value), format.exponentRefused());
@@ -489,9 +489,9 @@ class FormatWriteTest {
             assertEquals("text " + c[1], written(FLOAT32, (double) (float) c[0]), "a double a float holds");
         }
         assertEquals("text 0.10000000149011612", written(FLOAT, 0.1f), "under binary64, the double it widens to");
-        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 0.1), "no float holds the double 0.1");
-        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 1e300));
-        assertEquals("limit WIDTH 32 -1", written(FLOAT32, Double.MIN_VALUE));
+        assertEquals("limit WIDTH 32 0", written(FLOAT32, 0.1), "no float holds the double 0.1");
+        assertEquals("limit WIDTH 32 0", written(FLOAT32, 1e300));
+        assertEquals("limit WIDTH 32 0", written(FLOAT32, Double.MIN_VALUE));
     }
 
     @Test
@@ -735,7 +735,8 @@ class FormatWriteTest {
         assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().width(b32).min(1e39).build());
         assertThrows(IllegalArgumentException.class,
                 () -> FloatFormat.builder().exclusiveMax(new BigDecimal("1e309")).build());
-        FloatFormat.builder().width(b32).max(Double.POSITIVE_INFINITY).build();
+        assertThrows(IllegalArgumentException.class,
+                () -> FloatFormat.builder().width(b32).max(Double.POSITIVE_INFINITY).build());
         FloatFormat.builder().max(new BigDecimal("1e39")).build();
         // 0.1 and 0.10000000001 are one float, so nothing is between two exclusive bounds at it.
         assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().width(b32)
@@ -837,34 +838,34 @@ class FormatWriteTest {
         }
     }
 
-    static final ReadRefusal READ = new ReadRefusal() {
+    static final ReadRefusal READ = new TestRefusals.Reads() {
         @Override
-        public RuntimeException syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason,
+        RuntimeException syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason,
                                        int index) {
             return new Refused("read syntax " + reason + " " + index + " of [" + begin + ", " + end + ")");
         }
 
         @Override
-        public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+        RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
             return new Refused("read constraint " + constraint + " " + bound + " of [" + begin + ", " + end + ")");
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit,
+        RuntimeException limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit,
                                       long bound, int index) {
             return new Refused("read limit " + limit + " " + bound + " " + index + " of [" + begin + ", " + end
                     + ")");
         }
     };
 
-    static final WriteRefusal WRITE = new WriteRefusal() {
+    static final WriteRefusal WRITE = new TestRefusals.Writes() {
         @Override
         public RuntimeException syntax(NumberSyntaxException.Reason reason, int index) {
             return new Refused("write syntax " + reason + " " + index);
         }
 
         @Override
-        public RuntimeException constraint(Constraint constraint, int bound) {
+        RuntimeException constraint(Constraint constraint, int bound) {
             return new Refused("write constraint " + constraint + " " + bound);
         }
 
@@ -916,12 +917,15 @@ class FormatWriteTest {
 
     @Test
     void theLibrarysRefusalIsWhatAFormatGivenNoneThrows() {
-        assertEquals(NumberSyntaxException.class, ReadRefusal.throwing().syntax("x", 0, 1,
+        assertEquals(NumberSyntaxException.class, ReadRefusal.throwing().syntax("x", 0, 1, INTEGER,
                 NumberSyntaxException.Reason.CHARACTER, 0).getClass());
-        assertEquals("limit RANGE 127 -1", refusal((NumberParserException) WriteRefusal.throwing()
-                .limit(NumberLimitException.Limit.RANGE, 127)));
+        assertEquals("limit WIDTH 32 0", refusal((NumberParserException) WriteRefusal.throwing()
+                .limit(0.1, FloatFormat.STANDARD, NumberLimitException.Limit.WIDTH, 32, 0)));
+        IntegerFormat four = IntegerFormat.builder().maxLength(4).build();
         assertEquals("constraint MAX_LENGTH 4", refusal((NumberParserException) WriteRefusal.throwing()
-                .constraint(Constraint.MAX_LENGTH, 4)));
+                .length(12345L, four, Constraint.MAX_LENGTH, 5, 4)), "the bound is the format's");
+        assertEquals("constraint MAX_LENGTH 128", refusal((NumberParserException) WriteRefusal.throwing()
+                .length("1".repeat(129), INTEGER, Constraint.MAX_LENGTH, 129, 128)), "the default in force");
         IntegerFormat given = IntegerFormat.builder().readRefusal(ReadRefusal.throwing())
                 .writeRefusal(WriteRefusal.throwing()).build();
         assertEquals(read(INTEGER, 0, "1x"), read(given, 0, "1x"));
@@ -967,7 +971,10 @@ class FormatWriteTest {
                 .collect(Collectors.toSet());
         Set<String> readers = Arrays.stream(format.getDeclaredMethods()).filter(m -> Modifier.isPublic(m.getModifiers()))
                 .filter(m -> !Modifier.isStatic(m.getModifiers()) && m.getParameterCount() == 0).map(Method::getName)
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(java.util.HashSet::new));
+        // A float format reads each bound as it was given and as it is rounded to the width.
+        readers.removeIf(n -> n.startsWith("rounded") && options.contains(Character.toLowerCase(n.charAt(7))
+                + n.substring(8)));
         assertEquals(options, readers, format.getSimpleName());
     }
 
@@ -1036,10 +1043,10 @@ class FormatWriteTest {
     @Test
     void eachBuilderHasOnlyItsFamilysSwitches() {
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",
-                "Builder allowLeadingZeros(boolean)", "Builder maxIntegerDigits(int)", "Builder minLength(int)",
-                "Builder maxLength(int)", "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");
+                "Builder allowLeadingZeros(boolean)", "Builder maxIntegerDigits(long)", "Builder minLength(long)",
+                "Builder maxLength(long)", "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");
         Set<String> fractions = Set.of("Builder allowLeadingPoint(boolean)", "Builder refuseExponent(boolean)",
-                "Builder maxDecimalIntegerDigits(int)", "Builder maxFractionDigits(int)");
+                "Builder maxDecimalIntegerDigits(long)", "Builder maxFractionDigits(long)");
         Set<String> integerBounds = new java.util.HashSet<>();
         for (String bound : List.of("min", "exclusiveMin", "max", "exclusiveMax", "multipleOf")) {
             integerBounds.add("Builder " + bound + "(long)");

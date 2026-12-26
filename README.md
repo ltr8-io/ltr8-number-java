@@ -597,7 +597,8 @@ judge a value of that type. So under `BINARY32` the text `0.1` is within a `max`
 `float`; under `BINARY64` `0.1` is within a `max` of `0.1` and every text that rounds to the same `double` is too.
 NaN breaks every bound. `build()` refuses a finite bound that rounds to an infinity of the width, and bounds that,
 once rounded, leave no value of the width between them, as an `exclusiveMin` and an `exclusiveMax` on adjacent
-`float`s; a `double` bound that is an infinity is kept. `width()` answers the width.
+`float`s, and a `double` bound that is NaN or an infinity, which no decimal holds: `allowNan` and `allowInfinity`
+admit or refuse the special values. `width()` answers the width.
 
 `readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
 as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as
@@ -634,15 +635,27 @@ runs of digits refuse a value whose text they refuse, a format that allows no Na
 `CHARACTER`, and the bounds and the step judge the value. Nothing is rounded. A refused write appends nothing.
 
 Each builder takes a `ReadRefusal` and a `WriteRefusal`, which answer the exception a refused read or write throws,
-so that the caller owns its type and its wording. Each is called only where a read or a write refuses, and is given
-what a `NumberRefusal` is given, but a write's text, of which nothing is written: a write's refusal has the reason and
-the index, or the constraint or the limit and its figure. `ReadRefusal.throwing()` and `WriteRefusal.throwing()` are
-the library's exceptions, which a format given none throws. A refusal that answers an exception it holds, of no stack
-trace, allocates nothing. A format is as safe to share between threads as its refusals are.
+so that the caller owns its type and its wording. Each is called only where a read or a write refuses. Each method is
+handed what was read or written, then the format that refused, then the kind and its figures, so that a caller's
+refusal reads the options back from the format. The five formats share one small interface, `NumberFormat`, sealed,
+which carries what they share: `allowPlusSign()`, `allowSeparators()`, `allowLeadingZeros()`, `minLength()` and
+`maxLength()`; a caller matches on the format for the rest. There are four kinds, each a method of its own:
+
+| Kind | Handed, after what was read or written and the format |
+|---|---|
+| `syntax` | the `Reason` and the index, into the text as it was given |
+| `length` | `MIN_LENGTH` or `MAX_LENGTH`, the count of code points, and the bound in force, each a `long` |
+| `constraint` | the `Constraint` of the value, which the format's accessor of that option answers the figure of |
+| `limit` | the `Limit`, the end of its range the value is past, a `long`, and the index |
+
+A read's refusal has four methods, handed the text and the range `[from, to)`; every index counts from the start of
+the text and not from `from`. `ReadRefusal.throwing()` and `WriteRefusal.throwing()` are the library's exceptions,
+which a format given none throws, and no method of either interface has a default. A refusal that answers an exception
+it holds, of no stack trace, allocates nothing. A format is as safe to share between threads as its refusals are.
 
 A write's refusal is also handed what the write was asked to write, so that a caller that binds a write as a handle
 `(StringBuilder, T)void`, and gives its refusal to the builder, can word its message from the value: "300 is above the
-maximum 255". Each of the three kinds, `syntax`, `constraint` and `limit`, has a method for each shape of value a write
+maximum 255", reading the maximum from the format it is handed. Each kind has a method for each shape of value a write
 is handed, the value first:
 
 | A write of | The refusal is handed |
@@ -654,11 +667,12 @@ is handed, the value first:
 | two `BigInteger` or `BigDecimal` parts, or a `Rational` or a `Complex` | two `Number`s, the parts as given, or those the value holds |
 | a `String` | the text, into which a syntax refusal's index counts |
 
-So `WriteRefusal` has 19 methods: the three without the value, which a caller must give, and 16 that are each handed
-one shape, and answer, until overridden, what the method of their kind without the value answers. A shape has a
-method only for a kind it can reach: no limit refuses an integer of a primitive type or two `long` parts, so neither
-has a `limit` method. No fewer would do: the three kinds have figures of their own types, a primitive handed as an
-object would be boxed, and two parts handed as one value would be a new object. Nothing is boxed or made to hand the
+So `WriteRefusal` has 22 methods, each handed one shape and one kind, and none has a default. A shape has a method
+only for a kind it can reach: no limit refuses an integer of a primitive type or two `long` parts, so neither has a
+`limit` method. No fewer would do: the four kinds have figures of their own types, a primitive handed as an object
+would be boxed, and two parts handed as one value would be a new object. A value write's index is into the text it
+would write; a length's count is the code points of that text, or, where a value is too long for its text to be made,
+the fewest it would have. Nothing is boxed or made to hand the
 value over, and a refused write of a primitive through a refusal that answers an exception it holds still allocates
 nothing. The library's own exceptions hold nothing of what they are handed, as they hold nothing of a text. A
 `violation(value)` is not changed by it.
@@ -775,10 +789,14 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   `BigInteger` past a `long`, a `BigDecimal` and the parts of a `Complex` have their digits made, as the write makes
   them. A check of a host value is so made with no text: `percent.violation(101)` is `Optional[MAX]`.
 
-Every format reads back the options it was built of, each by the builder's name with no argument: `allowPlusSign()`,
-`maxIntegerDigits()`, an `OptionalInt`, `minLength()` and `maxLength()`, `min()` and the other bounds as an
-`Optional` of the bound's type, a float's as an `OptionalDouble` of the bound rounded to its width, `width()` and
-`component()`. A format holds a copy of the options, so a builder changed after `build()` changes no format. Each
+Every format reads back the options in force, each by the builder's name with no argument. An option with a default
+answers the value in force, the default included: `allowPlusSign()` and the other switches, `width()` and
+`component()`, and `minLength()` and `maxLength()`, each a `long`, 0 and 128 where none was given. An option whose
+absence means no restriction answers an empty `Optional` where none was given: `maxIntegerDigits()` and the other
+bounds on digits, each an `OptionalLong`, and `min()` and the other bounds, an `Optional` of the bound's type. A
+float's bound is answered as it was given, a `BigDecimal`, and `roundedMin()` and the others answer it rounded once to
+the width, an `OptionalDouble`, which is what the format judges. A builder's lengths and bounds on digits take a
+`long`. A format holds a copy of the options, so a builder changed after `build()` changes no format. Each
 format has `STANDARD`, the format of no option set and the library's refusals, which by the family's rule reads the
 standard's text: `IntegerFormat.STANDARD.readInt("42")`. A range of a text is `[from, to)` in every format, as in
 the family's other ports; `NumberParser` and `NumberGrammar` keep `begin` and `end`, as released.

@@ -5,8 +5,8 @@ import io.ltr8.number.NumberLimitException.Limit;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
 
 /**
  * Reads a number's text to the nearest value of one IEEE 754 type, binary32 or binary64, its {@link Width}, and writes
@@ -47,7 +47,7 @@ import java.util.OptionalInt;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class FloatFormat {
+public final class FloatFormat implements NumberFormat {
 
     /** The IEEE 754 type of a format's values. */
     public enum Width {
@@ -115,14 +115,14 @@ public final class FloatFormat {
         this.readRefusal = builder.readRefusal;
         this.writeRefusal = builder.writeRefusal;
         this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.reading(readRefusal)).floatRefusal(Formats.reading(readRefusal)).build();
+                .doubleRefusal(Formats.reading(this, readRefusal)).floatRefusal(Formats.reading(this, readRefusal)).build();
         this.checks = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.answering(0.0)).floatRefusal(Formats.answering(0.0f)).build();
         this.checksAgain = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.answering(1.0)).floatRefusal(Formats.answering(1.0f)).build();
         this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.reading(Formats.asWrittenText(writeRefusal)))
-                .floatRefusal(Formats.reading(Formats.asWrittenText(writeRefusal))).build();
+                .doubleRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal)))
+                .floatRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal))).build();
         // No text of a finite value is longer than 25 code points, unless written plain, nor shorter than one.
         this.textJudged = grammar.exponentRefused || grammar.digitBounds || grammar.minLength > 1
                 || grammar.maxLength < 32;
@@ -194,48 +194,102 @@ public final class FloatFormat {
     }
 
     /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
-    public OptionalInt maxIntegerDigits() {
-        return options.integerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.integerDigits);
+    public OptionalLong maxIntegerDigits() {
+        return Formats.given(options.integerDigits);
     }
 
     /** The most digits before a decimal's point, where given: as {@link Builder#maxDecimalIntegerDigits} was given. */
-    public OptionalInt maxDecimalIntegerDigits() {
-        return options.decimalIntegerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.decimalIntegerDigits);
+    public OptionalLong maxDecimalIntegerDigits() {
+        return Formats.given(options.decimalIntegerDigits);
     }
 
     /** The most digits after the point, where given: as {@link Builder#maxFractionDigits} was given. */
-    public OptionalInt maxFractionDigits() {
-        return options.fractionDigits == null ? OptionalInt.empty() : OptionalInt.of(options.fractionDigits);
+    public OptionalLong maxFractionDigits() {
+        return Formats.given(options.fractionDigits);
     }
 
-    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
-    public int minLength() {
-        return options.minLength;
+    /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
+    @Override
+    public long minLength() {
+        return Formats.inForce(options.minLength, 0);
     }
 
-    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
-    public int maxLength() {
-        return options.maxLength;
+    /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
+    @Override
+    public long maxLength() {
+        return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
-    /** The least value admitted, rounded to the width, a binary32 widened, where given. */
-    public OptionalDouble min() {
+    /**
+     * The least value admitted, where given, as the builder was given it: a {@code BigDecimal} as it is, and a
+     * {@code double} as the shortest decimal that reads back to it, so {@code 0.1} under binary32 is {@code 0.1}. The
+     * format judges {@link #roundedMin()}.
+     */
+    public Optional<BigDecimal> min() {
+        return Optional.ofNullable(options.min).map(FloatFormat::decimal);
+    }
+
+    /**
+     * The least value admitted, where given, rounded once to the width, a binary32 widened: what the format judges a
+     * value by, so {@code 0.1} under binary32 is {@code 0.10000000149011612}.
+     */
+    public OptionalDouble roundedMin() {
         return hasMin ? OptionalDouble.of(min) : OptionalDouble.empty();
     }
 
-    /** The value every value admitted is greater than, rounded to the width, a binary32 widened, where given. */
-    public OptionalDouble exclusiveMin() {
+    /**
+     * The value every value admitted is greater than, where given, as the builder was given it: a {@code BigDecimal} as
+     * it is, and a {@code double} as the shortest decimal that reads back to it, so {@code 0.1} under binary32 is
+     * {@code 0.1}. The format judges {@link #roundedExclusiveMin()}.
+     */
+    public Optional<BigDecimal> exclusiveMin() {
+        return Optional.ofNullable(options.exclusiveMin).map(FloatFormat::decimal);
+    }
+
+    /**
+     * The value every value admitted is greater than, where given, rounded once to the width, a binary32 widened: what
+     * the format judges a value by, so {@code 0.1} under binary32 is {@code 0.10000000149011612}.
+     */
+    public OptionalDouble roundedExclusiveMin() {
         return hasExclusiveMin ? OptionalDouble.of(exclusiveMin) : OptionalDouble.empty();
     }
 
-    /** The greatest value admitted, rounded to the width, a binary32 widened, where given. */
-    public OptionalDouble max() {
+    /**
+     * The greatest value admitted, where given, as the builder was given it: a {@code BigDecimal} as it is, and a
+     * {@code double} as the shortest decimal that reads back to it, so {@code 0.1} under binary32 is {@code 0.1}. The
+     * format judges {@link #roundedMax()}.
+     */
+    public Optional<BigDecimal> max() {
+        return Optional.ofNullable(options.max).map(FloatFormat::decimal);
+    }
+
+    /**
+     * The greatest value admitted, where given, rounded once to the width, a binary32 widened: what the format judges a
+     * value by, so {@code 0.1} under binary32 is {@code 0.10000000149011612}.
+     */
+    public OptionalDouble roundedMax() {
         return hasMax ? OptionalDouble.of(max) : OptionalDouble.empty();
     }
 
-    /** The value every value admitted is less than, rounded to the width, a binary32 widened, where given. */
-    public OptionalDouble exclusiveMax() {
+    /**
+     * The value every value admitted is less than, where given, as the builder was given it: a {@code BigDecimal} as it
+     * is, and a {@code double} as the shortest decimal that reads back to it, so {@code 0.1} under binary32 is
+     * {@code 0.1}. The format judges {@link #roundedExclusiveMax()}.
+     */
+    public Optional<BigDecimal> exclusiveMax() {
+        return Optional.ofNullable(options.exclusiveMax).map(FloatFormat::decimal);
+    }
+
+    /**
+     * The value every value admitted is less than, where given, rounded once to the width, a binary32 widened: what the
+     * format judges a value by, so {@code 0.1} under binary32 is {@code 0.10000000149011612}.
+     */
+    public OptionalDouble roundedExclusiveMax() {
         return hasExclusiveMax ? OptionalDouble.of(exclusiveMax) : OptionalDouble.empty();
+    }
+
+    private static BigDecimal decimal(Number bound) {
+        return bound instanceof BigDecimal decimal ? decimal : BigDecimal.valueOf(bound.doubleValue());
     }
 
     /** As {@link #readFloat(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -261,7 +315,7 @@ public final class FloatFormat {
         }
         double value = toDouble(floats, text, from, to);
         if (!heldByFloat(value)) {
-            throw readRefusal.limit(text, from, to, Limit.WIDTH, 32, from);
+            throw readRefusal.limit(text, from, to, this, Limit.WIDTH, 32, from);
         }
         judged(value, text, from, to);
         return (float) value;
@@ -270,7 +324,7 @@ public final class FloatFormat {
     private void judged(double value, CharSequence text, int from, int to) {
         Constraint broken = judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, broken, -1);
+            throw readRefusal.constraint(text, from, to, this, broken);
         }
     }
 
@@ -430,7 +484,7 @@ public final class FloatFormat {
         double value = toDouble(written, text, 0, Formats.length(text));
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(text, broken, -1);
+            throw writeRefusal.constraint(text, this, broken);
         }
         sink.append(text);
     }
@@ -475,18 +529,18 @@ public final class FloatFormat {
             return;
         }
         if (binary32 && !heldByFloat(value)) {
-            throw refusal.limit(value, Limit.WIDTH, 32);
+            throw refusal.limit(value, this, Limit.WIDTH, 32, 0);
         }
         NumberText text = sink == null && !textJudged ? null : binary32
                 ? NumberText.ofFloat((float) value, grammar.exponentRefused)
                 : NumberText.ofDouble(value, grammar.exponentRefused);
         int refused = text == null ? NumberScanner.MATCH : Formats.text(grammar, text);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, value, refused, (int) text.length());
+            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, broken, -1);
+            throw refusal.constraint(value, this, broken);
         }
         if (sink != null) {
             text.appendTo(sink);
@@ -494,10 +548,10 @@ public final class FloatFormat {
     }
 
     /**
-     * Appends {@code value}'s text to {@code sink}, which {@link #readFloat} reads back to the same {@code float}. Under
-     * binary32 it is the {@code float}'s own fewest digits, so {@code 0.1f} is {@code 0.1}; under binary64 the value is
-     * the {@code double} it widens to, written as {@link #write(StringBuilder, double)} writes it, so {@code 0.1f} is
-     * {@code 0.10000000149011612}.
+     * Appends {@code value}'s text to {@code sink}, which {@link #readFloat} reads back to the same {@code float}.
+     * Under binary32 it is the {@code float}'s own fewest digits, so {@code 0.1f} is {@code 0.1}; under binary64 the
+     * value is the {@code double} it widens to, written as {@link #write(StringBuilder, double)} writes it, so
+     * {@code 0.1f} is {@code 0.10000000149011612}.
      *
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
      *         {@link NumberParserException}, where the read would refuse the text or the value
@@ -512,11 +566,11 @@ public final class FloatFormat {
         String text = nan ? ".nan" : value > 0 ? ".inf" : "-.inf";
         int refused = Formats.special(grammar, text, nan ? grammar.nan : grammar.infinity);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, value, refused, text.length());
+            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, broken, -1);
+            throw refusal.constraint(value, this, broken);
         }
         if (sink != null) {
             sink.append(text);
@@ -568,11 +622,11 @@ public final class FloatFormat {
         private boolean overflowRefused;
         private boolean subnormalRefused;
         private boolean negativeZeroRefused;
-        private Integer integerDigits;
-        private Integer decimalIntegerDigits;
-        private Integer fractionDigits;
-        private int minLength;
-        private int maxLength = NumberGrammar.DEFAULT_MAX_LENGTH;
+        private Long integerDigits;
+        private Long decimalIntegerDigits;
+        private Long fractionDigits;
+        private Long minLength;
+        private Long maxLength;
         private Width width = Width.BINARY64;
         /** Each bound as given, a {@code Double} or a {@code BigDecimal}, or null; rounded to the type at build. */
         private Number min;
@@ -708,31 +762,31 @@ public final class FloatFormat {
         }
 
         /** As {@link NumberGrammar.Builder#maxIntegerDigits}. */
-        public Builder maxIntegerDigits(int digits) {
+        public Builder maxIntegerDigits(long digits) {
             integerDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxDecimalIntegerDigits}. */
-        public Builder maxDecimalIntegerDigits(int digits) {
+        public Builder maxDecimalIntegerDigits(long digits) {
             decimalIntegerDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxFractionDigits}: a write refuses a value of more places, and rounds none. */
-        public Builder maxFractionDigits(int digits) {
+        public Builder maxFractionDigits(long digits) {
             fractionDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#minLength}. */
-        public Builder minLength(int codePoints) {
+        public Builder minLength(long codePoints) {
             minLength = codePoints;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
-        public Builder maxLength(int codePoints) {
+        public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;
         }
@@ -749,10 +803,12 @@ public final class FloatFormat {
         /**
          * The least value admitted, not NaN: under binary64 this {@code double}, and under binary32 the {@code float}
          * nearest its exact value. A decimal written in code is then rounded twice, to a {@code double} and to a
-         * {@code float}, which may differ from once: {@link #min(BigDecimal)} rounds it once. An infinity is kept.
+         * {@code float}, which may differ from once: {@link #min(BigDecimal)} rounds it once.
+         *
+         * @throws IllegalArgumentException where {@code min} is NaN or an infinity, which bounds nothing a decimal holds
          */
         public Builder min(double min) {
-            this.min = notNaN(min, "min");
+            this.min = finite(min, "min");
             return this;
         }
 
@@ -764,7 +820,7 @@ public final class FloatFormat {
 
         /** The value every value admitted is greater than, not NaN, rounded as {@link #min(double)} is. */
         public Builder exclusiveMin(double exclusiveMin) {
-            this.exclusiveMin = notNaN(exclusiveMin, "exclusiveMin");
+            this.exclusiveMin = finite(exclusiveMin, "exclusiveMin");
             return this;
         }
 
@@ -776,7 +832,7 @@ public final class FloatFormat {
 
         /** The greatest value admitted, not NaN, rounded as {@link #min(double)} is. */
         public Builder max(double max) {
-            this.max = notNaN(max, "max");
+            this.max = finite(max, "max");
             return this;
         }
 
@@ -788,13 +844,14 @@ public final class FloatFormat {
 
         /** The value every value admitted is less than, not NaN, rounded as {@link #min(double)} is. */
         public Builder exclusiveMax(double exclusiveMax) {
-            this.exclusiveMax = notNaN(exclusiveMax, "exclusiveMax");
+            this.exclusiveMax = finite(exclusiveMax, "exclusiveMax");
             return this;
         }
 
-        private static Double notNaN(double bound, String option) {
-            if (Double.isNaN(bound)) {
-                throw new IllegalArgumentException(option + " is NaN, which bounds nothing");
+        private static Double finite(double bound, String option) {
+            if (Double.isNaN(bound) || Double.isInfinite(bound)) {
+                throw new IllegalArgumentException(option + " is " + bound + ", which no decimal holds: allowInfinity "
+                        + "and allowNan admit or refuse the special values");
             }
             return bound;
         }
@@ -808,7 +865,7 @@ public final class FloatFormat {
             boolean b32 = width == Width.BINARY32;
             double value = bound instanceof BigDecimal d ? b32 ? d.floatValue() : d.doubleValue()
                     : b32 ? (float) bound.doubleValue() : bound.doubleValue();
-            if (Double.isInfinite(value) && !(bound instanceof Double d && d.isInfinite())) {
+            if (Double.isInfinite(value)) {
                 throw new IllegalArgumentException(option + " rounds to an infinity, past the greatest finite "
                         + (b32 ? "binary32" : "binary64"));
             }
@@ -845,27 +902,25 @@ public final class FloatFormat {
         public FloatFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
                     .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowLeadingZeros(leadingZeros)
-                    .refuseExponent(exponentRefused).specialValues(nan, infinity).minLength(minLength)
-                    .maxLength(maxLength);
+                    .refuseExponent(exponentRefused).specialValues(nan, infinity).minLength(Formats.figure(minLength, 0))
+                    .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {
-                grammar.maxIntegerDigits(integerDigits);
+                grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));
             }
             if (decimalIntegerDigits != null) {
-                grammar.maxDecimalIntegerDigits(decimalIntegerDigits);
+                grammar.maxDecimalIntegerDigits(Formats.figure(decimalIntegerDigits, 0));
             }
             if (fractionDigits != null) {
-                grammar.maxFractionDigits(fractionDigits);
+                grammar.maxFractionDigits(Formats.figure(fractionDigits, 0));
             }
             // The least and the greatest value of the type the bounds admit, each rounded to the type first.
             double least = Double.NEGATIVE_INFINITY;
             double greatest = Double.POSITIVE_INFINITY;
-            boolean none = false;
             if (min != null) {
                 least = rounded(min, "min");
             }
             if (exclusiveMin != null) {
                 double bound = rounded(exclusiveMin, "exclusiveMin");
-                none |= bound == Double.POSITIVE_INFINITY;
                 least = Math.max(least, next(bound, true));
             }
             if (max != null) {
@@ -873,10 +928,9 @@ public final class FloatFormat {
             }
             if (exclusiveMax != null) {
                 double bound = rounded(exclusiveMax, "exclusiveMax");
-                none |= bound == Double.NEGATIVE_INFINITY;
                 greatest = Math.min(greatest, next(bound, false));
             }
-            if (none || least > greatest) {
+            if (least > greatest) {
                 throw new IllegalArgumentException("the bounds leave no value of " + (width == Width.BINARY32
                         ? "binary32" : "binary64") + " between them, once rounded to it");
             }

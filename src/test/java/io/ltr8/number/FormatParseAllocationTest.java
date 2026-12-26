@@ -38,36 +38,36 @@ class FormatParseAllocationTest {
     private static final RuntimeException HELD = new RuntimeException("refused", null, false, false) {
     };
 
-    private static final ReadRefusal HOLDS = new ReadRefusal() {
+    private static final ReadRefusal HOLDS = new TestRefusals.Reads() {
         @Override
-        public RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+        RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
             return HELD;
         }
 
         @Override
-        public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+        RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
             return HELD;
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+        RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
             return HELD;
         }
     };
 
-    private static final WriteRefusal WRITES_HELD = new WriteRefusal() {
+    private static final WriteRefusal WRITES_HELD = new TestRefusals.Writes() {
         @Override
-        public RuntimeException syntax(Reason reason, int index) {
+        RuntimeException syntax(Reason reason, int index) {
             return HELD;
         }
 
         @Override
-        public RuntimeException constraint(Constraint constraint, int bound) {
+        RuntimeException constraint(Constraint constraint, int bound) {
             return HELD;
         }
 
         @Override
-        public RuntimeException limit(Limit limit, long bound) {
+        RuntimeException limit(Limit limit, long bound) {
             return HELD;
         }
     };
@@ -76,60 +76,80 @@ class FormatParseAllocationTest {
      * As {@link #WRITES_HELD}, and handed each value a write of a primitive refuses, which it reads: so that handing it
      * over is shown to box nothing.
      */
-    private static final WriteRefusal WRITES_HELD_HANDED = new WriteRefusal() {
+    private static final WriteRefusal WRITES_HELD_HANDED = new TestRefusals.Writes() {
         @Override
-        public RuntimeException syntax(Reason reason, int index) {
+        RuntimeException syntax(Reason reason, int index) {
             return HELD;
         }
 
         @Override
-        public RuntimeException constraint(Constraint constraint, int bound) {
+        RuntimeException constraint(Constraint constraint, int bound) {
             return HELD;
         }
 
         @Override
-        public RuntimeException limit(Limit limit, long bound) {
+        RuntimeException limit(Limit limit, long bound) {
             return HELD;
         }
 
         @Override
-        public RuntimeException syntax(long value, Reason reason, int index) {
+        public RuntimeException syntax(long value, NumberFormat format, Reason reason, int index) {
             longSink = value;
             return HELD;
         }
 
         @Override
-        public RuntimeException constraint(long value, Constraint constraint, int bound) {
+        public RuntimeException length(long value, NumberFormat format, Constraint constraint, long count, long bound) {
             longSink = value;
             return HELD;
         }
 
         @Override
-        public RuntimeException syntax(double value, Reason reason, int index) {
+        public RuntimeException constraint(long value, NumberFormat format, Constraint constraint) {
+            longSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException syntax(double value, NumberFormat format, Reason reason, int index) {
             doubleSink = value;
             return HELD;
         }
 
         @Override
-        public RuntimeException constraint(double value, Constraint constraint, int bound) {
+        public RuntimeException length(double value, NumberFormat format,
+                Constraint constraint, long count, long bound) {
             doubleSink = value;
             return HELD;
         }
 
         @Override
-        public RuntimeException limit(double value, Limit limit, long bound) {
+        public RuntimeException constraint(double value, NumberFormat format, Constraint constraint) {
             doubleSink = value;
             return HELD;
         }
 
         @Override
-        public RuntimeException syntax(long first, long second, Reason reason, int index) {
+        public RuntimeException limit(double value, NumberFormat format, Limit limit, long bound, int index) {
+            doubleSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException syntax(long first, long second, NumberFormat format, Reason reason, int index) {
             longSink = first + second;
             return HELD;
         }
 
         @Override
-        public RuntimeException constraint(long first, long second, Constraint constraint, int bound) {
+        public RuntimeException length(long first, long second, NumberFormat format,
+                Constraint constraint, long count, long bound) {
+            longSink = first + second;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException constraint(long first, long second, NumberFormat format, Constraint constraint) {
             longSink = first + second;
             return HELD;
         }

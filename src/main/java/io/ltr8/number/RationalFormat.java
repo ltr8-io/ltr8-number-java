@@ -6,6 +6,7 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigInteger;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 /**
  * Reads a {@code rational}'s text to a {@link Rational}, its numerator and denominator as written, and writes one
@@ -39,7 +40,7 @@ import java.util.Optional;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class RationalFormat {
+public final class RationalFormat implements NumberFormat {
 
     private final NumberGrammar grammar;
     private final Rational min;
@@ -94,14 +95,16 @@ public final class RationalFormat {
         return options.leadingZeros;
     }
 
-    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
-    public int minLength() {
-        return options.minLength;
+    /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
+    @Override
+    public long minLength() {
+        return Formats.inForce(options.minLength, 0);
     }
 
-    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
-    public int maxLength() {
-        return options.maxLength;
+    /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
+    @Override
+    public long maxLength() {
+        return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
     /** The least value admitted, where given. */
@@ -258,7 +261,7 @@ public final class RationalFormat {
             if (refusal == null) {
                 return Formats.FAULT;
             }
-            throw Formats.refuse(grammar, refusal, text, from, to, refused);
+            throw Formats.refuse(grammar, refusal, this, text, from, to, refused);
         }
         boolean negative = NumberScanner.charAt(text, from) == '-';
         int s = negative || NumberScanner.charAt(text, from) == '+' ? from + 1 : from;
@@ -283,7 +286,7 @@ public final class RationalFormat {
             if (refusal == null) {
                 return Formats.FAULT;
             }
-            throw refusal.constraint(text, from, to, broken, -1);
+            throw refusal.constraint(text, from, to, this, broken);
         }
         if (value == null) {
             return read;
@@ -367,20 +370,22 @@ public final class RationalFormat {
         }
         // Past 4 bits a digit of the bound, either part alone has more digits than the bound.
         if (numerator.bitLength() > 4L * grammar.maxLength || denominator.bitLength() > 4L * grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, numerator, denominator, Formats.length(grammar, Long.MAX_VALUE), 0);
+            throw Formats.refused(grammar, refusal, this, numerator, denominator, Formats.length(grammar, Long.MAX_VALUE),
+                    Formats.fewest(numerator) + 1 + Formats.fewest(denominator));
         }
         String n = numerator.toString();
         String d = denominator.toString();
-        int refused = Formats.length(grammar, n.length() + 1L + d.length());
+        long count = n.length() + 1L + d.length();
+        int refused = Formats.length(grammar, count);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, numerator, denominator, refused, 0);
+            throw Formats.refused(grammar, refusal, this, numerator, denominator, refused, count);
         }
         if (denominator.signum() <= 0) {
-            throw refusal.syntax(numerator, denominator, Reason.CHARACTER, n.length() + 1);
+            throw refusal.syntax(numerator, denominator, this, Reason.CHARACTER, n.length() + 1);
         }
         Constraint broken = judge(held != null ? held : new Rational(numerator, denominator));
         if (broken != null) {
-            throw refusal.constraint(numerator, denominator, broken, -1);
+            throw refusal.constraint(numerator, denominator, this, broken);
         }
         if (sink != null) {
             sink.append(n).append('/').append(d);
@@ -417,21 +422,22 @@ public final class RationalFormat {
     private void write(StringBuilder sink, long numerator, long denominator, Rational held, BigInteger given,
             BigInteger givenDenominator, WriteRefusal refusal) {
         int numeratorLength = Formats.characters(numerator);
-        int refused = Formats.length(grammar, numeratorLength + 1L + Formats.characters(denominator));
+        long count = numeratorLength + 1L + Formats.characters(denominator);
+        int refused = Formats.length(grammar, count);
         if (refused != NumberScanner.MATCH) {
-            throw given == null ? Formats.refused(grammar, refusal, numerator, denominator, refused, 0)
-                    : Formats.refused(grammar, refusal, given, givenDenominator, refused, 0);
+            throw given == null ? Formats.refused(grammar, refusal, this, numerator, denominator, refused, count)
+                    : Formats.refused(grammar, refusal, this, given, givenDenominator, refused, count);
         }
         if (denominator <= 0) {
-            throw given == null ? refusal.syntax(numerator, denominator, Reason.CHARACTER, numeratorLength + 1)
-                    : refusal.syntax(given, givenDenominator, Reason.CHARACTER, numeratorLength + 1);
+            throw given == null ? refusal.syntax(numerator, denominator, this, Reason.CHARACTER, numeratorLength + 1)
+                    : refusal.syntax(given, givenDenominator, this, Reason.CHARACTER, numeratorLength + 1);
         }
         if (min != null || exclusiveMin != null || max != null || exclusiveMax != null || multipleOf != null) {
             Constraint broken = judge(held != null ? held : new Rational(BigInteger.valueOf(numerator),
                     BigInteger.valueOf(denominator)));
             if (broken != null) {
-                throw given == null ? refusal.constraint(numerator, denominator, broken, -1)
-                        : refusal.constraint(given, givenDenominator, broken, -1);
+                throw given == null ? refusal.constraint(numerator, denominator, this, broken)
+                        : refusal.constraint(given, givenDenominator, this, broken);
             }
         }
         if (sink != null) {
@@ -472,8 +478,8 @@ public final class RationalFormat {
         private boolean plusSign;
         private boolean separators;
         private boolean leadingZeros;
-        private int minLength;
-        private int maxLength = NumberGrammar.DEFAULT_MAX_LENGTH;
+        private Long minLength;
+        private Long maxLength;
         private Rational min;
         private Rational exclusiveMin;
         private Rational max;
@@ -525,13 +531,13 @@ public final class RationalFormat {
         }
 
         /** As {@link NumberGrammar.Builder#minLength}. */
-        public Builder minLength(int codePoints) {
+        public Builder minLength(long codePoints) {
             minLength = codePoints;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
-        public Builder maxLength(int codePoints) {
+        public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;
         }
@@ -587,7 +593,9 @@ public final class RationalFormat {
          */
         public RationalFormat build() {
             NumberGrammar grammar = NumberGrammar.builder().allowPlusSign(plusSign).allowSeparators(separators)
-                    .allowLeadingZeros(leadingZeros).minLength(minLength).maxLength(maxLength).build();
+                    .allowLeadingZeros(leadingZeros)
+                    .minLength(Formats.figure(minLength, 0))
+                    .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH)).build();
             for (Rational option : new Rational[] {min, exclusiveMin, max, exclusiveMax, multipleOf}) {
                 if (option != null && (Formats.tooWide(option.numerator()) || Formats.tooWide(option.denominator()))) {
                     throw new IllegalArgumentException(option + " has a part of more than "

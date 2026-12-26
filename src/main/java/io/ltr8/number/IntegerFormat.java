@@ -35,7 +35,7 @@ import java.util.OptionalLong;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class IntegerFormat {
+public final class IntegerFormat implements NumberFormat {
 
     private static final long LEAST_INT = Integer.MIN_VALUE;
     private static final long GREATEST_INT = Integer.MAX_VALUE;
@@ -80,7 +80,8 @@ public final class IntegerFormat {
         this.readRefusal = builder.readRefusal;
         this.writeRefusal = builder.writeRefusal;
         this.longs = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .longRefusal(Formats.reading(readRefusal)).bigIntegerRefusal(Formats.reading(readRefusal)).build();
+                .longRefusal(Formats.reading(this, readRefusal)).bigIntegerRefusal(Formats.reading(this, readRefusal))
+                .build();
         this.ints = narrower(builder, grammar, LEAST_INT, GREATEST_INT);
         this.shorts = narrower(builder, grammar, Short.MIN_VALUE, Short.MAX_VALUE);
         this.bytes = narrower(builder, grammar, Byte.MIN_VALUE, Byte.MAX_VALUE);
@@ -89,13 +90,13 @@ public final class IntegerFormat {
         this.checksAgain = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
                 .longRefusal(Formats.answering(1L)).build();
         this.written = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .bigIntegerRefusal(Formats.reading(Formats.asWrittenText(writeRefusal))).build();
+                .bigIntegerRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal))).build();
         this.integralDecimals = builder.integralDecimals;
     }
 
-    private static NumberParser narrower(Builder builder, NumberGrammar grammar, long least, long greatest) {
+    private NumberParser narrower(Builder builder, NumberGrammar grammar, long least, long greatest) {
         return NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .longRefusal(Formats.narrowing(builder.readRefusal, least, greatest)).build();
+                .longRefusal(Formats.narrowing(this, builder.readRefusal, least, greatest)).build();
     }
 
     /** A builder of RFC 8259's integer, every switch off, no bound and no step, and every refusal the library's. */
@@ -129,18 +130,20 @@ public final class IntegerFormat {
     }
 
     /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
-    public OptionalInt maxIntegerDigits() {
-        return options.integerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.integerDigits);
+    public OptionalLong maxIntegerDigits() {
+        return Formats.given(options.integerDigits);
     }
 
-    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
-    public int minLength() {
-        return options.minLength;
+    /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
+    @Override
+    public long minLength() {
+        return Formats.inForce(options.minLength, 0);
     }
 
-    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
-    public int maxLength() {
-        return options.maxLength;
+    /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
+    @Override
+    public long maxLength() {
+        return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
     /** The least value admitted, where given. */
@@ -233,7 +236,7 @@ public final class IntegerFormat {
         long value = longs.parseLong(text, from, to);
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, broken, -1);
+            throw readRefusal.constraint(text, from, to, this, broken);
         }
         return value;
     }
@@ -255,18 +258,18 @@ public final class IntegerFormat {
         BigInteger value = longs.parseBigInteger(text, from, to);
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, broken, -1);
+            throw readRefusal.constraint(text, from, to, this, broken);
         }
         return value;
     }
 
     private long narrow(long value, CharSequence text, int from, int to, long least, long greatest) {
         if (value < least || value > greatest) {
-            throw readRefusal.limit(text, from, to, Limit.RANGE, value < least ? least : greatest, from);
+            throw readRefusal.limit(text, from, to, this, Limit.RANGE, value < least ? least : greatest, from);
         }
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, broken, -1);
+            throw readRefusal.constraint(text, from, to, this, broken);
         }
         return value;
     }
@@ -291,7 +294,7 @@ public final class IntegerFormat {
             if (admitted(value, text, from, to)) {
                 Constraint broken = bounds == null ? null : bounds.judge(value);
                 if (broken != null) {
-                    throw readRefusal.constraint(text, from, to, broken, -1);
+                    throw readRefusal.constraint(text, from, to, this, broken);
                 }
                 return Formats.string(text, from, to);
             }
@@ -455,7 +458,7 @@ public final class IntegerFormat {
             broken = bounds == null ? null : bounds.judge(value);
         }
         if (broken != null) {
-            throw writeRefusal.constraint(text, broken, -1);
+            throw writeRefusal.constraint(text, this, broken);
         }
         sink.append(text);
     }
@@ -542,11 +545,11 @@ public final class IntegerFormat {
             refused = Formats.asRead(grammar, Long.toString(value));
         }
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, value, refused, length);
+            throw Formats.refused(grammar, refusal, this, value, refused, length);
         }
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, broken, -1);
+            throw refusal.constraint(value, this, broken);
         }
         if (sink != null) {
             sink.append(value);
@@ -554,8 +557,8 @@ public final class IntegerFormat {
     }
 
     /**
-     * Appends {@code value}'s digits to {@code sink}, a {@code -} before a negative one. A value of more digits than the
-     * grammar's {@code maxLength} is refused before its text is made.
+     * Appends {@code value}'s digits to {@code sink}, a {@code -} before a negative one. A value of more digits than
+     * the grammar's {@code maxLength} is refused before its text is made.
      *
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
      *         {@link NumberParserException}, where a read would refuse the text or the value
@@ -569,7 +572,8 @@ public final class IntegerFormat {
     private void write(StringBuilder sink, BigInteger value, WriteRefusal refusal) {
         // Past 4 bits a digit of the bound, the value is past 16^maxLength, and its digits past the bound.
         if (value.bitLength() > 4L * grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, value, Formats.length(grammar, Long.MAX_VALUE), 0);
+            throw Formats.refused(grammar, refusal, this, value, Formats.length(grammar, Long.MAX_VALUE),
+                    Formats.fewest(value));
         }
         if (sink == null && value.bitLength() < Long.SIZE) {
             // A check alone: its refusal is handed nothing, so the long's write judges the same.
@@ -583,12 +587,12 @@ public final class IntegerFormat {
             refused = Formats.asRead(grammar, text);
         }
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, value, refused, text.length());
+            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
         }
         Constraint broken = bounds == null ? null : value.bitLength() < Long.SIZE ? bounds.judge(value.longValue())
                 : bounds.judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, broken, -1);
+            throw refusal.constraint(value, this, broken);
         }
         if (sink != null) {
             sink.append(text);
@@ -675,8 +679,8 @@ public final class IntegerFormat {
 
     /**
      * The options of an {@link IntegerFormat}, each off or unset until given, and its refusals, each the library's
-     * until given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so may
-     * {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     * until given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so
+     * may {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
      */
     public static final class Builder {
 
@@ -685,9 +689,9 @@ public final class IntegerFormat {
         private boolean radixPrefixes;
         private boolean leadingZeros;
         private boolean integralDecimals;
-        private Integer integerDigits;
-        private int minLength;
-        private int maxLength = NumberGrammar.DEFAULT_MAX_LENGTH;
+        private Long integerDigits;
+        private Long minLength;
+        private Long maxLength;
         private BigInteger min;
         private BigInteger exclusiveMin;
         private BigInteger max;
@@ -754,19 +758,19 @@ public final class IntegerFormat {
         }
 
         /** As {@link NumberGrammar.Builder#maxIntegerDigits}. */
-        public Builder maxIntegerDigits(int digits) {
+        public Builder maxIntegerDigits(long digits) {
             integerDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#minLength}. */
-        public Builder minLength(int codePoints) {
+        public Builder minLength(long codePoints) {
             minLength = codePoints;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
-        public Builder maxLength(int codePoints) {
+        public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;
         }
@@ -848,9 +852,10 @@ public final class IntegerFormat {
         public IntegerFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
                     .allowSeparators(separators).allowRadixPrefixes(radixPrefixes).allowLeadingZeros(leadingZeros)
-                    .minLength(minLength).maxLength(maxLength);
+                    .minLength(Formats.figure(minLength, 0))
+                    .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {
-                grammar.maxIntegerDigits(integerDigits);
+                grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));
             }
             Formats.step(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax), decimal(multipleOf));
             BigInteger least = tighter(min, exclusiveMin == null ? null : exclusiveMin.add(BigInteger.ONE), 1);

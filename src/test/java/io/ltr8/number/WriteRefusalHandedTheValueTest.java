@@ -1,6 +1,7 @@
 package io.ltr8.number;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -15,16 +16,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 /**
- * A write's refusal is handed what the write was asked to write, beside the kind and its figure: a {@code long} for
- * an integer of a primitive type, widened, a {@code double} for a {@code double} or a {@code float}, widened, the
- * {@code BigInteger} or {@code BigDecimal} itself, the two parts of a write by parts, or those a {@link Rational} or a
- * {@link Complex} holds, and the text of a {@code String}. A refusal that overrides none of these methods is answered
- * by its three methods without the value.
+ * A write's refusal is handed what the write was asked to write, first, then the format, then the kind and its
+ * figures: a {@code long} for an integer of a primitive type, widened, a {@code double} for a {@code double} or a
+ * {@code float}, widened, the {@code BigInteger} or {@code BigDecimal} itself, the two parts of a write by parts, or
+ * those a {@link Rational} or a {@link Complex} holds, and the text of a {@code String}. A length is handed the count
+ * of code points the text would have, and the bound in force.
  */
 class WriteRefusalHandedTheValueTest {
 
     /** What a refusal was handed: the shape of the value, the value or its parts, the kind and its figure. */
-    private record Handed(String shape, List<Object> values, Enum<?> kind, long figure) {
+    private record Handed(String shape, List<Object> values, Enum<?> kind, List<Long> figures) {
     }
 
     private static final class Refused extends RuntimeException {
@@ -33,109 +34,133 @@ class WriteRefusalHandedTheValueTest {
         }
     }
 
-    /** A refusal that records what each of its methods is handed. */
+    /** A refusal that records what each of its methods is handed, and that it is handed the format. */
     private static final class Recording implements WriteRefusal {
 
         final List<Handed> handed = new ArrayList<>();
+        NumberFormat format;
 
-        private RuntimeException record(String shape, Enum<?> kind, long figure, Object... values) {
-            handed.add(new Handed(shape, List.of(values), kind, figure));
+        private RuntimeException record(String shape, NumberFormat format, Enum<?> kind, List<Long> figures,
+                Object... values) {
+            this.format = format;
+            handed.add(new Handed(shape, List.of(values), kind, figures));
             return new Refused();
         }
 
         @Override
-        public RuntimeException syntax(Reason reason, int index) {
-            return record("none", reason, index);
+        public RuntimeException syntax(long value, NumberFormat format, Reason reason, int index) {
+            return record("long", format, reason, List.of((long) index), value);
         }
 
         @Override
-        public RuntimeException constraint(Constraint constraint, int bound) {
-            return record("none", constraint, bound);
+        public RuntimeException syntax(double value, NumberFormat format, Reason reason, int index) {
+            return record("double", format, reason, List.of((long) index), value);
         }
 
         @Override
-        public RuntimeException limit(Limit limit, long bound) {
-            return record("none", limit, bound);
+        public RuntimeException syntax(Number value, NumberFormat format, Reason reason, int index) {
+            return record("Number", format, reason, List.of((long) index), value);
         }
 
         @Override
-        public RuntimeException syntax(long value, Reason reason, int index) {
-            return record("long", reason, index, value);
+        public RuntimeException syntax(long first, long second, NumberFormat format, Reason reason, int index) {
+            return record("long, long", format, reason, List.of((long) index), first, second);
         }
 
         @Override
-        public RuntimeException syntax(double value, Reason reason, int index) {
-            return record("double", reason, index, value);
+        public RuntimeException syntax(Number first, Number second, NumberFormat format, Reason reason, int index) {
+            return record("Number, Number", format, reason, List.of((long) index), first, second);
         }
 
         @Override
-        public RuntimeException syntax(Number value, Reason reason, int index) {
-            return record("Number", reason, index, value);
+        public RuntimeException syntax(CharSequence text, NumberFormat format, Reason reason, int index) {
+            return record("text", format, reason, List.of((long) index), text.toString());
         }
 
         @Override
-        public RuntimeException syntax(long first, long second, Reason reason, int index) {
-            return record("long, long", reason, index, first, second);
+        public RuntimeException length(long value, NumberFormat format, Constraint constraint, long count, long bound) {
+            return record("long", format, constraint, List.of(count, bound), value);
         }
 
         @Override
-        public RuntimeException syntax(Number first, Number second, Reason reason, int index) {
-            return record("Number, Number", reason, index, first, second);
+        public RuntimeException length(double value, NumberFormat format,
+                Constraint constraint, long count, long bound) {
+            return record("double", format, constraint, List.of(count, bound), value);
         }
 
         @Override
-        public RuntimeException syntax(CharSequence text, Reason reason, int index) {
-            return record("text", reason, index, text);
+        public RuntimeException length(Number value, NumberFormat format,
+                Constraint constraint, long count, long bound) {
+            return record("Number", format, constraint, List.of(count, bound), value);
         }
 
         @Override
-        public RuntimeException constraint(long value, Constraint constraint, int bound) {
-            return record("long", constraint, bound, value);
+        public RuntimeException length(long first, long second, NumberFormat format,
+                Constraint constraint, long count, long bound) {
+            return record("long, long", format, constraint, List.of(count, bound), first, second);
         }
 
         @Override
-        public RuntimeException constraint(double value, Constraint constraint, int bound) {
-            return record("double", constraint, bound, value);
+        public RuntimeException length(Number first, Number second, NumberFormat format,
+                Constraint constraint, long count, long bound) {
+            return record("Number, Number", format, constraint, List.of(count, bound), first, second);
         }
 
         @Override
-        public RuntimeException constraint(Number value, Constraint constraint, int bound) {
-            return record("Number", constraint, bound, value);
+        public RuntimeException length(CharSequence text, NumberFormat format,
+                Constraint constraint, long count, long bound) {
+            return record("text", format, constraint, List.of(count, bound), text.toString());
         }
 
         @Override
-        public RuntimeException constraint(long first, long second, Constraint constraint, int bound) {
-            return record("long, long", constraint, bound, first, second);
+        public RuntimeException constraint(long value, NumberFormat format, Constraint constraint) {
+            return record("long", format, constraint, List.of(), value);
         }
 
         @Override
-        public RuntimeException constraint(Number first, Number second, Constraint constraint, int bound) {
-            return record("Number, Number", constraint, bound, first, second);
+        public RuntimeException constraint(double value, NumberFormat format, Constraint constraint) {
+            return record("double", format, constraint, List.of(), value);
         }
 
         @Override
-        public RuntimeException constraint(CharSequence text, Constraint constraint, int bound) {
-            return record("text", constraint, bound, text);
+        public RuntimeException constraint(Number value, NumberFormat format, Constraint constraint) {
+            return record("Number", format, constraint, List.of(), value);
         }
 
         @Override
-        public RuntimeException limit(double value, Limit limit, long bound) {
-            return record("double", limit, bound, value);
+        public RuntimeException constraint(long first, long second, NumberFormat format, Constraint constraint) {
+            return record("long, long", format, constraint, List.of(), first, second);
         }
 
         @Override
-        public RuntimeException limit(Number value, Limit limit, long bound) {
-            return record("Number", limit, bound, value);
+        public RuntimeException constraint(Number first, Number second, NumberFormat format, Constraint constraint) {
+            return record("Number, Number", format, constraint, List.of(), first, second);
         }
 
         @Override
-        public RuntimeException limit(Number first, Number second, Limit limit, long bound) {
-            return record("Number, Number", limit, bound, first, second);
+        public RuntimeException constraint(CharSequence text, NumberFormat format, Constraint constraint) {
+            return record("text", format, constraint, List.of(), text.toString());
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, Limit limit, long bound) {
-            return record("text", limit, bound, text);
+        public RuntimeException limit(double value, NumberFormat format, Limit limit, long bound, int index) {
+            return record("double", format, limit, List.of(bound, (long) index), value);
+        }
+
+        @Override
+        public RuntimeException limit(Number value, NumberFormat format, Limit limit, long bound, int index) {
+            return record("Number", format, limit, List.of(bound, (long) index), value);
+        }
+
+        @Override
+        public RuntimeException limit(Number first, Number second, NumberFormat format,
+                Limit limit, long bound, int index) {
+            return record("Number, Number", format, limit, List.of(bound, (long) index), first, second);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, NumberFormat format, Limit limit, long bound, int index) {
+            return record("text", format, limit, List.of(bound, (long) index), text.toString());
         }
     }
 
@@ -146,11 +171,13 @@ class WriteRefusalHandedTheValueTest {
         assertThrows(Refused.class, write);
         assertEquals(before, sink.toString());
         assertEquals(1, refusal.handed.size(), refusal.handed::toString);
+        assertNotNull(refusal.format, "the refusal is handed the format");
         return refusal.handed.get(0);
     }
 
-    private static void assertHanded(String shape, List<Object> values, Enum<?> kind, long figure, Handed handed) {
-        assertEquals(new Handed(shape, values, kind, figure), handed);
+    private static void assertHanded(String shape, List<Object> values, Enum<?> kind, List<Long> figures,
+            Handed handed) {
+        assertEquals(new Handed(shape, values, kind, figures), handed);
     }
 
     @Test
@@ -158,31 +185,33 @@ class WriteRefusalHandedTheValueTest {
         Recording refusal = new Recording();
         IntegerFormat format = IntegerFormat.builder().min(0).max(255).writeRefusal(refusal).build();
         StringBuilder sink = new StringBuilder("kept");
-        assertHanded("long", List.of(300L), Constraint.MAX, -1, handed(refusal, sink,
+        assertHanded("long", List.of(300L), Constraint.MAX, List.of(), handed(refusal, sink,
                 () -> format.write(sink, (short) 300)));
-        assertHanded("long", List.of(-1L), Constraint.MIN, -1, handed(refusal, sink,
+        assertHanded("long", List.of(-1L), Constraint.MIN, List.of(), handed(refusal, sink,
                 () -> format.write(sink, (byte) -1)));
-        assertHanded("long", List.of(300L), Constraint.MAX, -1, handed(refusal, sink, () -> format.write(sink, 300)));
-        assertHanded("long", List.of(300L), Constraint.MAX, -1, handed(refusal, sink, () -> format.write(sink, 300L)));
+        assertHanded("long", List.of(300L), Constraint.MAX, List.of(), handed(refusal, sink, () -> format.write(sink, 300)));
+        assertHanded("long", List.of(300L), Constraint.MAX, List.of(), handed(refusal, sink,
+                () -> format.write(sink, 300L)));
         BigInteger small = BigInteger.valueOf(300);
         BigInteger wide = BigInteger.ONE.shiftLeft(70);
         for (BigInteger value : List.of(small, wide)) {
             Handed handed = handed(refusal, sink, () -> format.write(sink, value));
-            assertHanded("Number", List.of(value), Constraint.MAX, -1, handed);
+            assertHanded("Number", List.of(value), Constraint.MAX, List.of(), handed);
             assertSame(value, handed.values().get(0));
         }
-        assertHanded("text", List.of("300"), Constraint.MAX, -1, handed(refusal, sink,
+        assertHanded("text", List.of("300"), Constraint.MAX, List.of(), handed(refusal, sink,
                 () -> format.write(sink, "300")));
+        assertSame(format, refusal.format);
 
         IntegerFormat narrow = IntegerFormat.builder().maxLength(2).maxIntegerDigits(2).writeRefusal(refusal).build();
-        assertHanded("long", List.of(300L), Constraint.MAX_LENGTH, 2, handed(refusal, sink,
+        assertHanded("long", List.of(300L), Constraint.MAX_LENGTH, List.of(3L, 2L), handed(refusal, sink,
                 () -> narrow.write(sink, 300)));
         BigInteger huge = BigInteger.TEN.pow(40);
         Handed handed = handed(refusal, sink, () -> narrow.write(sink, huge));
-        assertHanded("Number", List.of(huge), Constraint.MAX_LENGTH, 2, handed);
+        assertHanded("Number", List.of(huge), Constraint.MAX_LENGTH, List.of(40L, 2L), handed);
         assertSame(huge, handed.values().get(0));
         IntegerFormat digits = IntegerFormat.builder().maxIntegerDigits(2).writeRefusal(refusal).build();
-        assertHanded("long", List.of(-300L), Reason.CHARACTER, 3, handed(refusal, sink,
+        assertHanded("long", List.of(-300L), Reason.CHARACTER, List.of(3L), handed(refusal, sink,
                 () -> digits.write(sink, -300)));
     }
 
@@ -191,25 +220,25 @@ class WriteRefusalHandedTheValueTest {
         Recording refusal = new Recording();
         StringBuilder sink = new StringBuilder();
         FloatFormat binary64 = FloatFormat.builder().max(0.05).writeRefusal(refusal).build();
-        assertHanded("double", List.of((double) 0.1f), Constraint.MAX, -1, handed(refusal, sink,
+        assertHanded("double", List.of((double) 0.1f), Constraint.MAX, List.of(), handed(refusal, sink,
                 () -> binary64.write(sink, 0.1f)));
-        assertHanded("double", List.of(0.1), Constraint.MAX, -1, handed(refusal, sink,
+        assertHanded("double", List.of(0.1), Constraint.MAX, List.of(), handed(refusal, sink,
                 () -> binary64.write(sink, 0.1)));
         FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).writeRefusal(refusal).build();
         // A double no float holds is handed as it was given, and not as the float nearest it.
-        assertHanded("double", List.of(0.1), Limit.WIDTH, 32, handed(refusal, sink,
+        assertHanded("double", List.of(0.1), Limit.WIDTH, List.of(32L, 0L), handed(refusal, sink,
                 () -> binary32.write(sink, 0.1)));
         FloatFormat negativeZero = FloatFormat.builder().width(FloatFormat.Width.BINARY32).refuseNegativeZero(true)
                 .writeRefusal(refusal).build();
-        assertHanded("double", List.of(-0.0), Constraint.REFUSE_NEGATIVE_ZERO, -1, handed(refusal, sink,
+        assertHanded("double", List.of(-0.0), Constraint.REFUSE_NEGATIVE_ZERO, List.of(), handed(refusal, sink,
                 () -> negativeZero.write(sink, -0.0f)));
         FloatFormat plain = FloatFormat.builder().writeRefusal(refusal).build();
-        assertHanded("double", List.of(Double.NaN), Reason.CHARACTER, 0, handed(refusal, sink,
+        assertHanded("double", List.of(Double.NaN), Reason.CHARACTER, List.of(0L), handed(refusal, sink,
                 () -> plain.write(sink, Double.NaN)));
         FloatFormat shortest = FloatFormat.builder().maxLength(3).writeRefusal(refusal).build();
-        assertHanded("double", List.of(1234.5), Constraint.MAX_LENGTH, 3, handed(refusal, sink,
+        assertHanded("double", List.of(1234.5), Constraint.MAX_LENGTH, List.of(6L, 3L), handed(refusal, sink,
                 () -> shortest.write(sink, 1234.5)));
-        assertHanded("text", List.of("1234.5"), Constraint.MAX_LENGTH, 3, handed(refusal, sink,
+        assertHanded("text", List.of("1234.5"), Constraint.MAX_LENGTH, List.of(6L, 3L), handed(refusal, sink,
                 () -> shortest.write(sink, "1234.5")));
     }
 
@@ -220,13 +249,13 @@ class WriteRefusalHandedTheValueTest {
         DecimalFormat format = DecimalFormat.builder().max(BigDecimal.ONE).writeRefusal(refusal).build();
         BigDecimal above = new BigDecimal("1.50");
         Handed handed = handed(refusal, sink, () -> format.write(sink, above));
-        assertHanded("Number", List.of(above), Constraint.MAX, -1, handed);
+        assertHanded("Number", List.of(above), Constraint.MAX, List.of(), handed);
         assertSame(above, handed.values().get(0));
         BigDecimal past = new BigDecimal("1e7000");
         handed = handed(refusal, sink, () -> format.write(sink, past));
-        assertHanded("Number", List.of(past), Limit.EXPONENT, NumberParser.GREATEST_EXPONENT, handed);
+        assertHanded("Number", List.of(past), Limit.EXPONENT, List.of((long) NumberParser.GREATEST_EXPONENT, -1L), handed);
         DecimalFormat shortest = DecimalFormat.builder().maxLength(3).writeRefusal(refusal).build();
-        assertHanded("Number", List.of(above), Constraint.MAX_LENGTH, 3, handed(refusal, sink,
+        assertHanded("Number", List.of(above), Constraint.MAX_LENGTH, List.of(4L, 3L), handed(refusal, sink,
                 () -> shortest.write(sink, above)));
     }
 
@@ -238,7 +267,7 @@ class WriteRefusalHandedTheValueTest {
                 .writeRefusal(refusal).build();
         Rational above = new Rational(BigInteger.valueOf(3), BigInteger.valueOf(2));
         Handed handed = handed(refusal, sink, () -> format.write(sink, above));
-        assertHanded("Number, Number", List.of(above.numerator(), above.denominator()), Constraint.MAX, -1, handed);
+        assertHanded("Number, Number", List.of(above.numerator(), above.denominator()), Constraint.MAX, List.of(), handed);
         assertSame(above.numerator(), handed.values().get(0));
         assertSame(above.denominator(), handed.values().get(1));
         BigInteger three = BigInteger.valueOf(3);
@@ -249,19 +278,19 @@ class WriteRefusalHandedTheValueTest {
         assertSame(two, handed.values().get(1));
         BigInteger wide = BigInteger.ONE.shiftLeft(70);
         handed = handed(refusal, sink, () -> format.write(sink, wide, two));
-        assertHanded("Number, Number", List.of(wide, two), Constraint.MAX, -1, handed);
-        assertHanded("long, long", List.of(3L, 2L), Constraint.MAX, -1, handed(refusal, sink,
+        assertHanded("Number, Number", List.of(wide, two), Constraint.MAX, List.of(), handed);
+        assertHanded("long, long", List.of(3L, 2L), Constraint.MAX, List.of(), handed(refusal, sink,
                 () -> format.write(sink, 3L, 2L)));
-        assertHanded("long, long", List.of(3L, 0L), Reason.CHARACTER, 2, handed(refusal, sink,
+        assertHanded("long, long", List.of(3L, 0L), Reason.CHARACTER, List.of(2L), handed(refusal, sink,
                 () -> format.write(sink, 3L, 0L)));
-        assertHanded("Number, Number", List.of(wide, BigInteger.ZERO), Reason.CHARACTER, 23, handed(refusal, sink,
+        assertHanded("Number, Number", List.of(wide, BigInteger.ZERO), Reason.CHARACTER, List.of(23L), handed(refusal, sink,
                 () -> format.write(sink, wide, BigInteger.ZERO)));
         RationalFormat shortest = RationalFormat.builder().maxLength(2).writeRefusal(refusal).build();
-        assertHanded("long, long", List.of(3L, 2L), Constraint.MAX_LENGTH, 2, handed(refusal, sink,
+        assertHanded("long, long", List.of(3L, 2L), Constraint.MAX_LENGTH, List.of(3L, 2L), handed(refusal, sink,
                 () -> shortest.write(sink, 3L, 2L)));
-        assertHanded("Number, Number", List.of(three, two), Constraint.MAX_LENGTH, 2, handed(refusal, sink,
+        assertHanded("Number, Number", List.of(three, two), Constraint.MAX_LENGTH, List.of(3L, 2L), handed(refusal, sink,
                 () -> shortest.write(sink, three, two)));
-        assertHanded("text", List.of("3/2"), Constraint.MAX, -1, handed(refusal, sink,
+        assertHanded("text", List.of("3/2"), Constraint.MAX, List.of(), handed(refusal, sink,
                 () -> format.write(sink, "3/2")));
     }
 
@@ -270,11 +299,12 @@ class WriteRefusalHandedTheValueTest {
         Recording refusal = new Recording();
         StringBuilder sink = new StringBuilder();
         ComplexFormat shortest = ComplexFormat.builder().maxLength(4).writeRefusal(refusal).build();
-        assertHanded("long, long", List.of(12L, -5L), Constraint.MAX_LENGTH, 4, handed(refusal, sink,
+        assertHanded("long, long", List.of(12L, -5L), Constraint.MAX_LENGTH, List.of(5L, 4L), handed(refusal, sink,
                 () -> shortest.write(sink, 12L, -5L)));
         Complex value = new Complex(new BigDecimal("12"), new BigDecimal("-5"));
         Handed handed = handed(refusal, sink, () -> shortest.write(sink, value));
-        assertHanded("Number, Number", List.of(value.real(), value.imaginary()), Constraint.MAX_LENGTH, 4, handed);
+        assertHanded("Number, Number", List.of(value.real(), value.imaginary()), Constraint.MAX_LENGTH,
+                List.of(5L, 4L), handed);
         assertSame(value.real(), handed.values().get(0));
         assertSame(value.imaginary(), handed.values().get(1));
         // A part the component refuses is judged by a read of the text, whose refusal is handed the parts too.
@@ -284,15 +314,16 @@ class WriteRefusalHandedTheValueTest {
         handed = handed(refusal, sink, () -> integers.write(sink, half, BigDecimal.ONE));
         assertEquals("Number, Number", handed.shape());
         assertSame(half, handed.values().get(0));
+        assertSame(integers, refusal.format, "the format that refused, through the read of the text");
         assertSame(BigDecimal.ONE, handed.values().get(1));
         assertEquals(Reason.DECIMAL, handed.kind());
-        assertHanded("text", List.of("12-5i"), Constraint.MAX_LENGTH, 4, handed(refusal, sink,
+        assertHanded("text", List.of("12-5i"), Constraint.MAX_LENGTH, List.of(5L, 4L), handed(refusal, sink,
                 () -> shortest.write(sink, "12-5i")));
     }
 
     /**
-     * The methods of {@link WriteRefusal}: the three without the value, and one for each kind and each shape of value
-     * that can reach it, the value first. No limit refuses an integer of a primitive type or two {@code long} parts.
+     * The methods of {@link WriteRefusal}: one for each kind and each shape of value that can reach it, the value first
+     * and the format after it. No limit refuses an integer of a primitive type or two {@code long} parts.
      */
     @Test
     void theMethodsAreTheThreeKindsByEachShapeThatReachesThem() {
@@ -308,51 +339,22 @@ class WriteRefusalHandedTheValueTest {
             methods.add(each.append(')').toString());
         }
         methods.sort(null);
-        assertEquals(List.of("constraint(CharSequence, Constraint, int)", "constraint(Constraint, int)",
-                "constraint(Number, Constraint, int)", "constraint(Number, Number, Constraint, int)",
-                "constraint(double, Constraint, int)", "constraint(long, Constraint, int)",
-                "constraint(long, long, Constraint, int)", "limit(CharSequence, Limit, long)", "limit(Limit, long)",
-                "limit(Number, Limit, long)", "limit(Number, Number, Limit, long)", "limit(double, Limit, long)",
-                "syntax(CharSequence, Reason, int)", "syntax(Number, Number, Reason, int)",
-                "syntax(Number, Reason, int)", "syntax(Reason, int)", "syntax(double, Reason, int)",
-                "syntax(long, Reason, int)", "syntax(long, long, Reason, int)"), methods);
-    }
-
-    /** A refusal that overrides only the three methods without the value is answered by them, as before. */
-    @Test
-    void aRefusalOfTheThreeMethodsAloneIsAnsweredByThem() {
-        List<String> said = new ArrayList<>();
-        WriteRefusal plain = new WriteRefusal() {
-            @Override
-            public RuntimeException syntax(Reason reason, int index) {
-                said.add(reason + " " + index);
-                return new Refused();
-            }
-
-            @Override
-            public RuntimeException constraint(Constraint constraint, int bound) {
-                said.add(constraint + " " + bound);
-                return new Refused();
-            }
-
-            @Override
-            public RuntimeException limit(Limit limit, long bound) {
-                said.add(limit + " " + bound);
-                return new Refused();
-            }
-        };
-        StringBuilder sink = new StringBuilder();
-        IntegerFormat integers = IntegerFormat.builder().max(255).writeRefusal(plain).build();
-        assertThrows(Refused.class, () -> integers.write(sink, 300));
-        assertThrows(Refused.class, () -> integers.write(sink, BigInteger.valueOf(300)));
-        assertThrows(Refused.class, () -> integers.write(sink, "300"));
-        FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).writeRefusal(plain).build();
-        assertThrows(Refused.class, () -> binary32.write(sink, 0.1));
-        RationalFormat fractions = RationalFormat.builder().writeRefusal(plain).build();
-        assertThrows(Refused.class, () -> fractions.write(sink, 3L, 0L));
-        ComplexFormat complexes = ComplexFormat.builder().maxLength(4).writeRefusal(plain).build();
-        assertThrows(Refused.class, () -> complexes.write(sink, BigDecimal.TEN, BigDecimal.TEN));
-        assertEquals(List.of("MAX -1", "MAX -1", "MAX -1", "WIDTH 32", "CHARACTER 2", "MAX_LENGTH 4"), said);
-        assertEquals("", sink.toString());
+        assertEquals(List.of("constraint(CharSequence, NumberFormat, Constraint)",
+                "constraint(Number, Number, NumberFormat, Constraint)",
+                "constraint(Number, NumberFormat, Constraint)", "constraint(double, NumberFormat, Constraint)",
+                "constraint(long, NumberFormat, Constraint)", "constraint(long, long, NumberFormat, Constraint)",
+                "length(CharSequence, NumberFormat, Constraint, long, long)",
+                "length(Number, Number, NumberFormat, Constraint, long, long)",
+                "length(Number, NumberFormat, Constraint, long, long)",
+                "length(double, NumberFormat, Constraint, long, long)",
+                "length(long, NumberFormat, Constraint, long, long)",
+                "length(long, long, NumberFormat, Constraint, long, long)",
+                "limit(CharSequence, NumberFormat, Limit, long, int)",
+                "limit(Number, Number, NumberFormat, Limit, long, int)",
+                "limit(Number, NumberFormat, Limit, long, int)", "limit(double, NumberFormat, Limit, long, int)",
+                "syntax(CharSequence, NumberFormat, Reason, int)",
+                "syntax(Number, Number, NumberFormat, Reason, int)", "syntax(Number, NumberFormat, Reason, int)",
+                "syntax(double, NumberFormat, Reason, int)", "syntax(long, NumberFormat, Reason, int)",
+                "syntax(long, long, NumberFormat, Reason, int)"), methods);
     }
 }

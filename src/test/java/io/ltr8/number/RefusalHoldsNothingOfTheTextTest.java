@@ -27,9 +27,9 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * A refusal holds nothing of the text, nor of a value made from it, and is safe to log. By every read, whole and
- * ranged, syntax, length, constraint and limit, no message and no accessor holds three characters in a row of the refused
- * text, and there is no cause and no suppressed exception. The refused texts are chosen to share no three characters
- * with the library's own wording or with the options' values, which a message may state.
+ * ranged, syntax, length, constraint and limit, no message and no accessor holds three characters in a row of the
+ * refused text, and there is no cause and no suppressed exception. The refused texts are chosen to share no three
+ * characters with the library's own wording or with the options' values, which a message may state.
  */
 class RefusalHoldsNothingOfTheTextTest {
 

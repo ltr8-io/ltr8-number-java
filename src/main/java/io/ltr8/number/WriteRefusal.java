@@ -6,146 +6,169 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 
 /**
  * What a write of a format, an {@link IntegerFormat}, a {@link DecimalFormat}, a {@link FloatFormat}, a
- * {@link RationalFormat} or a {@link ComplexFormat}, throws in place of a value it refuses: the format is built with one,
- * and throws what it answers, so that the caller owns the refusal's type and its wording. A write refuses where the format's
- * read would refuse the text it writes, and each method is given what that read would be given, but the text, of which
- * nothing is written: the reason and the index into the text the write would have written, counted from its start, or the
- * constraint or the limit and its figure. Each answers the exception to throw, which must not be null. It is called only
- * where a write refuses, and the sink is then as it was.
+ * {@link RationalFormat} or a {@link ComplexFormat}, throws in place of a value it refuses: the format is built with
+ * one, and throws what it answers, so that the caller owns the refusal's type and its wording. A write refuses where
+ * the format's read would refuse the text it writes, and each method is handed what that read would be handed, but the
+ * text, of which nothing is written. It answers the exception to throw, which must not be null. It is called only where
+ * a write refuses, and the sink is then as it was.
  *
- * <p>Each kind of refusal is also handed what the write was asked to write, so that a caller that binds a write as a
- * handle, and gives its refusal to the builder, can word its message from the value: a {@code long} for a write of a
- * {@code byte}, a {@code short}, an {@code int} or a {@code long}, each widened; a {@code double} for a write of a
- * {@code double} or a {@code float}, which widens exactly; a {@link Number} for a {@link java.math.BigInteger} or a
- * {@link java.math.BigDecimal}, as it was given; two of them for the parts of a fraction or a complex number, the parts a
- * {@link Rational} or a {@link Complex} holds where one was given; and the text of a write of a {@code String}. Nothing is
- * boxed or made to hand it over. Each such method answers, until overridden, what its method without the value answers,
- * so a caller overrides only the ones it needs. What it is handed must not be retained past the call. There is a method
- * only for a shape that can reach its kind: no limit refuses an integer of a primitive type or two {@code long} parts.
+ * <p>Each method is handed, first, what the write was asked to write: a {@code long} for a write of a {@code byte}, a
+ * {@code short}, an {@code int} or a {@code long}, each widened; a {@code double} for a write of a {@code double} or a
+ * {@code float}, which widens exactly; a {@link Number} for a {@link java.math.BigInteger} or a
+ * {@link java.math.BigDecimal}, as it was given; two of them for the parts of a fraction or a complex number, the parts
+ * a {@link Rational} or a {@link Complex} holds where one was given; and the text of a write of a {@code String}. Then
+ * the format that refused, so that a caller may read its options back; then why it refused and its figures. An index is
+ * into the text the write would have written, counted from its start, and for a {@code String} into the text as it was
+ * given. Nothing is boxed or made to hand any of it over, and what is handed must not be retained past the call. There
+ * is a method for each kind of refusal and each shape of value that can reach it: no limit refuses an integer of a
+ * primitive type or two {@code long} parts.
  *
- * <p>{@link #throwing()} is the refusal a format writes with where it is given none: the library's own exceptions, which
- * hold nothing of what they are handed.
+ * <p>{@link #throwing()} is the refusal a format writes with where it is given none: the library's own exceptions,
+ * which hold nothing of what they are handed.
  */
 public interface WriteRefusal {
 
-    /** The exception for a value whose text the format's read would refuse for {@code reason} at {@code index}. */
-    RuntimeException syntax(Reason reason, int index);
+    /**
+     * The exception for an integer of a primitive type, widened to a {@code long}, whose text the format's read would
+     * refuse for {@code reason} at {@code index}.
+     */
+    RuntimeException syntax(long value, NumberFormat format, Reason reason, int index);
 
     /**
-     * The exception for a value whose text, or the value itself, breaks {@code constraint}.
-     *
-     * @param bound the {@code minLength} or {@code maxLength} the text broke, and -1 for any other constraint
+     * The exception for a {@code double}, or a {@code float} widened to one, whose text the format's read would refuse
+     * for {@code reason} at {@code index}.
      */
-    RuntimeException constraint(Constraint constraint, int bound);
+    RuntimeException syntax(double value, NumberFormat format, Reason reason, int index);
 
     /**
-     * The exception for a value past {@code limit}, which no option moves.
-     *
-     * @param bound the end of the limit's range the value is past
+     * The exception for a {@code BigInteger} or a {@code BigDecimal}, as it was given, whose text the format's read
+     * would refuse for {@code reason} at {@code index}.
      */
-    RuntimeException limit(Limit limit, long bound);
+    RuntimeException syntax(Number value, NumberFormat format, Reason reason, int index);
 
     /**
-     * As {@link #syntax(Reason, int)}, handed the {@code long} a write was given, or the {@code byte}, {@code short} or
-     * {@code int}, widened.
+     * The exception for two {@code long} parts, whose text the format's read would refuse for {@code reason} at
+     * {@code index}.
      */
-    default RuntimeException syntax(long value, Reason reason, int index) {
-        return syntax(reason, index);
-    }
-
-    /** As {@link #syntax(Reason, int)}, handed the {@code double} a write was given, or the {@code float}, widened. */
-    default RuntimeException syntax(double value, Reason reason, int index) {
-        return syntax(reason, index);
-    }
-
-    /** As {@link #syntax(Reason, int)}, handed the {@code BigInteger} or {@code BigDecimal} a write was given. */
-    default RuntimeException syntax(Number value, Reason reason, int index) {
-        return syntax(reason, index);
-    }
-
-    /** As {@link #syntax(Reason, int)}, handed the two {@code long} parts a write by parts was given. */
-    default RuntimeException syntax(long first, long second, Reason reason, int index) {
-        return syntax(reason, index);
-    }
+    RuntimeException syntax(long first, long second, NumberFormat format, Reason reason, int index);
 
     /**
-     * As {@link #syntax(Reason, int)}, handed the two parts a write by parts was given, or that the value it was given
-     * holds.
+     * The exception for two parts, as they were given or as the value given holds them, whose text the format's read
+     * would refuse for {@code reason} at {@code index}.
      */
-    default RuntimeException syntax(Number first, Number second, Reason reason, int index) {
-        return syntax(reason, index);
-    }
+    RuntimeException syntax(Number first, Number second, NumberFormat format, Reason reason, int index);
 
     /**
-     * As {@link #syntax(Reason, int)}, handed the {@code String} a write was given, into which {@code index} counts.
+     * The exception for a {@code String}, into which {@code index} counts, whose text the format's read would refuse
+     * for {@code reason} at {@code index}.
      */
-    default RuntimeException syntax(CharSequence text, Reason reason, int index) {
-        return syntax(reason, index);
-    }
+    RuntimeException syntax(CharSequence text, NumberFormat format, Reason reason, int index);
 
     /**
-     * As {@link #constraint(Constraint, int)}, handed the {@code long} a write was given, or the {@code byte},
-     * {@code short} or {@code int}, widened.
+     * The exception for an integer of a primitive type, widened to a {@code long}, whose text's length, {@code count}
+     * code points, breaks {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, whose
+     * figure is {@code bound}.
      */
-    default RuntimeException constraint(long value, Constraint constraint, int bound) {
-        return constraint(constraint, bound);
-    }
+    RuntimeException length(long value, NumberFormat format, Constraint constraint, long count, long bound);
 
     /**
-     * As {@link #constraint(Constraint, int)}, handed the {@code double} a write was given, or the {@code float},
-     * widened.
+     * The exception for a {@code double}, or a {@code float} widened to one, whose text's length, {@code count} code
+     * points, breaks {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, whose figure
+     * is {@code bound}.
      */
-    default RuntimeException constraint(double value, Constraint constraint, int bound) {
-        return constraint(constraint, bound);
-    }
+    RuntimeException length(double value, NumberFormat format, Constraint constraint, long count, long bound);
 
     /**
-     * As {@link #constraint(Constraint, int)}, handed the {@code BigInteger} or {@code BigDecimal} a write was given.
+     * The exception for a {@code BigInteger} or a {@code BigDecimal}, as it was given, whose text's length,
+     * {@code count} code points, breaks {@code constraint}, {@link Constraint#MIN_LENGTH} or
+     * {@link Constraint#MAX_LENGTH}, whose bound in force is {@code bound}.
      */
-    default RuntimeException constraint(Number value, Constraint constraint, int bound) {
-        return constraint(constraint, bound);
-    }
-
-    /** As {@link #constraint(Constraint, int)}, handed the two {@code long} parts a write by parts was given. */
-    default RuntimeException constraint(long first, long second, Constraint constraint, int bound) {
-        return constraint(constraint, bound);
-    }
+    RuntimeException length(Number value, NumberFormat format, Constraint constraint, long count, long bound);
 
     /**
-     * As {@link #constraint(Constraint, int)}, handed the two parts a write by parts was given, or that the value it
-     * was given holds.
+     * The exception for two {@code long} parts, whose text's length, {@code count} code points, breaks
+     * {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, whose bound in force is
+     * {@code bound}.
      */
-    default RuntimeException constraint(Number first, Number second, Constraint constraint, int bound) {
-        return constraint(constraint, bound);
-    }
-
-    /** As {@link #constraint(Constraint, int)}, handed the {@code String} a write was given. */
-    default RuntimeException constraint(CharSequence text, Constraint constraint, int bound) {
-        return constraint(constraint, bound);
-    }
-
-    /** As {@link #limit(Limit, long)}, handed the {@code double} a write was given, or the {@code float}, widened. */
-    default RuntimeException limit(double value, Limit limit, long bound) {
-        return limit(limit, bound);
-    }
-
-    /** As {@link #limit(Limit, long)}, handed the {@code BigInteger} or {@code BigDecimal} a write was given. */
-    default RuntimeException limit(Number value, Limit limit, long bound) {
-        return limit(limit, bound);
-    }
+    RuntimeException length(long first, long second,
+            NumberFormat format, Constraint constraint, long count, long bound);
 
     /**
-     * As {@link #limit(Limit, long)}, handed the two parts a write by parts was given, or that the value it was given
-     * holds.
+     * The exception for two parts, as they were given or as the value given holds them, whose text's length,
+     * {@code count} code points, breaks {@code constraint}, {@link Constraint#MIN_LENGTH} or
+     * {@link Constraint#MAX_LENGTH}, whose bound in force is {@code bound}.
      */
-    default RuntimeException limit(Number first, Number second, Limit limit, long bound) {
-        return limit(limit, bound);
-    }
+    RuntimeException length(Number first, Number second,
+            NumberFormat format, Constraint constraint, long count, long bound);
 
-    /** As {@link #limit(Limit, long)}, handed the {@code String} a write was given. */
-    default RuntimeException limit(CharSequence text, Limit limit, long bound) {
-        return limit(limit, bound);
-    }
+    /**
+     * The exception for a {@code String}, into which {@code index} counts, whose text's length, {@code count} code
+     * points, breaks {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, whose figure
+     * is {@code bound}.
+     */
+    RuntimeException length(CharSequence text, NumberFormat format, Constraint constraint, long count, long bound);
+
+    /**
+     * The exception for an integer of a primitive type, widened to a {@code long}, that breaks {@code constraint}, the
+     * first option in judging order it breaks.
+     */
+    RuntimeException constraint(long value, NumberFormat format, Constraint constraint);
+
+    /**
+     * The exception for a {@code double}, or a {@code float} widened to one, that breaks {@code constraint}, the first
+     * option in judging order it breaks.
+     */
+    RuntimeException constraint(double value, NumberFormat format, Constraint constraint);
+
+    /**
+     * The exception for a {@code BigInteger} or a {@code BigDecimal}, as it was given, that breaks {@code constraint},
+     * the first option in judging order it breaks.
+     */
+    RuntimeException constraint(Number value, NumberFormat format, Constraint constraint);
+
+    /**
+     * The exception for two {@code long} parts, that breaks {@code constraint}, the first option in judging order it
+     * breaks.
+     */
+    RuntimeException constraint(long first, long second, NumberFormat format, Constraint constraint);
+
+    /**
+     * The exception for two parts, as they were given or as the value given holds them, that breaks {@code constraint},
+     * the first option in judging order it breaks.
+     */
+    RuntimeException constraint(Number first, Number second, NumberFormat format, Constraint constraint);
+
+    /**
+     * The exception for a {@code String}, into which {@code index} counts, that breaks {@code constraint}, the first
+     * option in judging order it breaks.
+     */
+    RuntimeException constraint(CharSequence text, NumberFormat format, Constraint constraint);
+
+    /**
+     * The exception for a {@code double}, or a {@code float} widened to one, past {@code limit}, which no option moves:
+     * {@code bound} is the end of its range, and {@code index} the index the read of its text would name, or -1.
+     */
+    RuntimeException limit(double value, NumberFormat format, Limit limit, long bound, int index);
+
+    /**
+     * The exception for a {@code BigInteger} or a {@code BigDecimal}, as it was given, past {@code limit}, which no
+     * option moves: {@code bound} is the end of its range, and {@code index} the index the read of its text would name,
+     * or -1.
+     */
+    RuntimeException limit(Number value, NumberFormat format, Limit limit, long bound, int index);
+
+    /**
+     * The exception for two parts, as they were given or as the value given holds them, past {@code limit}, which no
+     * option moves: {@code bound} is the end of its range, and {@code index} the index the read of its text would name,
+     * or -1.
+     */
+    RuntimeException limit(Number first, Number second, NumberFormat format, Limit limit, long bound, int index);
+
+    /**
+     * The exception for a {@code String}, into which {@code index} counts, past {@code limit}, which no option moves:
+     * {@code bound} is the end of its range, and {@code index} the index the read of its text would name, or -1.
+     */
+    RuntimeException limit(CharSequence text, NumberFormat format, Limit limit, long bound, int index);
 
     /**
      * The refusal that answers a {@link NumberSyntaxException}, a {@link NumberConstraintException} or a

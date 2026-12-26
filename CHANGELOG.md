@@ -81,6 +81,20 @@ port; its patch is this port's own.
   text, and `tryRead` and each type's name answer its read or empty, an `Optional`, an
   `OptionalInt`, an `OptionalLong` or an `OptionalDouble`. Neither makes an exception or calls a
   refusal for a text refused.
+- On the same branch, an alignment of the Java formats' surface, each a break of the branch's
+  earlier shape. Every method of `ReadRefusal` and `WriteRefusal` is handed the format that
+  refused, after what was read or written, as a `NumberFormat`, a new sealed interface the five
+  formats implement. A refusal of the text's length is `length`, a method of its own, handed the
+  count of code points and the bound in force, each a `long`, and is no longer a `constraint`,
+  which is handed no bound. A limit is handed the index on a write as on a read. No method of
+  either interface has a default: `ReadRefusal` has 4 methods and `WriteRefusal` 22, each of one
+  kind and one shape, and the three methods without the value are removed. Every index counts
+  from the start of the text. `minLength` and `maxLength` and each bound on digits take a `long`;
+  `minLength()` and `maxLength()` answer the bound in force, a `long`, and the bounds on digits an
+  `OptionalLong`, in place of an `OptionalInt`. `FloatFormat`'s `min()` and the other bounds
+  answer the decimal the builder was given, an `Optional<BigDecimal>`, and `roundedMin()` and the
+  others the bound rounded to the width; a `double` bound that is NaN or an infinity is refused at
+  `build()`.
 
 ## 1.0.0 - 2026-12-17
 

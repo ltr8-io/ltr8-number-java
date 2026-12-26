@@ -5,7 +5,7 @@ import io.ltr8.number.NumberLimitException.Limit;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
+import java.util.OptionalLong;
 
 /**
  * Reads a decimal's text to a {@link BigDecimal} with its scale as written, and writes one back with its scale, under
@@ -32,7 +32,7 @@ import java.util.OptionalInt;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class DecimalFormat {
+public final class DecimalFormat implements NumberFormat {
 
     private final NumberGrammar grammar;
     private final BigDecimal min;
@@ -71,10 +71,10 @@ public final class DecimalFormat {
         this.step = step;
         this.readRefusal = builder.readRefusal;
         this.writeRefusal = builder.writeRefusal;
-        this.decimals = NumberParser.builder(grammar).bigDecimalRefusal(Formats.reading(readRefusal)).build();
+        this.decimals = NumberParser.builder(grammar).bigDecimalRefusal(Formats.reading(this, readRefusal)).build();
         this.checks = NumberParser.builder(grammar).bigDecimalRefusal(Formats.answering(NO_DECIMAL)).build();
         this.written = NumberParser.builder(grammar)
-                .bigDecimalRefusal(Formats.reading(Formats.asWrittenText(writeRefusal))).build();
+                .bigDecimalRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal))).build();
     }
 
     /** A builder of RFC 8259's {@code number}, every switch off, no bound and no step, and the library's refusals. */
@@ -108,28 +108,30 @@ public final class DecimalFormat {
     }
 
     /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
-    public OptionalInt maxIntegerDigits() {
-        return options.integerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.integerDigits);
+    public OptionalLong maxIntegerDigits() {
+        return Formats.given(options.integerDigits);
     }
 
     /** The most digits before a decimal's point, where given: as {@link Builder#maxDecimalIntegerDigits} was given. */
-    public OptionalInt maxDecimalIntegerDigits() {
-        return options.decimalIntegerDigits == null ? OptionalInt.empty() : OptionalInt.of(options.decimalIntegerDigits);
+    public OptionalLong maxDecimalIntegerDigits() {
+        return Formats.given(options.decimalIntegerDigits);
     }
 
     /** The most digits after the point, where given: as {@link Builder#maxFractionDigits} was given. */
-    public OptionalInt maxFractionDigits() {
-        return options.fractionDigits == null ? OptionalInt.empty() : OptionalInt.of(options.fractionDigits);
+    public OptionalLong maxFractionDigits() {
+        return Formats.given(options.fractionDigits);
     }
 
-    /** The least length of a text, in code points, 0 until given: as {@link Builder#minLength} was given. */
-    public int minLength() {
-        return options.minLength;
+    /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
+    @Override
+    public long minLength() {
+        return Formats.inForce(options.minLength, 0);
     }
 
-    /** The greatest length of a text, in code points, 128 until given: as {@link Builder#maxLength} was given. */
-    public int maxLength() {
-        return options.maxLength;
+    /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
+    @Override
+    public long maxLength() {
+        return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
     /** The least value admitted, where given. */
@@ -173,7 +175,7 @@ public final class DecimalFormat {
         BigDecimal value = decimals.parseBigDecimal(text, from, to);
         Constraint broken = judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, broken, -1);
+            throw readRefusal.constraint(text, from, to, this, broken);
         }
         return value;
     }
@@ -256,7 +258,7 @@ public final class DecimalFormat {
         BigDecimal value = written.parseBigDecimal(text, 0, Formats.length(text));
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(text, broken, -1);
+            throw writeRefusal.constraint(text, this, broken);
         }
         sink.append(text);
     }
@@ -294,7 +296,8 @@ public final class DecimalFormat {
         int precision = value.precision();
         // Every text of the value writes each of its digits.
         if (precision > grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, value, Formats.length(grammar, Long.MAX_VALUE), 0);
+            throw Formats.refused(grammar, refusal, this, value, Formats.length(grammar, Long.MAX_VALUE),
+                    Formats.fewest(value));
         }
         long scale = value.scale();
         if (value.signum() == 0) {
@@ -304,19 +307,19 @@ public final class DecimalFormat {
                 grammar.exponentRefused);
         int refused = Formats.text(grammar, text);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, value, refused, (int) text.length());
+            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
         }
         if (value.signum() != 0) {
             long leading = precision - scale - 1;
             if (leading < NumberParser.LEAST_EXPONENT || leading > NumberParser.GREATEST_EXPONENT) {
-                throw refusal.limit(value, Limit.EXPONENT,
+                throw refusal.limit(value, this, Limit.EXPONENT,
                         leading < NumberParser.LEAST_EXPONENT ? NumberParser.LEAST_EXPONENT
-                                : NumberParser.GREATEST_EXPONENT);
+                                : NumberParser.GREATEST_EXPONENT, -1);
             }
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, broken, -1);
+            throw refusal.constraint(value, this, broken);
         }
         if (sink != null) {
             text.appendTo(sink);
@@ -351,11 +354,11 @@ public final class DecimalFormat {
         private boolean separators;
         private boolean leadingZeros;
         private boolean exponentRefused;
-        private Integer integerDigits;
-        private Integer decimalIntegerDigits;
-        private Integer fractionDigits;
-        private int minLength;
-        private int maxLength = NumberGrammar.DEFAULT_MAX_LENGTH;
+        private Long integerDigits;
+        private Long decimalIntegerDigits;
+        private Long fractionDigits;
+        private Long minLength;
+        private Long maxLength;
         private BigDecimal min;
         private BigDecimal exclusiveMin;
         private BigDecimal max;
@@ -421,31 +424,31 @@ public final class DecimalFormat {
         }
 
         /** As {@link NumberGrammar.Builder#maxIntegerDigits}. */
-        public Builder maxIntegerDigits(int digits) {
+        public Builder maxIntegerDigits(long digits) {
             integerDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxDecimalIntegerDigits}. */
-        public Builder maxDecimalIntegerDigits(int digits) {
+        public Builder maxDecimalIntegerDigits(long digits) {
             decimalIntegerDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxFractionDigits}: a write refuses a value of more places, and rounds none. */
-        public Builder maxFractionDigits(int digits) {
+        public Builder maxFractionDigits(long digits) {
             fractionDigits = digits;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#minLength}. */
-        public Builder minLength(int codePoints) {
+        public Builder minLength(long codePoints) {
             minLength = codePoints;
             return this;
         }
 
         /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
-        public Builder maxLength(int codePoints) {
+        public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;
         }
@@ -503,15 +506,17 @@ public final class DecimalFormat {
         public DecimalFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
                     .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowLeadingZeros(leadingZeros)
-                    .refuseExponent(exponentRefused).minLength(minLength).maxLength(maxLength);
+                    .refuseExponent(exponentRefused)
+                    .minLength(Formats.figure(minLength, 0))
+                    .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {
-                grammar.maxIntegerDigits(integerDigits);
+                grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));
             }
             if (decimalIntegerDigits != null) {
-                grammar.maxDecimalIntegerDigits(decimalIntegerDigits);
+                grammar.maxDecimalIntegerDigits(Formats.figure(decimalIntegerDigits, 0));
             }
             if (fractionDigits != null) {
-                grammar.maxFractionDigits(fractionDigits);
+                grammar.maxFractionDigits(Formats.figure(fractionDigits, 0));
             }
             NumberConstraints step = Formats.step(min, exclusiveMin, max, exclusiveMax, multipleOf);
             return new DecimalFormat(this, grammar.build(), step);
