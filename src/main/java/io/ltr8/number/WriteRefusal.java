@@ -20,7 +20,8 @@ import io.ltr8.number.NumberSyntaxException.Reason;
  * {@link java.math.BigDecimal}, as it was given; two of them for the parts of a fraction or a complex number, the parts a
  * {@link Rational} or a {@link Complex} holds where one was given; and the text of a write of a {@code String}. Nothing is
  * boxed or made to hand it over. Each such method answers, until overridden, what its method without the value answers,
- * so a caller overrides only the ones it needs. What it is handed must not be retained past the call.
+ * so a caller overrides only the ones it needs. What it is handed must not be retained past the call. There is a method
+ * only for a shape that can reach its kind: no limit refuses an integer of a primitive type or two {@code long} parts.
  *
  * <p>{@link #throwing()} is the refusal a format writes with where it is given none: the library's own exceptions, which
  * hold nothing of what they are handed.
@@ -123,14 +124,6 @@ public interface WriteRefusal {
         return constraint(constraint, bound);
     }
 
-    /**
-     * As {@link #limit(Limit, long)}, handed the {@code long} a write was given, or the {@code byte}, {@code short} or
-     * {@code int}, widened.
-     */
-    default RuntimeException limit(long value, Limit limit, long bound) {
-        return limit(limit, bound);
-    }
-
     /** As {@link #limit(Limit, long)}, handed the {@code double} a write was given, or the {@code float}, widened. */
     default RuntimeException limit(double value, Limit limit, long bound) {
         return limit(limit, bound);
@@ -138,11 +131,6 @@ public interface WriteRefusal {
 
     /** As {@link #limit(Limit, long)}, handed the {@code BigInteger} or {@code BigDecimal} a write was given. */
     default RuntimeException limit(Number value, Limit limit, long bound) {
-        return limit(limit, bound);
-    }
-
-    /** As {@link #limit(Limit, long)}, handed the two {@code long} parts a write by parts was given. */
-    default RuntimeException limit(long first, long second, Limit limit, long bound) {
         return limit(limit, bound);
     }
 

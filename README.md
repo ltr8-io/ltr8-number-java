@@ -654,12 +654,14 @@ is handed, the value first:
 | two `BigInteger` or `BigDecimal` parts, or a `Rational` or a `Complex` | two `Number`s, the parts as given, or those the value holds |
 | a `String` | the text, into which a syntax refusal's index counts |
 
-So `WriteRefusal` has 21 methods: the three without the value, which a caller must give, and 18 that are each handed
-one shape, and answer, until overridden, what the method of their kind without the value answers. No fewer would do:
-the three kinds have figures of their own types, a primitive handed as an object would be boxed, and two parts handed
-as one value would be a new object. Nothing is boxed or made to hand the value over, and a refused write of a
-primitive through a refusal that answers an exception it holds still allocates nothing. The library's own exceptions
-hold nothing of what they are handed, as they hold nothing of a text. A `violation(value)` is not changed by it.
+So `WriteRefusal` has 19 methods: the three without the value, which a caller must give, and 16 that are each handed
+one shape, and answer, until overridden, what the method of their kind without the value answers. A shape has a
+method only for a kind it can reach: no limit refuses an integer of a primitive type or two `long` parts, so neither
+has a `limit` method. No fewer would do: the three kinds have figures of their own types, a primitive handed as an
+object would be boxed, and two parts handed as one value would be a new object. Nothing is boxed or made to hand the
+value over, and a refused write of a primitive through a refusal that answers an exception it holds still allocates
+nothing. The library's own exceptions hold nothing of what they are handed, as they hold nothing of a text. A
+`violation(value)` is not changed by it.
 
 ### A fraction and a complex number
 

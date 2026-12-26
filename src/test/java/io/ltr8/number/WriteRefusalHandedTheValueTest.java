@@ -119,11 +119,6 @@ class WriteRefusalHandedTheValueTest {
         }
 
         @Override
-        public RuntimeException limit(long value, Limit limit, long bound) {
-            return record("long", limit, bound, value);
-        }
-
-        @Override
         public RuntimeException limit(double value, Limit limit, long bound) {
             return record("double", limit, bound, value);
         }
@@ -131,11 +126,6 @@ class WriteRefusalHandedTheValueTest {
         @Override
         public RuntimeException limit(Number value, Limit limit, long bound) {
             return record("Number", limit, bound, value);
-        }
-
-        @Override
-        public RuntimeException limit(long first, long second, Limit limit, long bound) {
-            return record("long, long", limit, bound, first, second);
         }
 
         @Override
@@ -298,6 +288,34 @@ class WriteRefusalHandedTheValueTest {
         assertEquals(Reason.DECIMAL, handed.kind());
         assertHanded("text", List.of("12-5i"), Constraint.MAX_LENGTH, 4, handed(refusal, sink,
                 () -> shortest.write(sink, "12-5i")));
+    }
+
+    /**
+     * The methods of {@link WriteRefusal}: the three without the value, and one for each kind and each shape of value
+     * that can reach it, the value first. No limit refuses an integer of a primitive type or two {@code long} parts.
+     */
+    @Test
+    void theMethodsAreTheThreeKindsByEachShapeThatReachesThem() {
+        List<String> methods = new ArrayList<>();
+        for (java.lang.reflect.Method method : WriteRefusal.class.getDeclaredMethods()) {
+            if (java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+                continue;
+            }
+            StringBuilder each = new StringBuilder(method.getName()).append('(');
+            for (Class<?> parameter : method.getParameterTypes()) {
+                each.append(each.charAt(each.length() - 1) == '(' ? "" : ", ").append(parameter.getSimpleName());
+            }
+            methods.add(each.append(')').toString());
+        }
+        methods.sort(null);
+        assertEquals(List.of("constraint(CharSequence, Constraint, int)", "constraint(Constraint, int)",
+                "constraint(Number, Constraint, int)", "constraint(Number, Number, Constraint, int)",
+                "constraint(double, Constraint, int)", "constraint(long, Constraint, int)",
+                "constraint(long, long, Constraint, int)", "limit(CharSequence, Limit, long)", "limit(Limit, long)",
+                "limit(Number, Limit, long)", "limit(Number, Number, Limit, long)", "limit(double, Limit, long)",
+                "syntax(CharSequence, Reason, int)", "syntax(Number, Number, Reason, int)",
+                "syntax(Number, Reason, int)", "syntax(Reason, int)", "syntax(double, Reason, int)",
+                "syntax(long, Reason, int)", "syntax(long, long, Reason, int)"), methods);
     }
 
     /** A refusal that overrides only the three methods without the value is answered by them, as before. */
