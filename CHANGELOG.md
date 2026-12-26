@@ -109,6 +109,25 @@ port; its patch is this port's own.
   The write rule is stated from the read's side, with its exception for a bound on the text's
   length, and two cases this library has beyond it, the bounds on digits and an infinity read from
   a finite text, are stated and held by a test of every text of the suite.
+- A special value the grammar does not read is refused for what it is, with two new reasons of
+  `NumberSyntaxException.Reason`, `NAN` and `INFINITY` (ltr8-io/ltr8-number#82). Where
+  `allowSpecialValues` is off, a text that the grammar with it on would read whole as `.nan` is
+  refused `NAN`, and one it would read as `.inf` or `.infinity`, signed or not, `INFINITY`, at the
+  number's first character, its sign where it has one. So `.nan` is `NAN` at 0, and `-.inf` is
+  `INFINITY` at 0 where 1.0.0 gave `CHARACTER` at 1, or at 2 under `allowLeadingPoint`. `parse`
+  and every read of a `NumberParser` give them, before the bounds and `refuseOverflow` and after
+  the length. `scan` refuses at the range's start where a scan that read special values would end
+  after one: `.nan,` is `~0`. A near miss, `-.nan`, `+.inf` without `allowPlusSign`, `.NaN`, and
+  every rational, complex number and hex float are refused as in 1.0.0. A `switch` over `Reason`
+  with no `default` must name the two.
+- A complex number may be a real part alone, `42` or `-3.14`, which 1.0.0 refused `END` at its
+  end (ltr8-io/ltr8-number#83). `parseComplex`, `tryParseComplex` and `isComplex` read it under
+  the switches `parse` reads an integer or a decimal under, and no based integer, hex float,
+  special value or rational. Its imaginary part is zero, of scale 0. No other refusal moves.
+- **A break**: `ComplexForm.imaginaryMagnitude()` is an `Optional<String>`, where 1.0.0 had a
+  `String`, empty for a real alone, as `realMagnitude()` is for an imaginary part alone
+  (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
+  owner ruled that the break be made now and recorded.
 
 ## 1.0.0 - 2026-12-17
 

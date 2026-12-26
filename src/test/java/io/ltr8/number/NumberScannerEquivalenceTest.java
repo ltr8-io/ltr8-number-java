@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
-import java.util.function.ToIntFunction;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -19,13 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /**
  * The hand-written {@link NumberScanner} against the grammar written a second way, as regexes, held here as an oracle.
  *
- * <p>A scanner's mistakes live in the cases nobody thought of -- a longest-alternative tie, an underscore at an edge,
- * a refusal's index one character out -- which tests of chosen cases miss. So both are run over the same texts: every
+ * <p>A scanner's mistakes live in the cases nobody thought of -- a longest-alternative tie, an underscore at an edge, a
+ * refusal's index one character out -- which tests of chosen cases miss. So both are run over the same texts: every
  * string of up to three characters over an alphabet of the grammar's significant characters, then a seeded fuzz over
  * longer ones. Equality is over the whole {@link NumberForm}, not just match or no match, so a difference in an
- * extracted digit group fails too; and a refusal's index is the end of the longest prefix the patterns can still
- * match, which {@link Matcher#hitEnd} tells. Each text is read whole and as a range of a larger buffer, as a
- * {@code String} and as other {@link CharSequence}s.
+ * extracted digit group fails too; and a refusal's index is the end of the longest prefix the patterns can still match,
+ * which {@link Matcher#hitEnd} tells, but for a special value the switch leaves out, which the patterns of the same
+ * grammar with the switch on tell, and which is refused at its start for what it is. Each text is read whole and as a
+ * range of a larger buffer, as a {@code String} and as other {@link CharSequence}s.
  *
  * <p>The patterns are written for each of the 128 grammars of seven switches from the ABNF the hub's cases README
  * states, and each grammar is held to its own. A deliberate change to the grammar changes the patterns first, so the
@@ -42,7 +43,7 @@ class NumberScannerEquivalenceTest {
     record Patterns(Pattern integer, Pattern hex, Pattern octal, Pattern binary, Pattern floatDotWithInt,
                     Pattern floatDotNoInt, Pattern floatExpNoDot, Pattern infinity, Pattern nan, Pattern hexFloatWithInt,
                     Pattern hexFloatNoInt, Pattern rational, Pattern zeroDenominator, Pattern complexTwoPart,
-                    Pattern complexImaginaryOnly) {
+                    Pattern complexImaginaryOnly, Pattern complexRealOnly, Patterns specials) {
 
         static Patterns of(boolean plusSign, boolean leadingPoint, boolean separators, boolean radixPrefixes,
                            boolean specialValues, boolean leadingZeros, boolean exponentRefused) {
@@ -81,7 +82,12 @@ class NumberScannerEquivalenceTest {
                             + (separators ? "_" : "") + "])"),
                     Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<sign2>[+-])(?<mag2>"
                             + magnitude + ")(?<unit>[ij])"),
-                    Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<unit>[ij])"));
+                    Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")(?<unit>[ij])"),
+                    Pattern.compile("(?<sign1>" + lead + ")?(?<mag1>" + magnitude + ")"),
+                    // A special value the switch leaves out is refused for what it is, which the same grammar with the
+                    // switch on, every other option as it is, tells.
+                    specialValues ? null : of(plusSign, leadingPoint, separators, radixPrefixes, true, leadingZeros,
+                            exponentRefused));
         }
 
         static Patterns of(NumberGrammar g) {
@@ -110,7 +116,24 @@ class NumberScannerEquivalenceTest {
         }
 
         List<Pattern> complexes() {
-            return List.of(complexTwoPart, complexImaginaryOnly);
+            return List.of(complexTwoPart, complexImaginaryOnly, complexRealOnly);
+        }
+
+        /** Whether {@code text} is, whole, a special value of these patterns. */
+        boolean special(String text) {
+            return nan != null && (nan.matcher(text).matches() || infinity.matcher(text).matches());
+        }
+
+        /**
+         * Where and why a refused {@code text} is refused as a {@code number}: a special value the switch leaves out
+         * at 0, for what it is, and any other text at the end of its longest prefix some number begins with.
+         */
+        Refusal numberRefusal(String text) {
+            if (specials != null && specials.special(text)) {
+                return new Refusal(specials.nan.matcher(text).matches() ? NumberSyntaxException.Reason.NAN
+                        : NumberSyntaxException.Reason.INFINITY, 0);
+            }
+            return Refusal.at(expectedIndex(number(), text), text);
         }
 
         // ── The oracle: the patterns read to forms ──────────────────────
@@ -173,23 +196,45 @@ class NumberScannerEquivalenceTest {
             Matcher two = complexTwoPart.matcher(text);
             if (two.matches()) {
                 return Optional.of(new ComplexForm(toSign(two.group("sign1")), Optional.of(two.group("mag1")),
-                        toSign(two.group("sign2")), two.group("mag2")));
+                        toSign(two.group("sign2")), Optional.of(two.group("mag2"))));
             }
             Matcher only = complexImaginaryOnly.matcher(text);
             if (only.matches()) {
                 return Optional.of(new ComplexForm(Optional.empty(), Optional.empty(),
-                        toSign(only.group("sign1")), only.group("mag1")));
+                        toSign(only.group("sign1")), Optional.of(only.group("mag1"))));
+            }
+            Matcher real = complexRealOnly.matcher(text);
+            if (real.matches()) {
+                return Optional.of(new ComplexForm(toSign(real.group("sign1")), Optional.of(real.group("mag1")),
+                        Optional.empty(), Optional.empty()));
             }
             return Optional.empty();
         }
 
         /**
          * What {@link NumberGrammar#scan} answers for {@code text}: its longest prefix some number begins with, read
-         * up to its end where that prefix is a number, and refused there where it is not.
+         * up to its end where that prefix is a number, and refused there where it is not; but refused at 0 where the
+         * same grammar with the special values allowed would end after one.
          */
         int scan(String text) {
+            if (specials != null) {
+                int read = specials.scan(text);
+                if (read >= 0 && specials.special(text.substring(0, read))) {
+                    return ~0;
+                }
+            }
             int end = expectedIndex(number(), text);
             return parse(text.substring(0, end)).isPresent() ? end : ~end;
+        }
+    }
+
+    /** A refusal the patterns name: its reason and its index. */
+    record Refusal(NumberSyntaxException.Reason reason, int index) {
+
+        /** The refusal at {@code index} of {@code text}, as the grammar refuses at the end of a longest prefix. */
+        static Refusal at(int index, String text) {
+            return new Refusal(index == text.length() ? NumberSyntaxException.Reason.END
+                    : NumberSyntaxException.Reason.CHARACTER, index);
         }
     }
 
@@ -250,11 +295,12 @@ class NumberScannerEquivalenceTest {
 
     /**
      * {@code read} of every placement of {@code text} answers {@code expected}, and a refusal names the index the
-     * patterns give, as {@code CHARACTER} or, at the end, {@code END}.
+     * patterns give, with the reason they give.
      */
     private static <T> void assertReads(Optional<T> expected, String text, List<Placements> placements,
-            ToIntFunction<String> refusal, String name, Read<T> tryRead, Read<T> parse) {
-        Integer index = expected.isPresent() ? null : refusal.applyAsInt(text);
+            Function<String, Refusal> refusal, String name, Read<T> tryRead, Read<T> parse) {
+        Refusal refused = expected.isPresent() ? null : refusal.apply(text);
+        Integer index = refused == null ? null : refused.index();
         for (Placements at : placements) {
             assertEquals(expected, tryRead.read(at.sequence(), at.begin(), at.end()),
                     () -> name + "(\"" + text + "\") over a " + at.name());
@@ -268,8 +314,7 @@ class NumberScannerEquivalenceTest {
             NumberSyntaxException e = assertThrows(NumberSyntaxException.class,
                     () -> parse.read(at.sequence(), at.begin(), at.end()));
             assertEquals(at.shift(index), e.index(), () -> name + " index of \"" + text + "\" over a " + at.name());
-            assertEquals(index == text.length() ? NumberSyntaxException.Reason.END
-                    : NumberSyntaxException.Reason.CHARACTER, e.reason(), () -> name + " reason of \"" + text + "\"");
+            assertEquals(refused.reason(), e.reason(), () -> name + " reason of \"" + text + "\"");
         }
     }
 
@@ -290,12 +335,14 @@ class NumberScannerEquivalenceTest {
         Optional<RationalForm> rational = patterns.parseRational(text);
         Optional<ComplexForm> complex = patterns.parseComplex(text);
         boolean hexFloat = patterns.hexFloat(text);
-        assertReads(number, text, placements, t -> expectedIndex(patterns.number(), t), "tryParse" + under,
+        assertReads(number, text, placements, patterns::numberRefusal, "tryParse" + under,
                 grammar::tryParse,
                 (t, b, e) -> Optional.of(grammar.parse(t, b, e)));
-        assertReads(rational, text, placements, patterns::rationalRefusal, "tryParseRational" + under,
+        assertReads(rational, text, placements, t -> Refusal.at(patterns.rationalRefusal(t), t),
+                "tryParseRational" + under,
                 grammar::tryParseRational, (t, b, e) -> Optional.of(grammar.parseRational(t, b, e)));
-        assertReads(complex, text, placements, t -> expectedIndex(patterns.complexes(), t), "tryParseComplex" + under,
+        assertReads(complex, text, placements, t -> Refusal.at(expectedIndex(patterns.complexes(), t), t),
+                "tryParseComplex" + under,
                 grammar::tryParseComplex, (t, b, e) -> Optional.of(grammar.parseComplex(t, b, e)));
         int scanned = patterns.scan(text);
         for (Placements at : placements) {

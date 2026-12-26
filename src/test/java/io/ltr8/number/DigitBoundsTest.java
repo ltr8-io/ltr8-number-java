@@ -56,11 +56,21 @@ class DigitBoundsTest {
     }
 
     /** The bounded grammar's {@code number} as patterns, and the same switches' with no bound. */
-    private record Oracle(List<Pattern> bounded, List<Pattern> unbounded) {
+    private record Oracle(List<Pattern> bounded, List<Pattern> unbounded, Pattern special) {
 
         static Oracle of(Setting s) {
+            // A special value the switch leaves out, as one that a scan with the switch on ends after opens a text.
+            String sign = s.on(0) ? "[+-]?" : "-?";
+            Pattern special = s.on(4) ? null
+                    : Pattern.compile("(?<nan>\\.nan)|" + sign + "\\.infinity|" + sign + "\\.inf(?!i)");
             return new Oracle(patterns(s, s.integer(), s.decimal() > 0 ? s.decimal() : s.integer(), s.fraction()),
-                    patterns(s, 0, 0, 0));
+                    patterns(s, 0, 0, 0), special);
+        }
+
+        /** The reason a special value the switch leaves out is refused for, at 0, or null where the text is none. */
+        Reason special(String text) {
+            Matcher m = special == null ? null : special.matcher(text);
+            return m == null || !m.matches() ? null : m.group("nan") != null ? Reason.NAN : Reason.INFINITY;
         }
 
         /** A run of decimal digits, at most {@code most} of them where it is above 0. */
@@ -131,6 +141,9 @@ class DigitBoundsTest {
 
         /** What a scan answers: the end, or the complement of the index refused. */
         int scan(String text) {
+            if (special != null && special.matcher(text).lookingAt()) {
+                return ~0;
+            }
             int k = longest(bounded, text);
             if (k < text.length() && viable(unbounded, text.substring(0, k + 1))) {
                 return ~k;
@@ -163,7 +176,8 @@ class DigitBoundsTest {
         int from = BEFORE.length();
         int to = from + text.length();
         int refusal = oracle.refusal(text);
-        String expected = refusal < 0 ? "read " + free.parse(text)
+        Reason special = oracle.special(text);
+        String expected = refusal < 0 ? "read " + free.parse(text) : special != null ? special + " 0"
                 : (refusal == text.length() ? Reason.END : Reason.CHARACTER) + " " + refusal;
         String where = s + " \"" + text + "\"";
         assertEquals(expected, answer(() -> g.parse(text), 0), where);

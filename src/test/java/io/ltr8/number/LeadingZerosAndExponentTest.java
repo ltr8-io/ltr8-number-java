@@ -76,7 +76,8 @@ class LeadingZerosAndExponentTest {
         assertEquals(BigInteger.valueOf(42), NumberForms.toBigInteger(ZEROS.parse("042")));
         assertEquals(new BigDecimal("-7.50"), NumberForms.toBigDecimal((NumberForm.FloatForm) ZEROS.parse("-007.50")));
         assertEquals(new RationalForm(Optional.empty(), "01", "002"), ZEROS.parseRational("01/002"));
-        assertEquals(new ComplexForm(Optional.empty(), Optional.of("01"), Optional.of(NumberForm.Sign.PLUS), "002.5"),
+        assertEquals(new ComplexForm(Optional.empty(), Optional.of("01"), Optional.of(NumberForm.Sign.PLUS),
+                Optional.of("002.5")),
                 ZEROS.parseComplex("01+002.5i"));
     }
 
@@ -135,7 +136,8 @@ class LeadingZerosAndExponentTest {
         assertRefused(Reason.CHARACTER, 1, () -> parser.parseHexFloat("00x1p0"));
         assertRefused(Reason.CHARACTER, 1, () -> BOTH.parseComplex("1e5i"));
         assertRefused(Reason.CHARACTER, 3, () -> BOTH.parseComplex("1+2e3i"));
-        assertEquals(new ComplexForm(Optional.empty(), Optional.of("1"), Optional.of(NumberForm.Sign.PLUS), "2"),
+        assertEquals(new ComplexForm(Optional.empty(), Optional.of("1"), Optional.of(NumberForm.Sign.PLUS),
+                Optional.of("2")),
                 BOTH.parseComplex("1+2i"));
     }
 

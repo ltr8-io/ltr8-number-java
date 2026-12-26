@@ -20,13 +20,31 @@ class JsonNumberGrammarTest {
     private static final Pattern RFC_8259 = Pattern.compile("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
 
     /**
+     * The special values the grammar refuses for what they are, which the RFC does not name: a scan of the grammar with
+     * them allowed would end after the one that opens a text here, since an {@code i} after {@code .inf} commits it to
+     * {@code .infinity}.
+     */
+    private static final Pattern SPECIAL = Pattern.compile("(?<nan>\\.nan)|-?\\.infinity|-?\\.inf(?!i)");
+
+    /**
      * The grammar agrees with the RFC on {@code text}, and refuses it at the end of its longest prefix some RFC 8259
      * number begins with, which {@link java.util.regex.Matcher#hitEnd} tells of each prefix. A scan reads that prefix,
-     * and refuses at its end where it is no number.
+     * and refuses at its end where it is no number. A special value is refused at 0 for what it is, whole by a read and
+     * opening the text by a scan (the hub's cases README, Refusals of the grammar).
      */
     private static void assertAgrees(String text) {
         boolean matches = RFC_8259.matcher(text).matches();
         assertEquals(matches, NumberGrammar.JSON.tryParse(text).isPresent(), () -> "\"" + text + "\"");
+        var special = SPECIAL.matcher(text);
+        boolean opens = special.lookingAt();
+        if (opens && special.end() == text.length()) {
+            assertEquals(~0, NumberGrammar.JSON.scan(text, 0, text.length()), () -> "scanning \"" + text + "\"");
+            NumberSyntaxException e = assertThrows(NumberSyntaxException.class, () -> NumberGrammar.JSON.parse(text));
+            assertEquals(0, e.index(), () -> "the index refusing \"" + text + "\"");
+            assertEquals(special.group("nan") != null ? NumberSyntaxException.Reason.NAN
+                    : NumberSyntaxException.Reason.INFINITY, e.reason(), () -> "the reason refusing \"" + text + "\"");
+            return;
+        }
         int index = 0;
         while (index < text.length()) {
             var prefix = RFC_8259.matcher(text.substring(0, index + 1));
@@ -35,7 +53,7 @@ class JsonNumberGrammarTest {
             }
             index++;
         }
-        int scanned = RFC_8259.matcher(text.substring(0, index)).matches() ? index : ~index;
+        int scanned = opens ? ~0 : RFC_8259.matcher(text.substring(0, index)).matches() ? index : ~index;
         assertEquals(scanned, NumberGrammar.JSON.scan(text, 0, text.length()), () -> "scanning \"" + text + "\"");
         if (matches) {
             return;
