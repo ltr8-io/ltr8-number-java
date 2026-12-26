@@ -54,7 +54,8 @@ implementation("io.ltr8:ltr8-number:1.0.0")
   differs from C99's in that the prefix is lowercase `0x` only, a point is followed by a digit (`0x1.p0` is refused),
   there is no suffix (`f`, `l`), and it may open with a sign.
 - **The special values** `.nan`, `.inf` and `.infinity` follow YAML 1.2.2's core schema (§10.3.2), except that they
-  are lowercase only and `.infinity` is also read. As there, `.nan` is never signed.
+  are lowercase only and `.infinity` is also read. As there, `.nan` is never signed. A grammar that does not read
+  them refuses one for what it is, `NAN` or `INFINITY`, and not as a character out of place.
 - **Everything else is a switch**, stated below: a leading `+`, a leading point, `_` separators, radix prefixes, the
   special values and leading zeros, each of which admits what RFC 8259 refuses, and `refuseExponent`, which refuses
   the exponent RFC 8259 admits. The rational and complex forms are this grammar's own, read only through their entry
@@ -79,7 +80,8 @@ rather than either case: the radix prefixes and the special values are lowercase
 each written out. A rule marked with a switch is absent where the switch is off. `number` is what `parse` reads,
 and its four alternatives are pairwise disjoint; `rational`, `hex-float` and `complex` are each read only through
 their own entry points: `parseRational`, `parseComplex`, and `isHexFloat` with the two reads of a `NumberParser`,
-`parseHexFloat` and `parseHexFloat32`.
+`parseHexFloat` and `parseHexFloat32`. A `complex` may be a real part alone, so every integer and decimal that
+`parse` reads, with no bound on digits, `parseComplex` reads too, as a complex number of no imaginary part.
 
 ```
 number          = special-value / based-integer / float / integer
@@ -101,7 +103,8 @@ decimal-float   = decimal-natural "." digits [ exponent ]
                 / "." digits [ exponent ]           ; only with allowLeadingPoint
                 / decimal-natural exponent
 exponent        = ( "e" / "E" ) [sign] digits       ; never with refuseExponent
-special-value   = [lead-sign] infinity / ".nan"     ; only with allowSpecialValues
+special-value   = [lead-sign] infinity / ".nan"     ; only with allowSpecialValues, and
+                                                    ; refused NAN or INFINITY without it
 infinity        = ".inf" / ".infinity"
 
 rational        = [lead-sign] decimal-natural "/" denominator
@@ -113,6 +116,7 @@ hex-float       = [lead-sign] "0x" hex-digits [ "." hex-digits ] hex-exponent
 hex-exponent    = ( "p" / "P" ) [sign] digits
 complex         = [lead-sign] magnitude sign magnitude imag-unit
                 / [lead-sign] magnitude imag-unit
+                / [lead-sign] magnitude             ; a real alone
 magnitude       = decimal-natural [ "." digits ] [ exponent ]
                 / "." digits [ exponent ]           ; only with allowLeadingPoint
 imag-unit       = "i" / "j"
@@ -204,6 +208,7 @@ Optional<NumberForm> maybe = grammar.tryParse(text);
 boolean isOne = grammar.isValid(buffer, begin, end);           // a range of a larger CharSequence
 RationalForm half = grammar.parseRational("1/2");              // and tryParseRational, isRational
 ComplexForm z = grammar.parseComplex("3+4i");                  // and tryParseComplex, isComplex
+ComplexForm r = grammar.parseComplex("42");                    // a real alone: no imaginary part
 boolean hex = grammar.isHexFloat("0x1.8p3");
 int end = grammar.scan(buffer, begin, buffer.length());        // where the number opening the range ends
 ```
@@ -211,13 +216,22 @@ int end = grammar.scan(buffer, begin, buffer.length());        // where the numb
 Each takes any `CharSequence`, whole or as a range `[begin, end)`, and reads it in place, by index. It must not change
 during a call, and nothing retains it after the call returns.
 
+A `ComplexForm` holds each part as written, and each part is an `Optional`: `3+4i` has both, `4i` no real part and
+`42` no imaginary part, its `imaginarySign()` and `imaginaryMagnitude()` empty. So `42` and `42+0i` have two forms
+and name one complex number. A caller who asks which kind a text is asks `parse` first, and `parseComplex` of a text
+`parse` refuses, where no bound on digits is set. The bounds hold no `complex`: under a `maxIntegerDigits` of 3,
+`parse` refuses `1234` at 3 and `parseComplex` reads it as a real alone, a number past its bound and not a complex.
+
 `isHexFloat` tells whether a text has the form, whatever its value. The value is a read of a `NumberParser`,
 `parseHexFloat` or `parseHexFloat32` ([below](#the-typed-reads)), as a hex float has no form of its own.
 
 `scan` is for a tokenizer reading a number out of a larger text. It returns the index after the number, where the
 next character, or the end, continues no number; or, where the text stops being a number first, `~index` (a negative
 value) at the first character no number continues with. It commits as `parse` does: in `[1.x]` it refuses at `x`
-rather than ending at `1`, and in `[1-2]` it ends at `-`. It has no bound on the text's length.
+rather than ending at `1`, and in `[1-2]` it ends at `-`. It has no bound on the text's length. A special value the
+grammar does not read is refused at the range's start wherever a scan that read it would end after it: `.nan,` and
+`.infx` are each `~0`, and so is `-.inf,` under `allowLeadingPoint`. The answer is an index and no reason, so whether
+such a refusal is of a special value or of a character, a caller tells by the text there.
 
 ## What it refuses
 
@@ -263,11 +277,22 @@ caller's sequence. Every character before the index is as the grammar requires.
 | `END` | the text ends before its form is complete: an empty text, `-`, `1.`, `1e+`, `0x` | the end, one past the last character |
 | `DECIMAL` | a decimal, with a point or an exponent, read as an integer (below) | the point, or the `e` where there is none |
 | `SPECIAL_VALUE` | `.nan` or an infinity read to a target that has none | the number's first character |
+| `NAN` | `.nan`, where the grammar does not read it | the number's first character |
+| `INFINITY` | `.inf` or `.infinity`, signed or not, where the grammar does not read it | the number's first character, its sign where it has one |
 
 A minor version may add a reason; a caller that matches every reason keeps a default arm. A new kind of refusal is a
 change a caller sees, as above.
 
-A grammar's entry points refuse with the first two; the last two are a `NumberParser`'s, which refuses a value
+`NAN` and `INFINITY` are given exactly where the grammar with `allowSpecialValues` on, every other option as it is,
+would read the text whole as a special value: `.nan` is `NAN` at 0, and `-.inf` `INFINITY` at 0, under
+`allowLeadingPoint` too. A text that only begins like one or goes on past it (`.nanx`, `.infinit`), one the switch
+would refuse too (`-.nan`, and `+.inf` without `allowPlusSign`), and one of another case (`.NaN`) are refused
+`CHARACTER` or `END` as before. The length is judged first, and every read of a `NumberParser` gives the two reasons
+before its bounds and `refuseOverflow`. A rational, a complex number and a hex float hold no special value, and refuse
+`.inf` as `CHARACTER`.
+
+A grammar's entry points refuse with `CHARACTER`, `END`, `NAN` and `INFINITY`; `DECIMAL` and `SPECIAL_VALUE` are a
+`NumberParser`'s, which refuses a value
 its options exclude with a `NumberConstraintException` instead, and a value past a limit with a
 `NumberLimitException` (below). `1e` is refused at its end, not at the `e`: no text that `e` begins is a number, so
 the scan commits to the exponent and finds it missing.
@@ -580,9 +605,11 @@ Each builder has only the switches that mean something for its family, named as 
 
 An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
 radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
-both on are the grammar's `allowSpecialValues`. With `allowHexFloats`, a text that opens with `0x` after its sign is
-read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and `refuseExponent` does not
-refuse it.
+both on are the grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off:
+with `allowNan` alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is
+refused `NAN` at 0. An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text
+that opens with `0x` after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's
+exponent, and `refuseExponent` does not refuse it.
 
 A `min` and an `exclusiveMin` may both be set, and so may a `max` and an `exclusiveMax`: each is judged, and a value
 that breaks one is refused for that one, so a refusal names `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A
@@ -643,8 +670,9 @@ of a negative scale with its zeros, so that it reads back as of scale 0.
 
 A write refuses what that read would refuse of the text: with the same exception, reason, index, constraint, bound
 and limit, the index counted from the start of the text it would write. So the bounds on the text's length and on its
-runs of digits refuse a value whose text they refuse, a format that allows no NaN refuses NaN as the syntax
-`CHARACTER`, and the bounds and the step judge the value. Nothing is rounded. A refused write appends nothing.
+runs of digits refuse a value whose text they refuse, a format that allows no NaN refuses NaN as the syntax `NAN`
+at 0, one that allows no infinity refuses an infinity as `INFINITY` at 0, and the bounds and the step judge the
+value. Nothing is rounded. A refused write appends nothing.
 
 From the read's side the rule is that a value a format's read answers is a value its write writes, and the text
 written reads back to it. A bound on the text's length is the one exception the family's rule makes: the bound judges
@@ -654,8 +682,10 @@ refused as `MIN_LENGTH`, and `0x` and 120 hex digits, within the default 128, na
 refused as `MAX_LENGTH`. This library has two more, which are not the family's rule and are open: a bound on a run of
 digits judges the spelling the same way, so `1e19` reads under a float's `maxIntegerDigits` of 6 and its text
 `10000000000000000000` is refused as the syntax `CHARACTER`; and a finite text past the width's range, `1e999`, reads
-as an infinity where `refuseOverflow` is off, which a format that allows no infinity refuses to write. `readString`
-with `write(String)` always goes both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
+as an infinity where `refuseOverflow` is off, which a format that allows no infinity refuses to write, as `INFINITY` at
+0, the refusal of `.inf`. A real alone read as a complex number, `42`, is written `42+0i`, three code points more, so
+one within three of `maxLength` is the length bound's exception too. `readString` with `write(String)` always goes
+both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
 own under 27 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
 
 Each builder takes a `ReadRefusal` and a `WriteRefusal`, which answer the exception a refused read or write throws,
@@ -727,13 +757,16 @@ that a read gives back the same two. An integer with no denominator is no `ratio
 denominator of zero, as the grammar refuses them. Its bounds and step are judged exactly, by cross-multiplication: a
 value is a multiple of the step where the value divided by the step is an integer.
 
-A complex number is read from `[sign] magnitude sign magnitude i` or `[sign] magnitude i`, `j` for `i` too; the second
-has a real part of zero. Each part is read as `DecimalFormat` reads a decimal, its scale kept, and is refused as the
-limit `EXPONENT` where its exponent is past decimal128's. With `component(INTEGER)` a part with a point or an exponent
-is refused as the syntax `DECIMAL`, at the point or the exponent. A write writes both parts, each as `DecimalFormat`
-writes it, the imaginary part's sign always: `3+4i`, `0.50-0.25i`, `1e+3+0i`. An integer component's parts are
-written plain. The grammar's complex has no special value and no hex float, so a complex number of binary floats, and
-one of fractions, has no format here.
+A complex number is read from `[sign] magnitude sign magnitude i`, `[sign] magnitude i`, `j` for `i` too, or `[sign]
+magnitude`, a real alone. A part not written is zero, of scale 0 and no sign: `4i` has a real part of zero, and `42` and
+`-3.14` an imaginary part of zero, so `42` reads as the same `Complex` as `42+0i`. Each part is read as `DecimalFormat`
+reads a decimal, its scale kept, and is refused as the limit `EXPONENT` where its exponent is past decimal128's. With
+`component(INTEGER)` a part with a point or an exponent is refused as the syntax `DECIMAL`, at the point or the
+exponent. A write writes both parts, each as `DecimalFormat` writes it, the imaginary part's sign always: `3+4i`,
+`0.50-0.25i`, `1e+3+0i`. So a complex number of a zero imaginary part is written with it, `42+0i`, and never as a real
+alone, and reads back as the same `Complex`; a zero of another scale is written with its scale, `42+0.00i`. An integer
+component's parts are written plain. The grammar's complex has no special value and no hex float, so a complex number of
+binary floats, and one of fractions, has no format here.
 
 A caller's own type is read by `readValue`, given a value function, a `RationalValue` or a `ComplexValue`, in place of
 the library's type, and written by its parts. The builder holds what is admitted and what a refusal throws, and the

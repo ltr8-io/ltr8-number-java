@@ -350,7 +350,7 @@ class NumberGrammarTest {
         assertEquals(Optional.empty(), f.realSign());
         assertEquals(Optional.of("3"), f.realMagnitude());
         assertEquals(Optional.of(NumberForm.Sign.PLUS), f.imaginarySign());
-        assertEquals("4", f.imaginaryMagnitude());
+        assertEquals(Optional.of("4"), f.imaginaryMagnitude());
     }
 
     @Test
@@ -359,7 +359,7 @@ class NumberGrammarTest {
         assertEquals(Optional.of(NumberForm.Sign.MINUS), f.realSign());
         assertEquals(Optional.of("3.5"), f.realMagnitude());
         assertEquals(Optional.of(NumberForm.Sign.MINUS), f.imaginarySign());
-        assertEquals("2e1", f.imaginaryMagnitude());
+        assertEquals(Optional.of("2e1"), f.imaginaryMagnitude());
     }
 
     @Test
@@ -377,12 +377,12 @@ class NumberGrammarTest {
      */
     @Test
     void complexAdmitsAZeroLedMagnitude() {
-        assertEquals("0.5", ALL_ON.tryParseComplex("0.5i").orElseThrow().imaginaryMagnitude());
-        assertEquals("0e3", ALL_ON.tryParseComplex("0e3j").orElseThrow().imaginaryMagnitude());
+        assertEquals(Optional.of("0.5"), ALL_ON.tryParseComplex("0.5i").orElseThrow().imaginaryMagnitude());
+        assertEquals(Optional.of("0e3"), ALL_ON.tryParseComplex("0e3j").orElseThrow().imaginaryMagnitude());
 
         ComplexForm twoPart = ALL_ON.tryParseComplex("0.5-0.25i").orElseThrow();
         assertEquals(Optional.of("0.5"), twoPart.realMagnitude());
-        assertEquals("0.25", twoPart.imaginaryMagnitude());
+        assertEquals(Optional.of("0.25"), twoPart.imaginaryMagnitude());
     }
 
     /** A radix prefix whose digits do not follow is not a number, and must not leave the prefix eaten. */
@@ -400,7 +400,7 @@ class NumberGrammarTest {
         assertEquals(Optional.empty(), f.realSign());
         assertEquals(Optional.empty(), f.realMagnitude());
         assertEquals(Optional.empty(), f.imaginarySign());
-        assertEquals("4", f.imaginaryMagnitude());
+        assertEquals(Optional.of("4"), f.imaginaryMagnitude());
     }
 
     @Test
@@ -409,7 +409,7 @@ class NumberGrammarTest {
         assertEquals(Optional.empty(), f.realSign());
         assertEquals(Optional.empty(), f.realMagnitude());
         assertEquals(Optional.of(NumberForm.Sign.MINUS), f.imaginarySign());
-        assertEquals("2.5", f.imaginaryMagnitude());
+        assertEquals(Optional.of("2.5"), f.imaginaryMagnitude());
     }
 
     @Test
@@ -419,10 +419,40 @@ class NumberGrammarTest {
     }
 
     @Test
+    void complexRealOnlyForm() {
+        ComplexForm f = ALL_ON.tryParseComplex("42").orElseThrow();
+        assertEquals(Optional.empty(), f.realSign());
+        assertEquals(Optional.of("42"), f.realMagnitude());
+        assertEquals(Optional.empty(), f.imaginarySign());
+        assertEquals(Optional.empty(), f.imaginaryMagnitude());
+    }
+
+    @Test
+    void complexRealOnlyFormNegative() {
+        ComplexForm f = ALL_ON.tryParseComplex("-3.14e2").orElseThrow();
+        assertEquals(Optional.of(NumberForm.Sign.MINUS), f.realSign());
+        assertEquals(Optional.of("3.14e2"), f.realMagnitude());
+        assertEquals(Optional.empty(), f.imaginarySign());
+        assertEquals(Optional.empty(), f.imaginaryMagnitude());
+    }
+
+    /** {@code 42} and {@code 42+0i} name one complex number, and their forms alone tell them apart. */
+    @Test
+    void aRealAloneAndARealWithAZeroImaginaryPartHaveTwoForms() {
+        ComplexForm alone = NumberGrammar.JSON.parseComplex("42");
+        ComplexForm zero = NumberGrammar.JSON.parseComplex("42+0i");
+        assertEquals(new ComplexForm(Optional.empty(), Optional.of("42"), Optional.empty(), Optional.empty()), alone);
+        assertEquals(new ComplexForm(Optional.empty(), Optional.of("42"), Optional.of(NumberForm.Sign.PLUS),
+                Optional.of("0")), zero);
+        assertTrue(NumberGrammar.JSON.isComplex("42"));
+        assertTrue(NumberGrammar.JSON.isComplex("-3.14"));
+    }
+
+    @Test
     void complexMagnitudeAcceptsBareNaturalNumberWithNoDotOrExponent() {
         // magnitude, unlike base float, allows a bare natural number (no dot, no exponent).
         ComplexForm f = ALL_ON.tryParseComplex("3+4i").orElseThrow();
         assertEquals(Optional.of("3"), f.realMagnitude());
-        assertEquals("4", f.imaginaryMagnitude());
+        assertEquals(Optional.of("4"), f.imaginaryMagnitude());
     }
 }

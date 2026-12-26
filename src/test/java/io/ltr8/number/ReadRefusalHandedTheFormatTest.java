@@ -127,5 +127,20 @@ class ReadRefusalHandedTheFormatTest {
                 handed(refusal, wide, () -> wide.readComplex("[3+xi]", 1, 5)));
         Function<String, Handed> exponent = text -> handed(refusal, wide, () -> wide.readComplex(text));
         assertEquals(Limit.EXPONENT, exponent.apply("1e9999+1i").which());
+        // A real part alone is refused as the part of a complex number with a unit is, the format handed.
+        assertEquals(Limit.EXPONENT, exponent.apply("1e9999").which());
+        assertEquals(new Handed("syntax", Reason.END, List.of(3L)),
+                handed(refusal, wide, () -> wide.readComplex("[1.]", 1, 3)));
+        assertEquals(new Handed("length", Constraint.MAX_LENGTH, List.of(4L, 3L)),
+                handed(refusal, complexes, () -> complexes.readComplex("[1234]", 1, 5)));
+        ComplexFormat integers = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER)
+                .readRefusal(refusal).build();
+        assertEquals(new Handed("syntax", Reason.DECIMAL, List.of(2L)),
+                handed(refusal, integers, () -> integers.readComplex("[1.5]", 1, 4)));
+        FloatFormat none = FloatFormat.builder().readRefusal(refusal).build();
+        assertEquals(new Handed("syntax", Reason.INFINITY, List.of(1L)),
+                handed(refusal, none, () -> none.readDouble("[-.inf]", 1, 6)), "at the number's start, its sign");
+        assertEquals(new Handed("syntax", Reason.NAN, List.of(1L)),
+                handed(refusal, none, () -> none.readDouble("[.nan]", 1, 5)));
     }
 }

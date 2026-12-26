@@ -76,6 +76,10 @@ class RefusalHoldsNothingOfTheTextTest {
                         (t, b, e, r) -> bound(PARSER).bigIntegerRefusal(as(r)).build().parseBigInteger(t, b, e)),
                 new Case("-.inf", () -> PARSER.parseBigDecimal("-.inf"),
                         (t, b, e, r) -> bound(PARSER).bigDecimalRefusal(as(r)).build().parseBigDecimal(t, b, e)),
+                new Case(".nan", () -> JSON.parseDouble(".nan"),
+                        (t, b, e, r) -> bound(JSON).doubleRefusal(as(r)).build().parseDouble(t, b, e)),
+                new Case("-.infinity", () -> NumberGrammar.JSON.parse("-.infinity"),
+                        (t, b, e, r) -> NumberGrammar.JSON.parse(t, b, e)),
                 new Case("99999999999999999999", () -> PARSER.parseLong("99999999999999999999"),
                         (t, b, e, r) -> bound(PARSER).longRefusal(as(r)).build().parseLong(t, b, e)),
                 new Case("9e999", () -> PARSER.parseDouble("9e999"),
@@ -143,7 +147,7 @@ class RefusalHoldsNothingOfTheTextTest {
         // A writer's MAX_INTEGER_DIGITS is no read's: aWritersRefusalHoldsNothingOfTheValue has it.
         assertEquals(EnumSet.complementOf(EnumSet.of(Constraint.MAX_INTEGER_DIGITS)), constraints);
         assertEquals(EnumSet.allOf(Limit.class), limits);
-        assertEquals(125, refusals);
+        assertEquals(135, refusals);
     }
 
     /** A writer's refusal holds nothing of the value: its figure alone, and no cause. */
@@ -208,6 +212,10 @@ class RefusalHoldsNothingOfTheTextTest {
     void aMessageStatesTheReasonTheIndexAndTheFigureAlone() {
         assertEquals("a character out of place at index 4", message(() -> ALL_ON.parse("7654x")));
         assertEquals("a character out of place at index 5", message(() -> ALL_ON.parse("«7654x»", 1, 6)));
+        assertEquals("a special value at index 1 that is no number, which the grammar does not read",
+                message(() -> NumberGrammar.JSON.parse("«.nan»", 1, 5)));
+        assertEquals("an unbounded special value at index 0, which the grammar does not read",
+                message(() -> JSON.parseLong("-.inf")));
         assertEquals("the text is shorter than minLength, 20 code points", message(() -> LEAST.parse("7654")));
         assertEquals("the integer has more digits than maxLength, 128, when written out",
                 message(() -> JSON.parseBigInteger("7e999")));

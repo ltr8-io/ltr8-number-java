@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -312,10 +313,88 @@ class RationalComplexFormatTest {
                 "a decimal has no negative zero");
     }
 
+    /**
+     * A real alone, {@code 42}, is a complex number whose imaginary part is the zero a decimal reads from {@code 0}:
+     * unscaled 0 and exponent 0, of no sign, whatever the real part's sign and scale. So is the real part of an
+     * imaginary part alone. No case of the hub states a conversion.
+     */
+    @Test
+    void aPartNotWrittenIsTheZeroOfScaleZero() {
+        for (String text : List.of("42", "-42", "-3.14", "1e5", "-0.00", "1e-5")) {
+            Complex z = COMPLEX.readComplex(text);
+            assertEquals(new BigDecimal(text), z.real(), text);
+            assertEquals(BigInteger.ZERO, z.imaginary().unscaledValue(), text);
+            assertEquals(0, z.imaginary().scale(), text);
+            assertEquals(0, z.imaginary().signum(), text);
+            assertEquals(new Complex(z.real(), BigDecimal.ZERO), z, text);
+        }
+        for (String text : List.of("4i", "-4i", "-2.5e-3j", "-0.00i")) {
+            Complex z = COMPLEX.readComplex(text);
+            assertEquals(BigInteger.ZERO, z.real().unscaledValue(), text);
+            assertEquals(0, z.real().scale(), text);
+            assertEquals(0, z.real().signum(), text);
+        }
+        assertEquals(new Complex(new BigDecimal("42"), BigDecimal.ZERO), COMPLEX.readComplex("42+0i"),
+                "42 and 42+0i are one complex number");
+        assertEquals(COMPLEX.readComplex("42"), COMPLEX.readComplex("42+0i"));
+        assertEquals(new Complex(new BigDecimal("-7"), BigDecimal.ZERO), INTEGERS.readComplex("-7"));
+        assertEquals(new Complex(new BigDecimal("12345678901234567890"), BigDecimal.ZERO),
+                INTEGERS.readComplex("12345678901234567890"), "past a long, by the decimal path");
+        assertEquals(new Complex(new BigDecimal("12"), BigDecimal.ZERO), COMPLEX.readComplex("[[[12]", 3, 5));
+        assertEquals("12", COMPLEX.readString("[[[12]", 3, 5));
+        long[] parts = new long[2];
+        INTEGERS.readValue("-9", new ComplexValue<Void>() {
+            @Override
+            public Void of(BigDecimal real, BigDecimal imaginary) {
+                throw new AssertionError("a long's parts are given as longs");
+            }
+
+            @Override
+            public Void of(long real, long imaginary) {
+                parts[0] = real;
+                parts[1] = imaginary;
+                return null;
+            }
+        });
+        assertEquals(-9, parts[0]);
+        assertEquals(0, parts[1]);
+        ComplexFormat lenient = ComplexFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
+                .allowSeparators(true).allowLeadingZeros(true).build();
+        assertEquals(new Complex(new BigDecimal("1000.5"), BigDecimal.ZERO), lenient.readComplex("+1_000.5"));
+        assertEquals(new Complex(new BigDecimal("0.5"), BigDecimal.ZERO), lenient.readComplex(".5"));
+        assertEquals(new Complex(new BigDecimal("7"), BigDecimal.ZERO), lenient.readComplex("007"));
+        assertTrue(COMPLEX.isValid("42"));
+        assertEquals(Optional.of(new Complex(new BigDecimal("42"), BigDecimal.ZERO)), COMPLEX.tryReadComplex("42"));
+    }
+
+    /**
+     * A write writes both parts, a zero imaginary part as {@code +0}, so the complex number 42 is written {@code 42+0i},
+     * which reads back as the value {@code 42} reads as; and a text written as given may be a real alone.
+     */
+    @Test
+    void aRealAloneIsWrittenWithAZeroImaginaryPartAndReadsBackTheSame() {
+        Complex fortyTwo = COMPLEX.readComplex("42");
+        assertEquals("text 42+0i", written(COMPLEX, fortyTwo));
+        assertEquals(fortyTwo, COMPLEX.readComplex("42+0i"));
+        assertEquals("text 42+0.00i", written(COMPLEX, new Complex(new BigDecimal("42"), new BigDecimal("0.00"))));
+        StringBuilder sink = new StringBuilder();
+        COMPLEX.write(sink, "-3.14");
+        assertEquals("-3.14", sink.toString());
+        assertTrue(COMPLEX.isWritable(fortyTwo));
+        assertTrue(COMPLEX.isWritable(fortyTwo.real(), fortyTwo.imaginary()));
+        assertTrue(INTEGERS.isWritable(42, 0), "a real alone of the integer component is its two parts");
+    }
+
     @Test
     void aComplexNumberIsRefusedAsTheGrammarAndItsComponentRefuseIt() {
         assertEquals("syntax END 3", read(COMPLEX, "3+4"));
-        assertEquals("syntax END 2", read(COMPLEX, "42"), "a real number alone is no complex");
+        assertEquals("syntax END 2", read(COMPLEX, "3+"));
+        assertEquals("syntax END 2", read(COMPLEX, "1."), "a real alone is a magnitude whole");
+        assertEquals("syntax CHARACTER 2", read(COMPLEX, "42,"));
+        assertEquals("syntax CHARACTER 0", read(COMPLEX, ".inf"), "a special value is no complex");
+        assertEquals("syntax CHARACTER 1", read(COMPLEX, "0x1F"));
+        assertEquals("syntax CHARACTER 1", read(COMPLEX, "1/2"));
+        assertEquals("syntax DECIMAL 1", read(INTEGERS, "1.5"), "a real alone is read as its component reads it");
         assertEquals("syntax CHARACTER 1", read(COMPLEX, "0xFFi"));
         assertEquals("syntax CHARACTER 0", read(COMPLEX, ".5i"));
         assertEquals("syntax CHARACTER 0", read(COMPLEX, ".infi"));
@@ -376,7 +455,7 @@ class RationalComplexFormatTest {
         ComplexFormat complexes = ComplexFormat.builder().component(Component.INTEGER).readRefusal(READ)
                 .writeRefusal(WRITE).build();
         assertEquals("read syntax DECIMAL 6 of [3, 9)", refused(() -> complexes.readComplex("[[[1+2.5i]", 3, 9)));
-        assertEquals("read syntax END 5 of [3, 5)", refused(() -> complexes.readComplex("[[[12]", 3, 5)));
+        assertEquals("read syntax END 6 of [3, 6)", refused(() -> complexes.readComplex("[[[3+4]", 3, 6)));
         assertEquals("write syntax DECIMAL 1", refused(() -> complexes.write(new StringBuilder(),
                 new Complex(new BigDecimal("1.5"), BigDecimal.ONE))));
         ComplexFormat decimals = ComplexFormat.builder().readRefusal(READ).writeRefusal(WRITE).build();

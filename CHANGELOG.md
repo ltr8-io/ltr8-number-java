@@ -109,6 +109,33 @@ port; its patch is this port's own.
   The write rule is stated from the read's side, with its exception for a bound on the text's
   length, and two cases this library has beyond it, the bounds on digits and an infinity read from
   a finite text, are stated and held by a test of every text of the suite.
+- A special value the grammar does not read is refused for what it is, with two new reasons of
+  `NumberSyntaxException.Reason`, `NAN` and `INFINITY` (ltr8-io/ltr8-number#82). Where
+  `allowSpecialValues` is off, a text that the grammar with it on would read whole as `.nan` is
+  refused `NAN`, and one it would read as `.inf` or `.infinity`, signed or not, `INFINITY`, at the
+  number's first character, its sign where it has one. So `.nan` is `NAN` at 0, and `-.inf` is
+  `INFINITY` at 0 where 1.0.0 gave `CHARACTER` at 1, or at 2 under `allowLeadingPoint`. `parse`
+  and every read of a `NumberParser` give them, before the bounds and `refuseOverflow` and after
+  the length. `scan` refuses at the range's start where a scan that read special values would end
+  after one: `.nan,` is `~0`. A near miss, `-.nan`, `+.inf` without `allowPlusSign`, `.NaN`, and
+  every rational, complex number and hex float are refused as in 1.0.0. A `switch` over `Reason`
+  with no `default` must name the two.
+- A complex number may be a real part alone, `42` or `-3.14`, which 1.0.0 refused `END` at its
+  end (ltr8-io/ltr8-number#83). `parseComplex`, `tryParseComplex` and `isComplex` read it under
+  the switches `parse` reads an integer or a decimal under, and no based integer, hex float,
+  special value or rational. Its imaginary part is zero, of scale 0. No other refusal moves.
+- **A break**: `ComplexForm.imaginaryMagnitude()` is an `Optional<String>`, where 1.0.0 had a
+  `String`, empty for a real alone, as `realMagnitude()` is for an imaginary part alone
+  (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
+  owner ruled that the break be made now and recorded.
+- On the experiment branch, `ComplexFormat` reads a real alone as a `Complex` of a zero imaginary
+  part, of scale 0, and writes a zero imaginary part as `+0`, so `42+0i` reads back as the value
+  `42` reads as; a real alone within three code points of `maxLength` is therefore not written, by
+  the length bound's exception to the write rule. A format refuses a special value it does not read
+  as `NAN` or `INFINITY` at 0, on a read and on a write, and `isWritable` is false; a float format
+  with `allowNan` alone refuses `.inf` as `INFINITY`, and with `allowInfinity` alone `.nan` as
+  `NAN`. An infinity read from a finite text, which a format that allows none refuses to write, is
+  refused `INFINITY` at 0 where it was `CHARACTER`.
 
 ## 1.0.0 - 2026-12-17
 

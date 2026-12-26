@@ -60,25 +60,30 @@ class HubVectorsTest {
             List.of("`exponent`", "`decimal`", "-6,176 to 6,144"),
             List.of("`RANGE`", "`int64`", "-2^63 to 2^63 - 1"));
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
-    private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
+    /** The reasons of {@code number}, of {@code scan} and of a typed read of a number: a special value's two too. */
+    private static final Map<String, Boolean> NUMBER_SYNTAX = Map.of("CHARACTER", true, "END", true, "NAN", true,
+            "INFINITY", true);
+    private static final Map<String, Boolean> HEX_TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
             "SPECIAL_VALUE", true, "RANGE", true);
+    private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
+            "SPECIAL_VALUE", true, "RANGE", true, "NAN", true, "INFINITY", true);
     private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LENGTHS, LIMITS).writingNothing();
     /**
      * Every format that reads a text is refused for its length, {@code scan} apart, which takes the options and is held to
      * none.
      */
     private static final Map<String, Format> FORMATS = Map.ofEntries(
-            Map.entry("number", SYNTACTIC),
-            Map.entry("scan", new Format(GRAMMAR, SYNTAX, Set.of(), LIMITS).writingNothing()),
+            Map.entry("number", new Format(GRAMMAR, NUMBER_SYNTAX, LENGTHS, LIMITS).writingNothing()),
+            Map.entry("scan", new Format(GRAMMAR, NUMBER_SYNTAX, Set.of(), LIMITS).writingNothing()),
             Map.entry("rational", SYNTACTIC),
             Map.entry("complex", SYNTACTIC),
-            Map.entry("int64", typed("allow_integral_decimals")),
-            Map.entry("integer", typed("allow_integral_decimals")),
-            Map.entry("binary64", withRule(typed("refuse_overflow"), "refuse_overflow")),
-            Map.entry("binary32", withRule(typed("refuse_overflow"), "refuse_overflow")),
-            Map.entry("hex-float", withRule(typed("refuse_overflow"), "refuse_overflow")),
-            Map.entry("hex-float32", withRule(typed("refuse_overflow"), "refuse_overflow")),
-            Map.entry("decimal", withRule(typed(), "exponent")),
+            Map.entry("int64", typed(TYPED, "allow_integral_decimals")),
+            Map.entry("integer", typed(TYPED, "allow_integral_decimals")),
+            Map.entry("binary64", withRule(typed(TYPED, "refuse_overflow"), "refuse_overflow")),
+            Map.entry("binary32", withRule(typed(TYPED, "refuse_overflow"), "refuse_overflow")),
+            Map.entry("hex-float", withRule(typed(HEX_TYPED, "refuse_overflow"), "refuse_overflow")),
+            Map.entry("hex-float32", withRule(typed(HEX_TYPED, "refuse_overflow"), "refuse_overflow")),
+            Map.entry("decimal", withRule(typed(TYPED), "exponent")),
             Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())),
             Map.entry("decimal-text", new Format(WRITER, Map.of(), Set.of("max_integer_digits"))));
 
@@ -90,8 +95,8 @@ class HubVectorsTest {
     private static final String BEFORE = "x9.";
     private static final String AFTER = "5e";
 
-    private static Format typed(String... own) {
-        return new Format(union(union(GRAMMAR, BOUNDS), Set.of(own)), TYPED, union(BOUNDS, LENGTHS), LIMITS)
+    private static Format typed(Map<String, Boolean> reasons, String... own) {
+        return new Format(union(union(GRAMMAR, BOUNDS), Set.of(own)), reasons, union(BOUNDS, LENGTHS), LIMITS)
                 .writingNothing();
     }
 
@@ -154,7 +159,7 @@ class HubVectorsTest {
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(24_639, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(26_431, Map.of("octets", 779));
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
@@ -322,8 +327,9 @@ class HubVectorsTest {
                     List.of(grammar.tryParseComplex(text), grammar.tryParseComplex(buffer, from, to)),
                     List.of(grammar.isComplex(text), grammar.isComplex(buffer, from, to)));
             case "scan" -> {
-                scan(c, "scan(String)", grammar.scan(text, 0, text.length()), 0, differences);
-                scan(c, "scan(CharBuffer, from, to)", grammar.scan(CharBuffer.wrap(buffer), from, to), from,
+                NumberGrammar special = builder.allowSpecialValues(true).build();
+                scan(c, "scan(String)", grammar.scan(text, 0, text.length()), 0, special, differences);
+                scan(c, "scan(CharBuffer, from, to)", grammar.scan(CharBuffer.wrap(buffer), from, to), from, special,
                         differences);
             }
             default -> {
@@ -637,8 +643,14 @@ class HubVectorsTest {
         }
     }
 
-    /** A scan answers with an index, or its complement; the reason is the README's, from where it stands. */
-    private static void scan(Case c, String name, int answer, int offset, List<String> differences) {
+    /**
+     * A scan answers with an index, or its complement; the reason is the README's, from where it stands, which
+     * {@code special}, the case's grammar with the special values allowed, tells for a refusal at the start: one of a
+     * special value where a scan of {@code special} ends after one there, and otherwise of a character. The answer holds
+     * no reason of its own.
+     */
+    private static void scan(Case c, String name, int answer, int offset, NumberGrammar special,
+                             List<String> differences) {
         String text = c.input();
         if (answer >= 0) {
             Map<String, Object> end = Map.of("end", BigInteger.valueOf(Case.codePoints(text, answer - offset)));
@@ -651,6 +663,15 @@ class HubVectorsTest {
         }
         int index = ~answer - offset;
         Reason reason = index == text.length() ? Reason.END : Reason.CHARACTER;
+        int read = index == 0 ? special.scan(text, 0, text.length()) : -1;
+        if (read > 0) {
+            int s = text.charAt(0) == '-' || text.charAt(0) == '+' ? 1 : 0;
+            if (text.startsWith(".n", s)) {
+                reason = Reason.NAN;
+            } else if (text.startsWith(".i", s)) {
+                reason = Reason.INFINITY;
+            }
+        }
         refusal(c, name, reason, index, differences);
     }
 
@@ -719,7 +740,7 @@ class HubVectorsTest {
         sign(form, "real_sign", z.realSign());
         z.realMagnitude().ifPresent(v -> form.put("real", v));
         sign(form, "imaginary_sign", z.imaginarySign());
-        form.put("imaginary", z.imaginaryMagnitude());
+        z.imaginaryMagnitude().ifPresent(v -> form.put("imaginary", v));
         return form;
     }
 

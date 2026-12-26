@@ -14,19 +14,22 @@ import java.util.OptionalLong;
  * writes one back, under one set of options: from {@link #builder()}. Nothing is rounded, either way. Immutable, and
  * as safe to share between threads as the refusals it is built with; safe where it is given none.
  *
- * <p>{@link #readComplex} reads {@code complex = [lead-sign] magnitude sign magnitude imag-unit / [lead-sign]
- * magnitude imag-unit}, the unit {@code i} or {@code j}, and what the builder's switches add or take away: a leading
- * {@code +}, a leading point, separators, leading zeros, and no exponent with {@link Builder#refuseExponent}. They
- * are given once, and reach both parts. A text of a length the options refuse is refused first, then one that is no
- * {@code complex}, as the grammar refuses it, and then a part its {@link Component} refuses, the real part first. A
- * text with no imaginary unit is no {@code complex}, and is refused. A text of the imaginary part alone has a real
- * part of zero, of scale 0. Each part is read as {@link DecimalFormat} reads a decimal: a zero's scale is 0 to
- * 6,176, and a part whose first digit's power of ten is outside decimal128's is refused as the limit
- * {@link NumberLimitException.Limit#EXPONENT}, the whole number with it.
+ * <p>{@link #readComplex} reads {@code complex = [lead-sign] magnitude sign magnitude imag-unit / [lead-sign] magnitude
+ * imag-unit / [lead-sign] magnitude}, the unit {@code i} or {@code j}, and what the builder's switches add or take
+ * away: a leading {@code +}, a leading point, separators, leading zeros, and no exponent with {@link
+ * Builder#refuseExponent}. They are given once, and reach both parts. A text of a length the options refuse is refused
+ * first, then one that is no {@code complex}, as the grammar refuses it, and then a part its {@link Component} refuses,
+ * the real part first. A part not written is zero, of scale 0: the real part of an imaginary part alone, {@code 4i},
+ * and the imaginary part of a real part alone, {@code 42} or {@code -3.14}, which has no unit. Each part is read as
+ * {@link DecimalFormat} reads a decimal: a zero's scale is 0 to 6,176, and a part whose first digit's power of ten is
+ * outside decimal128's is refused as the limit {@link NumberLimitException.Limit#EXPONENT}, the whole number with it.
  *
  * <p>{@link #write} appends the real part, the imaginary part's sign, {@code +} or {@code -}, its magnitude, and
  * {@code i}, each part laid out as {@link DecimalFormat} lays out a decimal, its scale kept: {@code 3+4i},
- * {@code 0.50-0.25i}, {@code 1e+3+0i}. Both parts are always written, and a zero imaginary part as {@code +0}. A
+ * {@code 0.50-0.25i}, {@code 1e+3+0i}. Both parts are always written, and a zero imaginary part as {@code +0}, so
+ * that the text is one a reader of a {@code complex} with a unit alone takes too: the complex number 42 is written
+ * {@code 42+0i}, which reads back as the same {@link Complex} that {@code 42} reads as, an imaginary part of zero of
+ * scale 0. A zero imaginary part of another scale is written with it, {@code 42+0.00i}, and reads back so. A
  * write refuses where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then
  * as it was. With {@code refuseExponent}, or for {@link Component#INTEGER}, a part of a negative scale is written with
  * its zeros, and reads back as the same number of scale 0.
@@ -285,21 +288,27 @@ public final class ComplexFormat implements NumberFormat {
         }
         char first = NumberScanner.charAt(text, from);
         int s = first == '-' || first == '+' ? from + 1 : from;
+        // A magnitude ends with a digit, so a text the grammar read that ends with none is a real alone.
+        char last = NumberScanner.charAt(text, to - 1);
+        boolean realAlone = last != 'i' && last != 'j';
         // The sign between the parts is the first + or - that follows no exponent's e.
         int between = -1;
-        for (int i = s; i < to - 1; i++) {
+        for (int i = s; !realAlone && i < to - 1; i++) {
             char c = NumberScanner.charAt(text, i);
             if ((c == '+' || c == '-') && !isExponent(NumberScanner.charAt(text, i - 1))) {
                 between = i;
                 break;
             }
         }
-        boolean realNegative = between >= 0 && first == '-';
+        boolean hasReal = realAlone || between >= 0;
+        int realTo = realAlone ? to : between;
+        boolean realNegative = hasReal && first == '-';
         int imaginaryFrom = between < 0 ? s : between + 1;
-        boolean imaginaryNegative = between < 0 ? first == '-' : NumberScanner.charAt(text, between) == '-';
+        boolean imaginaryNegative = !realAlone
+                && (between < 0 ? first == '-' : NumberScanner.charAt(text, between) == '-');
         if (component == Component.INTEGER) {
-            long real = between < 0 ? 0 : integer(text, from, to, s, between, realNegative, refusal);
-            long imaginary = real == FAULTED ? FAULTED
+            long real = hasReal ? integer(text, from, to, s, realTo, realNegative, refusal) : 0;
+            long imaginary = real == FAULTED ? FAULTED : realAlone ? 0
                     : integer(text, from, to, imaginaryFrom, to - 1, imaginaryNegative, refusal);
             if (real == FAULTED || imaginary == FAULTED) {
                 return Formats.FAULT;
@@ -308,11 +317,12 @@ public final class ComplexFormat implements NumberFormat {
                 return value.of(realNegative ? real : -real, imaginaryNegative ? imaginary : -imaginary);
             }
         }
-        BigDecimal real = between < 0 ? BigDecimal.ZERO : part(text, from, to, s, between, realNegative, refusal);
+        BigDecimal real = hasReal ? part(text, from, to, s, realTo, realNegative, refusal) : BigDecimal.ZERO;
         if (real == PAST) {
             return Formats.FAULT;
         }
-        BigDecimal imaginary = part(text, from, to, imaginaryFrom, to - 1, imaginaryNegative, refusal);
+        BigDecimal imaginary = realAlone ? BigDecimal.ZERO
+                : part(text, from, to, imaginaryFrom, to - 1, imaginaryNegative, refusal);
         return imaginary == PAST ? Formats.FAULT : value.of(real, imaginary);
     }
 

@@ -333,6 +333,35 @@ final class NumberScanner {
         return optionalExponent(t, f, end, g);
     }
 
+    /**
+     * {@code special-value}, as the grammar would read it were both special values allowed, every other option as it
+     * is: the position after the special value that opens {@code [at, end)}, or -1 where none opens it. The grammar
+     * refuses one it does not allow for what it is, and not at a character in it, so it asks this only of a number it
+     * has refused: {@link NumberGrammar#refusal} where it is the whole range, and {@link NumberGrammar#scan} where
+     * any opens it, since a scan with them allowed would end after it.
+     */
+    static int special(CharSequence t, int at, int end, NumberGrammar g) {
+        int s = leadSign(t, at, end, g);
+        if (!is(t, s, end, '.')) {
+            return -1;
+        }
+        int i;
+        if (is(t, s + 1, end, 'i')) {
+            i = word(t, s + 1, end, "inf");
+            i = i >= 0 && is(t, i, end, 'i') ? word(t, i, end, "inity") : i;
+        } else if (s == at && is(t, s + 1, end, 'n')) {
+            i = word(t, s + 1, end, "nan");
+        } else {
+            return -1;
+        }
+        return i < 0 ? -1 : i;
+    }
+
+    /** Whether the {@link #special} value at {@code at} is {@code .nan}, and not an infinity. */
+    static boolean isNan(CharSequence t, int at) {
+        return charAt(t, at + 1) == 'n';
+    }
+
     // ── The extended forms, each read only through its own entry point ──
 
     /** {@code hex-float}. */
@@ -389,9 +418,16 @@ final class NumberScanner {
         return i < 0 ? i : optionalExponent(t, i, end, g);
     }
 
-    /** {@code complex = [lead-sign] magnitude sign magnitude imag-unit / [lead-sign] magnitude imag-unit}. */
+    /**
+     * {@code complex = [lead-sign] magnitude sign magnitude imag-unit / [lead-sign] magnitude imag-unit /
+     * [lead-sign] magnitude}. A real alone is a whole range that ends after the first magnitude, so where a character
+     * follows it the read goes on as it would with no third alternative, and no refusal moves.
+     */
     static int complex(CharSequence t, int at, int end, NumberGrammar g) {
         int i = magnitude(t, leadSign(t, at, end, g), end, g);
+        if (i == end) {
+            return i;
+        }
         if (i >= 0 && (is(t, i, end, '+') || is(t, i, end, '-'))) {
             i = magnitude(t, i + 1, end, g);
         }
@@ -465,9 +501,12 @@ final class NumberScanner {
         Optional<NumberForm.Sign> sign = signAt(t, begin);
         int s = sign.isPresent() ? begin + 1 : begin;
         int i = magnitude(t, s, end, g);
-        if (i == end - 1) {
-            return new ComplexForm(Optional.empty(), Optional.empty(), sign, text(t, s, i));
+        if (i == end) {
+            return new ComplexForm(sign, Optional.of(text(t, s, i)), Optional.empty(), Optional.empty());
         }
-        return new ComplexForm(sign, Optional.of(text(t, s, i)), signAt(t, i), text(t, i + 1, end - 1));
+        if (i == end - 1) {
+            return new ComplexForm(Optional.empty(), Optional.empty(), sign, Optional.of(text(t, s, i)));
+        }
+        return new ComplexForm(sign, Optional.of(text(t, s, i)), signAt(t, i), Optional.of(text(t, i + 1, end - 1)));
     }
 }

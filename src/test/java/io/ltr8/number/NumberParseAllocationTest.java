@@ -209,6 +209,9 @@ class NumberParseAllocationTest {
                 () -> sink = INTEGRAL_HELD.parseBigInteger(".inf", 0, 4));
         ledger.none("parseBigDecimal \".inf\"",
                 () -> sink = INTEGRAL_HELD.parseBigDecimal(".inf", 0, 4));
+        ledger.none("parseDouble \".nan\", no special values", () -> doubleSink = PARSER_HELD.parseDouble(".nan", 0, 4));
+        ledger.none("parseLong \"-.infinity\", no special values",
+                () -> longSink = PARSER_HELD.parseLong("-.infinity", 0, 10));
         ledger.none("parseBigInteger of a decimal",
                 () -> sink = PARSER_HELD.parseBigInteger(DECIMAL, 0, DECIMAL.length()));
         ledger.none("parseBigDecimal \"1e99999999999\"",

@@ -98,7 +98,7 @@ class PublicSurfaceTest {
         assertEquals(List.of("MIN_LENGTH", "MAX_LENGTH", "REFUSE_OVERFLOW", "MIN", "EXCLUSIVE_MIN", "MAX",
                 "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS", "REFUSE_SUBNORMAL", "REFUSE_NEGATIVE_ZERO"),
                 Arrays.stream(NumberConstraintException.Constraint.values()).map(Enum::name).toList());
-        assertEquals(List.of("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE"),
+        assertEquals(List.of("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "NAN", "INFINITY"),
                 Arrays.stream(NumberSyntaxException.Reason.values()).map(Enum::name).toList());
     }
 
@@ -112,6 +112,16 @@ class PublicSurfaceTest {
         }
         expected.add("scan(CharSequence, int, int)");
         assertEquals(expected, publicMethods(NumberGrammar.class));
+    }
+
+    /** A part a complex number's text does not write is absent from its form, the imaginary part as the real one. */
+    @Test
+    void eachPartOfAComplexFormIsOptional() {
+        assertEquals(List.of("realSign Optional<NumberForm$Sign>", "realMagnitude Optional<String>",
+                "imaginarySign Optional<NumberForm$Sign>", "imaginaryMagnitude Optional<String>"),
+                Arrays.stream(ComplexForm.class.getRecordComponents()).map(c -> c.getName() + " "
+                        + c.getGenericType().getTypeName().replace("java.util.", "").replace("java.lang.", "")
+                                .replace("io.ltr8.number.", "")).toList());
     }
 
     @Test
