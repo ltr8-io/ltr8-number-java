@@ -18,8 +18,9 @@ import java.util.OptionalDouble;
  * {@code float} never through a {@code double}, as {@link NumberParser}'s reads do; {@link Builder#refuseOverflow}
  * refuses a finite text that rounds to an infinity. A value read is judged against the bounds, each a {@code double},
  * as a value of its type: {@code 0.1} is within a {@code max} of {@code 0.1}, and so is every text that rounds to
- * the same {@code double}. NaN breaks every bound. A read boxes nothing, and refuses through the format's
- * {@link ReadRefusal}.
+ * the same {@code double}. NaN breaks every bound. {@link Builder#refuseSubnormal} and
+ * {@link Builder#refuseNegativeZero} refuse a subnormal and a negative zero, judged on the value as its type holds it,
+ * after the bounds. A read boxes nothing, and refuses through the format's {@link ReadRefusal}.
  *
  * <p>{@link #write(StringBuilder, double)} and {@link #write(StringBuilder, float)} append the fewest digits that read
  * back to the same value, the nearest it of those, and of two as near the one whose last digit is even, laid out as
@@ -46,6 +47,8 @@ public final class FloatFormat {
     private final double max;
     private final boolean hasExclusiveMax;
     private final double exclusiveMax;
+    private final boolean subnormalRefused;
+    private final boolean negativeZeroRefused;
     private final ReadRefusal readRefusal;
     private final WriteRefusal writeRefusal;
     private final NumberParser floats;
@@ -69,6 +72,8 @@ public final class FloatFormat {
         this.max = builder.max;
         this.hasExclusiveMax = builder.hasExclusiveMax;
         this.exclusiveMax = builder.exclusiveMax;
+        this.subnormalRefused = builder.subnormalRefused;
+        this.negativeZeroRefused = builder.negativeZeroRefused;
         this.readRefusal = builder.readRefusal;
         this.writeRefusal = builder.writeRefusal;
         this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
@@ -319,8 +324,25 @@ public final class FloatFormat {
         sink.append(text);
     }
 
-    /** The first bound {@code value} breaks, or null; a {@code float} judged as the {@code double} it widens to. */
+    /** As {@link #judge(double, double)}, of a {@code double}. */
     private Constraint judge(double value) {
+        return judge(value, Double.MIN_NORMAL);
+    }
+
+    /**
+     * As {@link #judge(double, double)}, of a {@code float}: its bounds judged as the {@code double} it widens to, which
+     * holds it exactly, and its subnormal by a {@code float}'s least normal.
+     */
+    private Constraint judge(float value) {
+        return judge(value, Float.MIN_NORMAL);
+    }
+
+    /**
+     * The first constraint {@code value} breaks, in the order of {@link Constraint}'s values, or null: the bounds,
+     * then {@code refuseSubnormal}, a value of no zero below {@code leastNormal}, its type's least normal magnitude,
+     * then {@code refuseNegativeZero}.
+     */
+    private Constraint judge(double value, double leastNormal) {
         if (hasMin && !(value >= min)) {
             return Constraint.MIN;
         }
@@ -332,6 +354,12 @@ public final class FloatFormat {
         }
         if (hasExclusiveMax && !(value < exclusiveMax)) {
             return Constraint.EXCLUSIVE_MAX;
+        }
+        if (subnormalRefused && value != 0 && Math.abs(value) < leastNormal) {
+            return Constraint.REFUSE_SUBNORMAL;
+        }
+        if (negativeZeroRefused && Double.doubleToRawLongBits(value) == Long.MIN_VALUE) {
+            return Constraint.REFUSE_NEGATIVE_ZERO;
         }
         return null;
     }
@@ -352,6 +380,8 @@ public final class FloatFormat {
         private boolean infinity;
         private boolean hexFloats;
         private boolean overflowRefused;
+        private boolean subnormalRefused;
+        private boolean negativeZeroRefused;
         private Integer integerDigits;
         private Integer decimalIntegerDigits;
         private Integer fractionDigits;
@@ -429,6 +459,29 @@ public final class FloatFormat {
         /** As {@link NumberParser.Builder#refuseOverflow}. It changes no write: no finite value's text overflows. */
         public Builder refuseOverflow(boolean refuse) {
             overflowRefused = refuse;
+            return this;
+        }
+
+        /**
+         * Refuses a subnormal value: one of no zero whose magnitude is below its type's least normal,
+         * {@link Float#MIN_NORMAL} for a {@code float} and {@link Double#MIN_NORMAL} for a {@code double}, judged on
+         * the value as its type holds it, after the bounds. A text that rounds to zero is a zero, and no subnormal. A
+         * read refuses one as the constraint {@link Constraint#REFUSE_SUBNORMAL}, and a write of one as well. Off
+         * until given, which is the standard's reading.
+         */
+        public Builder refuseSubnormal(boolean refuse) {
+            subnormalRefused = refuse;
+            return this;
+        }
+
+        /**
+         * Refuses a negative zero: {@code -0}, {@code -0.0}, {@code -0x0p0}, and a negative text that rounds to zero,
+         * {@code -1e-999}, judged on the value read, after the bounds. A read refuses one as the constraint
+         * {@link Constraint#REFUSE_NEGATIVE_ZERO}, and a write of {@code -0.0} as well. Off until given, which is the
+         * standard's reading.
+         */
+        public Builder refuseNegativeZero(boolean refuse) {
+            negativeZeroRefused = refuse;
             return this;
         }
 

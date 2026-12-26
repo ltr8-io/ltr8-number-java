@@ -138,12 +138,11 @@ class TsonTieTest {
     }
 
     static FloatFormat configure(FloatFacets facets) {
-        if (!facets.allowSubnormal() || !facets.allowNegativeZero()) {
-            throw new UnsupportedOperationException("allow_subnormal, allow_negative_zero: no option judges either");
-        }
+        // TSON's four facets admit when true; the family's two refusing options are off until given.
         FloatFormat.Builder builder = FloatFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
                 .allowSeparators(true).allowHexFloats(true).allowNan(facets.allowNan())
-                .allowInfinity(facets.allowInfinity()).maxLength(1_024);
+                .allowInfinity(facets.allowInfinity()).refuseSubnormal(!facets.allowSubnormal())
+                .refuseNegativeZero(!facets.allowNegativeZero()).maxLength(1_024);
         // A float's bounds are doubles: a bound as written, 0.1, is held as the double nearest it.
         facets.min().ifPresent(m -> builder.min(m.doubleValue()));
         facets.exclusiveMin().ifPresent(m -> builder.exclusiveMin(m.doubleValue()));
@@ -660,5 +659,30 @@ class TsonTieTest {
             assertThrows(NumberParserException.class,
                     () -> { tie.write().invokeExact(new StringBuilder(), refused); }, refused);
         }
+    }
+
+    @Test
+    void allFourFloatFacetsPassThroughToTheFormat() throws Throwable {
+        FloatFacets strict32 = new FloatFacets(Format.BINARY32, Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), false, false, false, false);
+        Tie tie = tie(configure(strict32), float.class);
+        Tie wide = tie(configure(new FloatFacets(Format.BINARY64, Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), false, false, false, false)), double.class);
+        assertEquals(Constraint.REFUSE_SUBNORMAL, assertThrows(NumberConstraintException.class,
+                () -> { float unused = (float) tie.read().invokeExact((CharSequence) "1e-40"); }).constraint());
+        assertEquals(1e-40, (double) wide.read().invokeExact((CharSequence) "1e-40"), "a normal double");
+        assertEquals(Constraint.REFUSE_SUBNORMAL, assertThrows(NumberConstraintException.class,
+                () -> { double unused = (double) wide.read().invokeExact((CharSequence) "4.9e-324"); }).constraint());
+        assertEquals(Constraint.REFUSE_NEGATIVE_ZERO, assertThrows(NumberConstraintException.class,
+                () -> { float unused = (float) tie.read().invokeExact((CharSequence) "-0.0"); }).constraint());
+        StringBuilder sink = new StringBuilder("v=");
+        assertEquals(Constraint.REFUSE_NEGATIVE_ZERO, assertThrows(NumberConstraintException.class,
+                () -> { tie.write().invokeExact(sink, -0.0f); }).constraint());
+        assertEquals("v=", sink.toString());
+        assertEquals(0.0f, (float) tie.read().invokeExact((CharSequence) "0.0"));
+        assertThrows(NumberSyntaxException.class,
+                () -> { float unused = (float) tie.read().invokeExact((CharSequence) ".nan"); });
+        assertEquals(0.0f, configure(FloatFacets.of(Format.BINARY32)).readFloat("1e-50"),
+                "with every facet true, nothing is refused: an underflow is a zero");
     }
 }

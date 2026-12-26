@@ -285,6 +285,29 @@ class FormatParseAllocationTest {
         }
     }
 
+    private static final FloatFormat REFUSING = FloatFormat.builder().allowHexFloats(true).refuseSubnormal(true)
+            .refuseNegativeZero(true).build();
+
+    @Test
+    void refusingASubnormalAndANegativeZeroCostsNothingOnAValueAdmitted() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("refuseSubnormal and refuseNegativeZero");
+        ledger.sameAs("readDouble \"-122.4194155\" ranged, both refused", () -> doubleSink = REFUSING.readDouble(BUFFER,
+                19, 31), () -> doubleSink = FLOATS.readDouble(BUFFER, 19, 31));
+        ledger.sameAs("readFloat \"-122.4194155\" ranged, both refused", () -> floatSink = REFUSING.readFloat(BUFFER,
+                19, 31), () -> floatSink = FLOATS.readFloat(BUFFER, 19, 31));
+        ledger.sameAs("readDouble \"0x1.8p3\" ranged, both refused", () -> doubleSink = REFUSING.readDouble(BUFFER,
+                32, 39), () -> doubleSink = FLOATS.readDouble(BUFFER, 32, 39));
+        ledger.sameAs("isValid \"-122.4194155\" ranged, both refused", () -> sink = REFUSING.isValid(BUFFER, 19, 31),
+                () -> sink = FLOATS.isValid(BUFFER, 19, 31));
+        ledger.sameAs("write -122.4194155, both refused", () -> {
+            SINK.setLength(0);
+            REFUSING.write(SINK, -122.4194155);
+        }, () -> {
+            SINK.setLength(0);
+            FLOATS.write(SINK, -122.4194155);
+        });
+    }
+
     private static final String THIRDS = "-2/3";
     private static final String PLAIN = "3-4i";
 

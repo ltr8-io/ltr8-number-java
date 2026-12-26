@@ -390,6 +390,14 @@ class FormatWriteTest {
         formats.add(Format.of("float, min and exclusiveMin", FloatFormat.builder().min(-1).exclusiveMin(-0.5).max(10)
                 .exclusiveMax(9.5).build(), false));
         formats.add(Format.of("float, refuseOverflow", FloatFormat.builder().refuseOverflow(true).build(), false));
+        formats.add(Format.of("float, refuseSubnormal", FloatFormat.builder().refuseSubnormal(true).build(), false));
+        formats.add(Format.of("float, refuseNegativeZero", FloatFormat.builder().refuseNegativeZero(true).build(),
+                false));
+        formats.add(Format.of("float, both refused, hex floats and bounds", FloatFormat.builder().refuseSubnormal(true)
+                .refuseNegativeZero(true).allowHexFloats(true).allowNan(true).allowInfinity(true).min(-1e300)
+                .exclusiveMax(1e300).build(), false));
+        formats.add(Format.of("float, both refused, no exponent", FloatFormat.builder().refuseSubnormal(true)
+                .refuseNegativeZero(true).refuseExponent(true).maxLength(1_024).build(), true));
         return formats;
     }
 
@@ -869,6 +877,7 @@ class FormatWriteTest {
                 "Builder multipleOf(BigDecimal)", "DecimalFormat build()")), surface(DecimalFormat.Builder.class));
         assertEquals(union(union(shared, fractions), Set.of("Builder allowNan(boolean)",
                 "Builder allowInfinity(boolean)", "Builder allowHexFloats(boolean)", "Builder refuseOverflow(boolean)",
+                "Builder refuseSubnormal(boolean)", "Builder refuseNegativeZero(boolean)",
                 "Builder min(double)", "Builder exclusiveMin(double)", "Builder max(double)",
                 "Builder exclusiveMax(double)", "FloatFormat build()")), surface(FloatFormat.Builder.class));
     }

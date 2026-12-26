@@ -42,6 +42,8 @@ class RefusalHoldsNothingOfTheTextTest {
     private static final NumberParser PARSER = NumberParser.builder(ALL_ON).refuseOverflow(true).build();
     private static final NumberParser JSON = NumberParser.builder(NumberGrammar.JSON).allowIntegralDecimals(true).build();
     private static final NumberGrammar LEAST = NumberGrammar.builder().minLength(20).build();
+    private static final FloatFormat REFUSING = FloatFormat.builder().refuseSubnormal(true).refuseNegativeZero(true)
+            .build();
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static <T> NumberRefusal<T> as(NumberRefusal<Object> refusal) {
@@ -98,7 +100,10 @@ class RefusalHoldsNothingOfTheTextTest {
                 new Case("7777", () -> exclusive.parseBigInteger("7777"),
                         (t, b, e, r) -> bound(exclusive).bigIntegerRefusal(as(r)).build().parseBigInteger(t, b, e)),
                 new Case("777", () -> even.parseBinary32("777"),
-                        (t, b, e, r) -> bound(even).floatRefusal(as(r)).build().parseBinary32(t, b, e)));
+                        (t, b, e, r) -> bound(even).floatRefusal(as(r)).build().parseBinary32(t, b, e)),
+                // The two constraints of a FloatFormat alone, which takes no NumberRefusal.
+                new Case("7e-322", () -> REFUSING.readDouble("7e-322"), (t, b, e, r) -> REFUSING.readDouble(t, b, e)),
+                new Case("-0e-7", () -> REFUSING.readFloat("-0e-7"), (t, b, e, r) -> REFUSING.readFloat(t, b, e)));
     }
 
     @Test
@@ -132,7 +137,7 @@ class RefusalHoldsNothingOfTheTextTest {
         // A writer's MAX_INTEGER_DIGITS is no read's: aWritersRefusalHoldsNothingOfTheValue has it.
         assertEquals(EnumSet.complementOf(EnumSet.of(Constraint.MAX_INTEGER_DIGITS)), constraints);
         assertEquals(EnumSet.allOf(Limit.class), limits);
-        assertEquals(110, refusals);
+        assertEquals(120, refusals);
     }
 
     /** A writer's refusal holds nothing of the value: its figure alone, and no cause. */

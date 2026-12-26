@@ -576,7 +576,7 @@ Each builder has only the switches that mean something for its family, named as 
 |---|---|
 | `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
 | `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
-| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, the three bounds on digits, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `double` |
+| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `double` |
 
 An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
 radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
@@ -589,6 +589,15 @@ that breaks one is refused for that one, so a refusal names `EXCLUSIVE_MIN` wher
 float's bounds are judged against the value of its type read: `0.1` is within a `max` of `0.1`, and so is every text
 that rounds to the same `double`; a `float` is judged as the `double` it widens to, so the `float` `0.1` is above a
 `max` of `0.1`. NaN breaks every bound. A float format takes no step.
+
+`refuseSubnormal` and `refuseNegativeZero`, each off until given, refuse a subnormal and a negative zero, as the
+constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value as its type holds it, after the bounds
+and so after `refuseOverflow`, and only where the bounds admit it. A subnormal is a value of no zero below its type's
+least normal magnitude, so `1e-40` is one as a `float` and not as a `double`, and a `readString`, a check or a `String`
+write judges it as a `double`. A text that rounds to zero is a zero and no subnormal: `1e-400` is `0.0` and `-1e-400`
+is `-0.0`, which `refuseNegativeZero` refuses, as it refuses `-0`, `-0.0`, `-0e5` and `-0x0p0`. A write of either is
+refused the same way, `-0.0` among them. No special value is either. With both off, a format reads and writes as it
+does without them, and neither costs anything on a value admitted.
 
 A read of a `byte`, a `short` or an `int` is held to its own type's range, value by value: a value past it is refused
 as the limit `RANGE`, whose bound is the end of that type's range it is past, `127` for a `byte`, and whose index is

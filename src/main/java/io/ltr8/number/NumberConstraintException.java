@@ -59,7 +59,16 @@ public final class NumberConstraintException extends NumberParserException {
          * A {@link DecimalWriter}'s value has more digits before its point, once rounded, than the writer's
          * {@code maxIntegerDigits}. No read refuses for it.
          */
-        MAX_INTEGER_DIGITS
+        MAX_INTEGER_DIGITS,
+
+        /**
+         * {@link FloatFormat.Builder#refuseSubnormal} is on, and the value is a subnormal of its type: of no zero, and
+         * of a magnitude below the type's least normal.
+         */
+        REFUSE_SUBNORMAL,
+
+        /** {@link FloatFormat.Builder#refuseNegativeZero} is on, and the value is a negative zero. */
+        REFUSE_NEGATIVE_ZERO
     }
 
     private final Constraint constraint;
@@ -78,6 +87,8 @@ public final class NumberConstraintException extends NumberParserException {
             case MULTIPLE_OF -> "the value is not a multiple of multipleOf";
             case MAX_INTEGER_DIGITS -> "the value has more than maxIntegerDigits, " + bound
                     + ", digits before its point once rounded";
+            case REFUSE_SUBNORMAL -> "the value is a subnormal, which refuseSubnormal refuses";
+            case REFUSE_NEGATIVE_ZERO -> "the value is a negative zero, which refuseNegativeZero refuses";
         });
     }
 
