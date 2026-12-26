@@ -26,9 +26,12 @@ import io.ltr8.number.WriteRefusal;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -37,8 +40,8 @@ import org.junit.jupiter.api.Test;
  * A caller shaped as TSON's tie: a type's facets, as TSON's numeric.tn states them, made into one configured format of
  * the type's family, an {@link IntegerFormat}, a {@link DecimalFormat} or a {@link FloatFormat}, and a field's Java
  * type bound to method handles on it, {@code (CharSequence)T}, {@code (CharSequence,int,int)T} and
- * {@code (StringBuilder,T)void}: a read found by the rule that names it, {@code read} and the type's name, and a write
- * by the value's type, with no table and no cast. No part of it is the library's. The records copy the shape of TSON's
+ * {@code (StringBuilder,T)void}, each found by its signature alone, the one public method of that shape, with no
+ * name made from the type's, no table and no cast. No part of it is the library's. The records copy the shape of TSON's
  * {@code IntegerType}, {@code IntegerSize}, {@code DecimalType} and {@code FloatType}, and nothing of TSON is used.
  */
 class TsonTieTest {
@@ -188,29 +191,40 @@ class TsonTieTest {
     record Tie(MethodHandle read, MethodHandle slice, MethodHandle write) {
     }
 
-    /** The name of the read of {@code type}, by the one rule: {@code read} and the type's simple name. */
-    private static String readOf(Class<?> type) {
-        String name = type.getSimpleName();
-        return "read" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    /**
+     * The one public method of {@code format}'s class of the signature {@code type}, found by its signature alone and
+     * not by a name made from the type's: a read {@code (CharSequence)T} or {@code (CharSequence, int, int)T}, or a
+     * write {@code (StringBuilder, T)void}. None, or more than one, is refused here, at configuration.
+     */
+    private static MethodHandle bySignature(Object format, MethodType type) throws ReflectiveOperationException {
+        Method found = null;
+        for (Method m : format.getClass().getMethods()) {
+            if (!Modifier.isStatic(m.getModifiers()) && m.getReturnType() == type.returnType()
+                    && Arrays.equals(m.getParameterTypes(), type.parameterArray())) {
+                if (found != null) {
+                    throw new NoSuchMethodException(type + " is both " + found.getName() + " and " + m.getName());
+                }
+                found = m;
+            }
+        }
+        if (found == null) {
+            throw new NoSuchMethodException(format.getClass().getSimpleName() + " has no " + type);
+        }
+        return MethodHandles.publicLookup().unreflect(found).bindTo(format);
     }
 
     /**
-     * The read and the write of {@code type} on {@code format}, found by name and type alone. A type the format does
-     * not read is refused here, at configuration, and not at a read.
+     * The read and the write of {@code type} on {@code format}, found by signature alone. A type the format does not
+     * read is refused here, at configuration, and not at a read.
      */
     static Tie tie(Object format, Class<?> type) throws ReflectiveOperationException {
         // TSON binds a value to its own type or a wider one, never a narrower: a binary64 is no float.
         if (format instanceof FloatFormat f && f.width() == FloatFormat.Width.BINARY64 && type == float.class) {
             throw new NoSuchMethodException("a binary64 into a float narrows");
         }
-        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-        Class<?> of = format.getClass();
-        MethodHandle read = lookup.findVirtual(of, readOf(type), methodType(type, CharSequence.class))
-                .bindTo(format);
-        MethodHandle slice = lookup.findVirtual(of, readOf(type), methodType(type, CharSequence.class, int.class,
-                int.class)).bindTo(format);
-        MethodHandle write = lookup.findVirtual(of, "write", methodType(void.class, StringBuilder.class, type))
-                .bindTo(format);
+        MethodHandle read = bySignature(format, methodType(type, CharSequence.class));
+        MethodHandle slice = bySignature(format, methodType(type, CharSequence.class, int.class, int.class));
+        MethodHandle write = bySignature(format, methodType(void.class, StringBuilder.class, type));
         return new Tie(read, slice, write);
     }
 
@@ -765,14 +779,10 @@ class TsonTieTest {
      */
     static Tie tie(Object format, Class<? extends Record> type, Class<?> valueType, Object value)
             throws ReflectiveOperationException {
-        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-        Class<?> of = format.getClass();
-        String name = "readValue";
         MethodType read = methodType(type, CharSequence.class);
-        MethodHandle whole = lookup.findVirtual(of, name, methodType(Object.class, CharSequence.class, valueType))
-                .bindTo(format);
-        MethodHandle slice = lookup.findVirtual(of, name, methodType(Object.class, CharSequence.class, int.class,
-                int.class, valueType)).bindTo(format);
+        MethodHandle whole = bySignature(format, methodType(Object.class, CharSequence.class, valueType));
+        MethodHandle slice = bySignature(format, methodType(Object.class, CharSequence.class, int.class, int.class,
+                valueType));
         RecordComponent[] components = type.getRecordComponents();
         Class<?>[] parts = new Class<?>[components.length];
         MethodHandle[] accessors = new MethodHandle[components.length];
@@ -781,8 +791,7 @@ class TsonTieTest {
             accessors[i] = MethodHandles.lookup().unreflect(components[i].getAccessor());
         }
         // write(StringBuilder, P, Q), each part from the record by its accessor, then the one record to both.
-        MethodHandle write = lookup.findVirtual(of, "write", methodType(void.class, StringBuilder.class, parts))
-                .bindTo(format);
+        MethodHandle write = bySignature(format, methodType(void.class, StringBuilder.class, parts));
         write = MethodHandles.filterArguments(write, 1, accessors);
         write = MethodHandles.permuteArguments(write, methodType(void.class, StringBuilder.class, type), 0, 1, 1);
         return new Tie(MethodHandles.insertArguments(whole, 1, value).asType(read),
@@ -939,8 +948,7 @@ class TsonTieTest {
      * write are: whether a write would write it, so that a value is validated with no text made.
      */
     static MethodHandle check(Object format, Class<?> type) throws ReflectiveOperationException {
-        return MethodHandles.publicLookup().findVirtual(format.getClass(), "isWritable",
-                methodType(boolean.class, type)).bindTo(format);
+        return bySignature(format, methodType(boolean.class, type));
     }
 
     @Test

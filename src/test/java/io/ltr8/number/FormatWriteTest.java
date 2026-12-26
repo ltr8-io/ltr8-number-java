@@ -1041,6 +1041,41 @@ class FormatWriteTest {
         }
     }
 
+    /** The public instance methods of {@code format} of the parameters {@code parameters} and the answer {@code type}. */
+    private static long ofShape(Class<?> format, Class<?> type, Class<?>... parameters) {
+        return Arrays.stream(format.getMethods()).filter(m -> !Modifier.isStatic(m.getModifiers()))
+                .filter(m -> m.getReturnType() == type && Arrays.equals(m.getParameterTypes(), parameters)).count();
+    }
+
+    /**
+     * Each host type a format reads and writes has exactly one read and one write of each plain shape, so that a caller
+     * binds them by signature alone: {@code (CharSequence)T}, {@code (CharSequence, int, int)T} and
+     * {@code (StringBuilder, T)void}. No other type is read in the plain shape, the check's {@code boolean} apart.
+     */
+    @Test
+    void eachHostTypeHasOneReadAndOneWriteOfEachPlainShape() {
+        java.util.Map<Class<?>, List<Class<?>>> hosts = java.util.Map.of(
+                IntegerFormat.class, List.of(byte.class, short.class, int.class, long.class, BigInteger.class,
+                        String.class),
+                DecimalFormat.class, List.of(BigDecimal.class, String.class),
+                FloatFormat.class, List.of(float.class, double.class, BigDecimal.class, String.class),
+                RationalFormat.class, List.of(Rational.class, String.class),
+                ComplexFormat.class, List.of(Complex.class, String.class));
+        hosts.forEach((format, types) -> {
+            for (Class<?> type : types) {
+                String name = format.getSimpleName() + " " + type.getSimpleName();
+                assertEquals(1, ofShape(format, type, CharSequence.class), name);
+                assertEquals(1, ofShape(format, type, CharSequence.class, int.class, int.class), name);
+                assertEquals(1, ofShape(format, void.class, StringBuilder.class, type), name);
+            }
+            Set<Class<?>> read = Arrays.stream(format.getMethods()).filter(m -> !Modifier.isStatic(m.getModifiers()))
+                    .filter(m -> Arrays.equals(m.getParameterTypes(), new Class<?>[] {CharSequence.class}))
+                    .map(Method::getReturnType).filter(t -> t != boolean.class && !t.getSimpleName().startsWith("Optional"))
+                    .collect(Collectors.toSet());
+            assertEquals(Set.copyOf(types), read, format.getSimpleName());
+        });
+    }
+
     @Test
     void eachBuilderHasOnlyItsFamilysSwitches() {
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",
