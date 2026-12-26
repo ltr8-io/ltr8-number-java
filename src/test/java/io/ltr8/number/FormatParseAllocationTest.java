@@ -72,6 +72,80 @@ class FormatParseAllocationTest {
         }
     };
 
+    /**
+     * As {@link #WRITES_HELD}, and handed each value a write of a primitive refuses, which it reads: so that handing it
+     * over is shown to box nothing.
+     */
+    private static final WriteRefusal WRITES_HELD_HANDED = new WriteRefusal() {
+        @Override
+        public RuntimeException syntax(Reason reason, int index) {
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException constraint(Constraint constraint, int bound) {
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException limit(Limit limit, long bound) {
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException syntax(long value, Reason reason, int index) {
+            longSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException constraint(long value, Constraint constraint, int bound) {
+            longSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException syntax(double value, Reason reason, int index) {
+            doubleSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException constraint(double value, Constraint constraint, int bound) {
+            doubleSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException limit(double value, Limit limit, long bound) {
+            doubleSink = value;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException syntax(long first, long second, Reason reason, int index) {
+            longSink = first + second;
+            return HELD;
+        }
+
+        @Override
+        public RuntimeException constraint(long first, long second, Constraint constraint, int bound) {
+            longSink = first + second;
+            return HELD;
+        }
+    };
+
+    private static final IntegerFormat HANDED_INTEGERS = IntegerFormat.builder().max(1_000)
+            .writeRefusal(WRITES_HELD_HANDED).build();
+    private static final FloatFormat HANDED_FLOATS = FloatFormat.builder().max(1_000).writeRefusal(WRITES_HELD_HANDED)
+            .build();
+    private static final FloatFormat HANDED_FLOATS32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32)
+            .writeRefusal(WRITES_HELD_HANDED).build();
+    private static final RationalFormat HANDED_FRACTIONS = RationalFormat.builder().writeRefusal(WRITES_HELD_HANDED)
+            .build();
+    private static final ComplexFormat HANDED_COMPLEXES = ComplexFormat.builder().maxLength(4)
+            .writeRefusal(WRITES_HELD_HANDED).build();
+
     private static final IntegerFormat HELD_INTEGERS = IntegerFormat.builder().max(1_000).readRefusal(HOLDS)
             .writeRefusal(WRITES_HELD).build();
     private static final FloatFormat HELD_FLOATS = FloatFormat.builder().readRefusal(HOLDS).writeRefusal(WRITES_HELD)
@@ -130,6 +204,19 @@ class FormatParseAllocationTest {
         ledger.none("readDouble \"1.\" refused", () -> refused(() -> doubleSink = HELD_FLOATS.readDouble("1.")));
         ledger.none("write int past max", () -> refused(() -> HELD_INTEGERS.write(SINK, 1001)));
         ledger.none("write NaN refused", () -> refused(() -> HELD_FLOATS.write(SINK, Double.NaN)));
+        // The refusal is handed the value, and reads it.
+        ledger.none("write long past max, handed", () -> refused(() -> HANDED_INTEGERS.write(SINK, 1001L)));
+        ledger.none("write int past max, handed", () -> refused(() -> HANDED_INTEGERS.write(SINK, 1001)));
+        // A double's text is made before its bounds are judged, as a read judges its length first: nothing beyond it.
+        ledger.sameAs("write double past max, handed", () -> refused(() -> HANDED_FLOATS.write(SINK, 1000.5)),
+                () -> sink = NumberText.ofDouble(1000.5, false));
+        ledger.sameAs("write float past max, handed", () -> refused(() -> HANDED_FLOATS.write(SINK, 1000.5f)),
+                () -> sink = NumberText.ofDouble(1000.5, false));
+        ledger.none("write NaN refused, handed", () -> refused(() -> HANDED_FLOATS.write(SINK, Double.NaN)));
+        ledger.none("write 0.1 to binary32, handed", () -> refused(() -> HANDED_FLOATS32.write(SINK, 0.1)));
+        ledger.none("write 3/0 by longs, handed", () -> refused(() -> HANDED_FRACTIONS.write(SINK, 3L, 0L)));
+        ledger.none("write 12-5i by longs past maxLength, handed",
+                () -> refused(() -> HANDED_COMPLEXES.write(SINK, 12L, -5L)));
     }
 
     @Test

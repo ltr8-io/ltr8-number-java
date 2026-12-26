@@ -13,10 +13,14 @@ import io.ltr8.number.NumberSyntaxException.Reason;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.CharBuffer;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -156,6 +160,48 @@ class RefusalHoldsNothingOfTheTextTest {
         }
         assertEquals("the value has more than maxIntegerDigits, 12, digits before its point once rounded",
                 message(() -> writer.write(new BigDecimal("7777777777777.5"))));
+    }
+
+    /**
+     * A format's write refusal is handed the value, and the library's own, the refusal a format writes with where it is
+     * given none, holds nothing of it: by each shape of value, and by syntax, length, constraint and limit.
+     */
+    @Test
+    void aFormatsWriteRefusalHoldsNothingOfTheValue() {
+        IntegerFormat integers = IntegerFormat.builder().max(100).build();
+        IntegerFormat digits = IntegerFormat.builder().maxIntegerDigits(2).build();
+        DecimalFormat decimals = DecimalFormat.builder().max(BigDecimal.TEN).build();
+        FloatFormat floats = FloatFormat.builder().max(10).build();
+        FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).build();
+        RationalFormat fractions = RationalFormat.builder().max(new Rational(BigInteger.ONE, BigInteger.ONE)).build();
+        ComplexFormat shortest = ComplexFormat.builder().maxLength(4).build();
+        ComplexFormat integral = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER).build();
+        BigInteger wide = new BigInteger("7777777777777777777777");
+        StringBuilder sink = new StringBuilder();
+        Map<String, Executable> writes = new LinkedHashMap<>();
+        writes.put("7777", () -> integers.write(sink, (short) 7777));
+        writes.put("77777", () -> integers.write(sink, 77777L));
+        writes.put("-7777", () -> digits.write(sink, -7777));
+        writes.put(wide.toString(), () -> integers.write(sink, wide));
+        writes.put("7777.5", () -> decimals.write(sink, new BigDecimal("7777.5")));
+        writes.put("7e7777", () -> decimals.write(sink, new BigDecimal("7e7777")));
+        writes.put("7777.25", () -> floats.write(sink, 7777.25f));
+        writes.put("0.7", () -> binary32.write(sink, 0.7));
+        writes.put("7777/77", () -> fractions.write(sink, new Rational(BigInteger.valueOf(7777), BigInteger.valueOf(77))));
+        writes.put("777/0", () -> fractions.write(sink, 777L, 0L));
+        writes.put(wide + "/7", () -> fractions.write(sink, wide, BigInteger.valueOf(7)));
+        writes.put("7777+77i", () -> shortest.write(sink, 7777L, 77L));
+        writes.put("777.5+7i", () -> integral.write(sink, new BigDecimal("777.5"), BigDecimal.valueOf(7)));
+        writes.put("7777 as text", () -> integers.write(sink, "7777"));
+        Set<Class<?>> kinds = new HashSet<>();
+        for (Map.Entry<String, Executable> each : writes.entrySet()) {
+            NumberParserException thrown = assertThrows(NumberParserException.class, each.getValue(), each::getKey);
+            assertHoldsNothingOf(each.getKey().replace(" as text", ""), thrown);
+            kinds.add(thrown.getClass());
+        }
+        assertEquals(Set.of(NumberSyntaxException.class, NumberConstraintException.class, NumberLimitException.class),
+                kinds);
+        assertEquals("", sink.toString());
     }
 
     @Test

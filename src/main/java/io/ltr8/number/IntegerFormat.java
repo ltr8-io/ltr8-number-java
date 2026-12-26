@@ -536,13 +536,17 @@ public final class IntegerFormat {
         for (long rest = value / 10; rest != 0; rest /= 10) {
             digits++;
         }
-        Formats.length(grammar, refusal, digits + (value < 0 ? 1L : 0L));
-        if (grammar.digitBounds && digits > grammar.integerDigits) {
-            Formats.asRead(grammar, refusal, Long.toString(value));
+        int length = digits + (value < 0 ? 1 : 0);
+        int refused = Formats.length(grammar, length);
+        if (refused == NumberScanner.MATCH && grammar.digitBounds && digits > grammar.integerDigits) {
+            refused = Formats.asRead(grammar, Long.toString(value));
+        }
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, value, refused, length);
         }
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
-            throw refusal.constraint(broken, -1);
+            throw refusal.constraint(value, broken, -1);
         }
         if (sink != null) {
             sink.append(value);
@@ -565,21 +569,26 @@ public final class IntegerFormat {
     private void write(StringBuilder sink, BigInteger value, WriteRefusal refusal) {
         // Past 4 bits a digit of the bound, the value is past 16^maxLength, and its digits past the bound.
         if (value.bitLength() > 4L * grammar.maxLength) {
-            Formats.length(grammar, refusal, Long.MAX_VALUE);
+            throw Formats.refused(grammar, refusal, value, Formats.length(grammar, Long.MAX_VALUE), 0);
         }
         if (sink == null && value.bitLength() < Long.SIZE) {
+            // A check alone: its refusal is handed nothing, so the long's write judges the same.
             writeLong(null, value.longValue(), refusal);
             return;
         }
         String text = value.toString();
-        Formats.length(grammar, refusal, text.length());
-        if (grammar.digitBounds && text.length() - (value.signum() < 0 ? 1 : 0) > grammar.integerDigits) {
-            Formats.asRead(grammar, refusal, text);
+        int refused = Formats.length(grammar, text.length());
+        if (refused == NumberScanner.MATCH && grammar.digitBounds
+                && text.length() - (value.signum() < 0 ? 1 : 0) > grammar.integerDigits) {
+            refused = Formats.asRead(grammar, text);
+        }
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, value, refused, text.length());
         }
         Constraint broken = bounds == null ? null : value.bitLength() < Long.SIZE ? bounds.judge(value.longValue())
                 : bounds.judge(value);
         if (broken != null) {
-            throw refusal.constraint(broken, -1);
+            throw refusal.constraint(value, broken, -1);
         }
         if (sink != null) {
             sink.append(text);

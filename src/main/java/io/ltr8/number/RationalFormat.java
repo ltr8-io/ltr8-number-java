@@ -333,7 +333,7 @@ public final class RationalFormat {
     /** As {@link #violation(Rational)}, of two {@code long}s: where the format has no bound and no step, no allocation. */
     public Optional<Enum<?>> violation(long numerator, long denominator) {
         try {
-            write(null, numerator, denominator, null, Formats.QUIET);
+            write(null, numerator, denominator, null, null, null, Formats.QUIET);
             return Optional.empty();
         } catch (Formats.Violation violation) {
             return violation.kind;
@@ -362,22 +362,25 @@ public final class RationalFormat {
     private void write(StringBuilder sink, BigInteger numerator, BigInteger denominator, Rational held,
             WriteRefusal refusal) {
         if (numerator.bitLength() < Long.SIZE && denominator.bitLength() < Long.SIZE) {
-            write(sink, numerator.longValue(), denominator.longValue(), held, refusal);
+            write(sink, numerator.longValue(), denominator.longValue(), held, numerator, denominator, refusal);
             return;
         }
         // Past 4 bits a digit of the bound, either part alone has more digits than the bound.
         if (numerator.bitLength() > 4L * grammar.maxLength || denominator.bitLength() > 4L * grammar.maxLength) {
-            Formats.length(grammar, refusal, Long.MAX_VALUE);
+            throw Formats.refused(grammar, refusal, numerator, denominator, Formats.length(grammar, Long.MAX_VALUE), 0);
         }
         String n = numerator.toString();
         String d = denominator.toString();
-        Formats.length(grammar, refusal, n.length() + 1L + d.length());
+        int refused = Formats.length(grammar, n.length() + 1L + d.length());
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, numerator, denominator, refused, 0);
+        }
         if (denominator.signum() <= 0) {
-            throw refusal.syntax(Reason.CHARACTER, n.length() + 1);
+            throw refusal.syntax(numerator, denominator, Reason.CHARACTER, n.length() + 1);
         }
         Constraint broken = judge(held != null ? held : new Rational(numerator, denominator));
         if (broken != null) {
-            throw refusal.constraint(broken, -1);
+            throw refusal.constraint(numerator, denominator, broken, -1);
         }
         if (sink != null) {
             sink.append(n).append('/').append(d);
@@ -403,21 +406,32 @@ public final class RationalFormat {
      * holds. Where the format has no bound and no step, it allocates nothing.
      */
     public void write(StringBuilder sink, long numerator, long denominator) {
-        write(Objects.requireNonNull(sink, "sink"), numerator, denominator, null, writeRefusal);
+        write(Objects.requireNonNull(sink, "sink"), numerator, denominator, null, null, null, writeRefusal);
     }
 
-    /** The write of two {@code long}s, which {@code held} holds where it is not null, as the write of two BigIntegers. */
-    private void write(StringBuilder sink, long numerator, long denominator, Rational held, WriteRefusal refusal) {
+    /**
+     * The write of two {@code long}s, which {@code held} holds where it is not null, as the write of two BigIntegers:
+     * {@code given}, where it is not null, and {@code givenDenominator} are the parts a write was given, which its
+     * refusal is handed in place of the {@code long}s.
+     */
+    private void write(StringBuilder sink, long numerator, long denominator, Rational held, BigInteger given,
+            BigInteger givenDenominator, WriteRefusal refusal) {
         int numeratorLength = Formats.characters(numerator);
-        Formats.length(grammar, refusal, numeratorLength + 1L + Formats.characters(denominator));
+        int refused = Formats.length(grammar, numeratorLength + 1L + Formats.characters(denominator));
+        if (refused != NumberScanner.MATCH) {
+            throw given == null ? Formats.refused(grammar, refusal, numerator, denominator, refused, 0)
+                    : Formats.refused(grammar, refusal, given, givenDenominator, refused, 0);
+        }
         if (denominator <= 0) {
-            throw refusal.syntax(Reason.CHARACTER, numeratorLength + 1);
+            throw given == null ? refusal.syntax(numerator, denominator, Reason.CHARACTER, numeratorLength + 1)
+                    : refusal.syntax(given, givenDenominator, Reason.CHARACTER, numeratorLength + 1);
         }
         if (min != null || exclusiveMin != null || max != null || exclusiveMax != null || multipleOf != null) {
             Constraint broken = judge(held != null ? held : new Rational(BigInteger.valueOf(numerator),
                     BigInteger.valueOf(denominator)));
             if (broken != null) {
-                throw refusal.constraint(broken, -1);
+                throw given == null ? refusal.constraint(numerator, denominator, broken, -1)
+                        : refusal.constraint(given, givenDenominator, broken, -1);
             }
         }
         if (sink != null) {

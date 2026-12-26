@@ -122,41 +122,100 @@ final class Formats {
         return multipleOf == null ? null : NumberConstraints.of(null, null, null, null, multipleOf);
     }
 
-    /** Refuses a text of {@code codePoints}, as a read refuses its length, where the grammar's options do. */
-    static void length(NumberGrammar grammar, WriteRefusal refusal, long codePoints) {
+    /**
+     * What a read refuses a text of {@code codePoints} for, as {@link NumberGrammar#refusal} answers it:
+     * {@link NumberGrammar#TOO_SHORT} or {@link NumberGrammar#TOO_LONG} where the grammar's options refuse its length,
+     * and {@link NumberScanner#MATCH} where they do not. A write hands what it answers to a {@code refused} of its own.
+     */
+    static int length(NumberGrammar grammar, long codePoints) {
         if (codePoints < grammar.minLength) {
-            throw refusal.constraint(Constraint.MIN_LENGTH, grammar.minLength);
+            return NumberGrammar.TOO_SHORT;
         }
-        if (codePoints > grammar.maxLength) {
-            throw refusal.constraint(Constraint.MAX_LENGTH, grammar.maxLength);
-        }
+        return codePoints > grammar.maxLength ? NumberGrammar.TOO_LONG : NumberScanner.MATCH;
     }
 
-    /** Refuses {@code text} as a read refuses it, its length first: what the grammar answers is the verdict. */
-    static void asRead(NumberGrammar grammar, WriteRefusal refusal, String text) {
+    /** What a read refuses {@code text} for, as {@link #length(NumberGrammar, long)} answers, its length first. */
+    static int asRead(NumberGrammar grammar, String text) {
         int refused = grammar.refusal(Rule.NUMBER, text, 0, text.length());
         if (refused == NumberGrammar.TOO_SHORT || refused == NumberGrammar.TOO_LONG) {
-            length(grammar, refusal, text.length());
-        } else if (refused != NumberScanner.MATCH) {
-            throw refusal.syntax(refused == text.length() ? Reason.END : Reason.CHARACTER, refused);
+            return length(grammar, text.length());
         }
+        return refused;
     }
 
-    /** Refuses {@code text}'s length, and its runs of digits, as a read of it does. */
-    static void text(NumberGrammar grammar, WriteRefusal refusal, NumberText text) {
-        length(grammar, refusal, text.length());
-        if (!text.withinDigitBounds(grammar)) {
-            asRead(grammar, refusal, text.toString());
+    /** What a read refuses {@code text}'s length, and its runs of digits, for, as {@link #asRead} answers. */
+    static int text(NumberGrammar grammar, NumberText text) {
+        int refused = length(grammar, text.length());
+        if (refused == NumberScanner.MATCH && !text.withinDigitBounds(grammar)) {
+            return asRead(grammar, text.toString());
         }
+        return refused;
     }
 
-    /** Refuses a special value's text as a read of it does: a grammar that reads none of its kind as syntax. */
-    static void special(NumberGrammar grammar, WriteRefusal refusal, String text, boolean read) {
-        if (read) {
-            length(grammar, refusal, text.length());
-        } else {
-            asRead(grammar, refusal, text);
-        }
+    /** What a read refuses a special value's text for: a grammar that reads none of its kind refuses it as syntax. */
+    static int special(NumberGrammar grammar, String text, boolean read) {
+        return read ? length(grammar, text.length()) : asRead(grammar, text);
+    }
+
+    /**
+     * The exception {@code refusal} answers for {@code refused}, what {@link #length(NumberGrammar, long)} or
+     * {@link #asRead} answered of a text of {@code end} characters that a write of {@code value} would write, other than
+     * {@link NumberScanner#MATCH}: it is handed the value. There is one for each shape of value a write hands its refusal.
+     */
+    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, long value, int refused, int end) {
+        return isSyntax(refused) ? refusal.syntax(value, reason(refused, end), index(refused))
+                : refusal.constraint(value, length(refused), bound(grammar, refused));
+    }
+
+    /** As {@link #refused(NumberGrammar, WriteRefusal, long, int, int)}, of a {@code double}. */
+    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, double value, int refused, int end) {
+        return isSyntax(refused) ? refusal.syntax(value, reason(refused, end), index(refused))
+                : refusal.constraint(value, length(refused), bound(grammar, refused));
+    }
+
+    /** As {@link #refused(NumberGrammar, WriteRefusal, long, int, int)}, of a {@code BigInteger} or a {@code BigDecimal}. */
+    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, Number value, int refused, int end) {
+        return isSyntax(refused) ? refusal.syntax(value, reason(refused, end), index(refused))
+                : refusal.constraint(value, length(refused), bound(grammar, refused));
+    }
+
+    /** As {@link #refused(NumberGrammar, WriteRefusal, long, int, int)}, of two {@code long} parts. */
+    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, long first, long second, int refused,
+            int end) {
+        return isSyntax(refused) ? refusal.syntax(first, second, reason(refused, end), index(refused))
+                : refusal.constraint(first, second, length(refused), bound(grammar, refused));
+    }
+
+    /** As {@link #refused(NumberGrammar, WriteRefusal, long, int, int)}, of two parts. */
+    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, Number first, Number second,
+            int refused, int end) {
+        return isSyntax(refused) ? refusal.syntax(first, second, reason(refused, end), index(refused))
+                : refusal.constraint(first, second, length(refused), bound(grammar, refused));
+    }
+
+    /** Whether {@code refused}, of a text a write would write, is a syntax refusal and not its length's. */
+    private static boolean isSyntax(int refused) {
+        return refused >= 0;
+    }
+
+    /** The reason of {@code refused}, a syntax refusal of a text of {@code end} characters. */
+    private static Reason reason(int refused, int end) {
+        return refused == end ? Reason.END : Reason.CHARACTER;
+    }
+
+    /** The index of {@code refused}, a syntax refusal, from the start of the text. */
+    private static int index(int refused) {
+        return refused;
+    }
+
+    /** The constraint of {@code refused}, a refusal of the text's length. */
+    private static Constraint length(int refused) {
+        return refused == NumberGrammar.TOO_SHORT ? Constraint.MIN_LENGTH : Constraint.MAX_LENGTH;
+    }
+
+    /** The bound of {@code refused}, a refusal of the text's length: the option it broke. */
+    private static int bound(NumberGrammar grammar, int refused) {
+        return refused == NumberGrammar.TOO_SHORT ? grammar.minLength : grammar.maxLength;
     }
 
     /**
@@ -365,6 +424,27 @@ final class Formats {
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
                 return refusal.limit(limit, bound);
+            }
+        };
+    }
+
+    /** As {@link #asWritten(WriteRefusal)}, of a text a write of two parts has made: each refusal is handed them. */
+    static ReadRefusal asWritten(WriteRefusal refusal, Number first, Number second) {
+        return new ReadRefusal() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(first, second, reason, index - from);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint,
+                    int bound) {
+                return refusal.constraint(first, second, constraint, bound);
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(first, second, limit, bound);
             }
         };
     }

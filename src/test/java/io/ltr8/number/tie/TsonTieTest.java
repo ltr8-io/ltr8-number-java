@@ -94,11 +94,16 @@ class TsonTieTest {
 
     /** TSON's grammar, as each family's builder takes it: four switches on and its bound of 1,024. */
     static IntegerFormat configure(IntegerFacets facets) {
+        return configure(facets, WriteRefusal.throwing());
+    }
+
+    /** As {@link #configure(IntegerFacets)}, the format's writes refused through {@code writes}. */
+    static IntegerFormat configure(IntegerFacets facets, WriteRefusal writes) {
         if (facets.members().isPresent()) {
             throw new UnsupportedOperationException("members: no option of the library holds a set");
         }
         IntegerFormat.Builder builder = IntegerFormat.builder().allowPlusSign(true).allowSeparators(true)
-                .allowRadixPrefixes(true).maxLength(1_024);
+                .allowRadixPrefixes(true).maxLength(1_024).writeRefusal(writes);
         // The width is an inclusive bound, folded with the facets' inclusive ones; an exclusive one is kept apart.
         BigInteger least = tighter(facets.size().map(IntegerSize::floor).orElse(null), facets.min().orElse(null), 1);
         BigInteger greatest = tighter(facets.size().map(IntegerSize::ceiling).orElse(null), facets.max().orElse(null),
@@ -465,6 +470,53 @@ class TsonTieTest {
                 () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "101"); }).getMessage());
         assertEquals("write.facet.MIN", assertThrows(Diagnostic.class,
                 () -> { tie.write().invokeExact(new StringBuilder(), (byte) -1); }).getMessage());
+    }
+
+    /**
+     * A write bound as a handle {@code (StringBuilder, T)void} is refused through the refusal the builder was given,
+     * which is handed the value: so a caller words its message from the value and the facets it configured from.
+     */
+    @Test
+    void aWritesRefusalWordsItsMessageFromTheValueItIsHanded() throws Throwable {
+        IntegerFacets facets = IntegerFacets.of(UINT8);
+        BigInteger maximum = UINT8.ceiling();
+        WriteRefusal writes = new WriteRefusal() {
+            @Override
+            public RuntimeException syntax(NumberSyntaxException.Reason reason, int index) {
+                return new Diagnostic("write.syntax." + reason);
+            }
+
+            @Override
+            public RuntimeException constraint(Constraint constraint, int bound) {
+                return new Diagnostic("write.facet." + constraint);
+            }
+
+            @Override
+            public RuntimeException limit(NumberLimitException.Limit limit, long bound) {
+                return new Diagnostic("write.limit." + limit);
+            }
+
+            @Override
+            public RuntimeException constraint(long value, Constraint constraint, int bound) {
+                return constraint == Constraint.MAX ? new Diagnostic(value + " is above the maximum " + maximum)
+                        : constraint(constraint, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(Number value, Constraint constraint, int bound) {
+                return constraint == Constraint.MAX ? new Diagnostic(value + " is above the maximum " + maximum)
+                        : constraint(constraint, bound);
+            }
+        };
+        IntegerFormat format = configure(facets, writes);
+        Tie uint8 = tie(format, short.class);
+        assertEquals("300 is above the maximum 255", assertThrows(Diagnostic.class,
+                () -> { uint8.write().invokeExact(new StringBuilder(), (short) 300); }).getMessage());
+        assertEquals("write.facet.MIN", assertThrows(Diagnostic.class,
+                () -> { uint8.write().invokeExact(new StringBuilder(), (short) -1); }).getMessage());
+        Tie wide = tie(format, BigInteger.class);
+        assertEquals("1000000000000000000000 is above the maximum 255", assertThrows(Diagnostic.class,
+                () -> { wide.write().invokeExact(new StringBuilder(), BigInteger.TEN.pow(21)); }).getMessage());
     }
 
     private static Rational r(long numerator, long denominator) {

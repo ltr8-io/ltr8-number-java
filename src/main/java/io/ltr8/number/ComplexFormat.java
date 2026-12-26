@@ -64,9 +64,7 @@ public final class ComplexFormat {
     private final WriteRefusal writeRefusal;
     /** Reads one part, a magnitude, as a {@code number} of the same grammar and no bound on its length but the most. */
     private final NumberParser parts;
-    /** The format's refusals as a read of its own text gives them to a write. */
-    private final ReadRefusal asWritten;
-    /** As {@link #asWritten}, of a {@code String} a write is given, which its refusal is handed. */
+    /** The format's write refusal as a read gives it a {@code String} a write is given, which it is handed. */
     private final ReadRefusal asWrittenText;
 
     /**
@@ -105,7 +103,6 @@ public final class ComplexFormat {
                         return PAST;
                     }
                 }).build();
-        this.asWritten = Formats.asWritten(writeRefusal);
         this.asWrittenText = Formats.asWrittenText(writeRefusal);
     }
 
@@ -403,7 +400,7 @@ public final class ComplexFormat {
         Objects.requireNonNull(real, "real");
         Objects.requireNonNull(imaginary, "imaginary");
         try {
-            write(null, real, imaginary, Formats.QUIET, Formats.QUIET_READ);
+            write(null, real, imaginary, Formats.QUIET);
             return Optional.empty();
         } catch (Formats.Violation violation) {
             return violation.kind;
@@ -432,26 +429,28 @@ public final class ComplexFormat {
         Objects.requireNonNull(sink, "sink");
         Objects.requireNonNull(real, "real");
         Objects.requireNonNull(imaginary, "imaginary");
-        write(sink, real, imaginary, writeRefusal, asWritten);
+        write(sink, real, imaginary, writeRefusal);
     }
 
-    /**
-     * The write of two parts through {@code refusal}, and {@code read}, the same refusal as a read's, into
-     * {@code sink}, or into nothing where it is null.
-     */
-    private void write(StringBuilder sink, BigDecimal real, BigDecimal imaginary, WriteRefusal refusal,
-            ReadRefusal read) {
+    /** The write of two parts through {@code refusal}, into {@code sink}, or into nothing where it is null. */
+    private void write(StringBuilder sink, BigDecimal real, BigDecimal imaginary, WriteRefusal refusal) {
         // Every text of a part writes each of its digits.
         if (real.precision() > grammar.maxLength || imaginary.precision() > grammar.maxLength) {
-            Formats.length(grammar, refusal, Long.MAX_VALUE);
+            throw Formats.refused(grammar, refusal, real, imaginary, Formats.length(grammar, Long.MAX_VALUE), 0);
         }
         NumberText realText = text(real);
         NumberText imaginaryText = text(imaginary.abs());
         long length = realText.length() + 1L + imaginaryText.length() + 1L;
-        Formats.length(grammar, refusal, length);
+        int refused = Formats.length(grammar, length);
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, real, imaginary, refused, 0);
+        }
         if (refusable(real) || refusable(imaginary)) {
             String text = realText + (imaginary.signum() < 0 ? "-" : "+") + imaginaryText + "i";
-            read(text, 0, text.length(), read, Formats.NO_COMPLEX);
+            // The text is judged by the read, whose refusal is handed the parts: made only on this path, which has
+            // made the text already.
+            read(text, 0, text.length(), refusal == Formats.QUIET ? Formats.QUIET_READ
+                    : Formats.asWritten(refusal, real, imaginary), Formats.NO_COMPLEX);
         }
         if (sink == null) {
             return;
@@ -486,8 +485,11 @@ public final class ComplexFormat {
 
     /** The write of two {@code long} parts through {@code refusal}, into {@code sink}, or into nothing where null. */
     private void write(StringBuilder sink, long real, long imaginary, WriteRefusal refusal) {
-        Formats.length(grammar, refusal, Formats.characters(real) + Formats.characters(imaginary)
+        int refused = Formats.length(grammar, Formats.characters(real) + Formats.characters(imaginary)
                 + (imaginary < 0 ? 1L : 2L));
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, real, imaginary, refused, 0);
+        }
         if (sink == null) {
             return;
         }

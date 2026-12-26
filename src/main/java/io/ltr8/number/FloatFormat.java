@@ -475,17 +475,18 @@ public final class FloatFormat {
             return;
         }
         if (binary32 && !heldByFloat(value)) {
-            throw refusal.limit(Limit.WIDTH, 32);
+            throw refusal.limit(value, Limit.WIDTH, 32);
         }
         NumberText text = sink == null && !textJudged ? null : binary32
                 ? NumberText.ofFloat((float) value, grammar.exponentRefused)
                 : NumberText.ofDouble(value, grammar.exponentRefused);
-        if (text != null) {
-            Formats.text(grammar, refusal, text);
+        int refused = text == null ? NumberScanner.MATCH : Formats.text(grammar, text);
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, value, refused, (int) text.length());
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(broken, -1);
+            throw refusal.constraint(value, broken, -1);
         }
         if (sink != null) {
             text.appendTo(sink);
@@ -509,10 +510,13 @@ public final class FloatFormat {
     private void writeSpecial(StringBuilder sink, double value, WriteRefusal refusal) {
         boolean nan = Double.isNaN(value);
         String text = nan ? ".nan" : value > 0 ? ".inf" : "-.inf";
-        Formats.special(grammar, refusal, text, nan ? grammar.nan : grammar.infinity);
+        int refused = Formats.special(grammar, text, nan ? grammar.nan : grammar.infinity);
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, value, refused, text.length());
+        }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(broken, -1);
+            throw refusal.constraint(value, broken, -1);
         }
         if (sink != null) {
             sink.append(text);

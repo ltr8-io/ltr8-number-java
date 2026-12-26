@@ -640,6 +640,27 @@ the index, or the constraint or the limit and its figure. `ReadRefusal.throwing(
 the library's exceptions, which a format given none throws. A refusal that answers an exception it holds, of no stack
 trace, allocates nothing. A format is as safe to share between threads as its refusals are.
 
+A write's refusal is also handed what the write was asked to write, so that a caller that binds a write as a handle
+`(StringBuilder, T)void`, and gives its refusal to the builder, can word its message from the value: "300 is above the
+maximum 255". Each of the three kinds, `syntax`, `constraint` and `limit`, has a method for each shape of value a write
+is handed, the value first:
+
+| A write of | The refusal is handed |
+|---|---|
+| a `byte`, a `short`, an `int` or a `long` | a `long`, the value widened |
+| a `float` or a `double` | a `double`, the value widened, which a `float` does exactly, whatever the format's width |
+| a `BigInteger` or a `BigDecimal` | a `Number`, the value as it was given |
+| two `long` parts, of a fraction or a complex number | two `long`s |
+| two `BigInteger` or `BigDecimal` parts, or a `Rational` or a `Complex` | two `Number`s, the parts as given, or those the value holds |
+| a `String` | the text, into which a syntax refusal's index counts |
+
+So `WriteRefusal` has 21 methods: the three without the value, which a caller must give, and 18 that are each handed
+one shape, and answer, until overridden, what the method of their kind without the value answers. No fewer would do:
+the three kinds have figures of their own types, a primitive handed as an object would be boxed, and two parts handed
+as one value would be a new object. Nothing is boxed or made to hand the value over, and a refused write of a
+primitive through a refusal that answers an exception it holds still allocates nothing. The library's own exceptions
+hold nothing of what they are handed, as they hold nothing of a text. A `violation(value)` is not changed by it.
+
 ### A fraction and a complex number
 
 `RationalFormat` reads and writes a `Rational`, and `ComplexFormat` a `Complex`, by the same rules:
@@ -729,8 +750,8 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   written back to the same text. A text refused is refused through the `WriteRefusal`, with the reason and the index
   the read gives, from the text's start, and through the methods that are handed the text too, `syntax(text, reason,
   index)`, `constraint(text, constraint, bound)` and `limit(text, limit, bound)`, so that a caller may quote it. Until
-  a caller overrides them they answer what the others do, which hold nothing of the text. A write of a typed value
-  has no text to hand.
+  a caller overrides them they answer what the others do, which hold nothing of the text. A write of a typed value is
+  handed its value in the same way.
 - `isValid(text)` and `isValid(text, from, to)` answer whether `readString`, and so the read of the widest type,
   admits the text. An integer format's says nothing of an `int`'s range: its try read of an `int` does.
 - `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
@@ -884,7 +905,10 @@ and a `write` of one, allocate nothing more than the check does. A read of an in
 a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
 `BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
 included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates
-nothing where the format's refusal answers an exception it holds, of no stack trace. What a write of a `double`, a
+nothing where the format's refusal answers an exception it holds, of no stack trace, and it is handed the value: a
+write of an integer of a primitive type, of two `long` parts, of NaN, or of a `double` a binary32 format refuses as
+`WIDTH`. A refused write of a `double` or a `float` past a bound makes its text first, as a read judges its length
+first, and allocates that and nothing beyond. What a write of a `double`, a
 `float` or a `BigDecimal` allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280
 for the `float` nearest it on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second.
 

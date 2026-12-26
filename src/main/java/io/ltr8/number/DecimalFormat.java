@@ -294,7 +294,7 @@ public final class DecimalFormat {
         int precision = value.precision();
         // Every text of the value writes each of its digits.
         if (precision > grammar.maxLength) {
-            Formats.length(grammar, refusal, Long.MAX_VALUE);
+            throw Formats.refused(grammar, refusal, value, Formats.length(grammar, Long.MAX_VALUE), 0);
         }
         long scale = value.scale();
         if (value.signum() == 0) {
@@ -302,18 +302,21 @@ public final class DecimalFormat {
         }
         NumberText text = NumberText.ofDecimal(value.signum() < 0, value.unscaledValue().abs().toString(), scale,
                 grammar.exponentRefused);
-        Formats.text(grammar, refusal, text);
+        int refused = Formats.text(grammar, text);
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, value, refused, (int) text.length());
+        }
         if (value.signum() != 0) {
             long leading = precision - scale - 1;
             if (leading < NumberParser.LEAST_EXPONENT || leading > NumberParser.GREATEST_EXPONENT) {
-                throw refusal.limit(Limit.EXPONENT,
+                throw refusal.limit(value, Limit.EXPONENT,
                         leading < NumberParser.LEAST_EXPONENT ? NumberParser.LEAST_EXPONENT
                                 : NumberParser.GREATEST_EXPONENT);
             }
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(broken, -1);
+            throw refusal.constraint(value, broken, -1);
         }
         if (sink != null) {
             text.appendTo(sink);
