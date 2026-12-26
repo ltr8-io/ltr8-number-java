@@ -104,6 +104,11 @@ port; its patch is this port's own.
   infinities as the syntax `CHARACTER` at the number's start; `write(StringBuilder, BigDecimal)` and
   `isWritable(BigDecimal)` take a decimal that a value of the width holds exactly, by its value and
   not its scale, and refuse any other as the limit `WIDTH`, of bound 64 or 32.
+- On the same branch, the tie test binds a format's reads, writes and checks by their signature
+  alone, and a surface test holds one read and one write of each host type in each plain shape.
+  The write rule is stated from the read's side, with its exception for a bound on the text's
+  length, and two cases this library has beyond it, the bounds on digits and an infinity read from
+  a finite text, are stated and held by a test of every text of the suite.
 
 ## 1.0.0 - 2026-12-17
 

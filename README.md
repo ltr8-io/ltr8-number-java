@@ -646,6 +646,18 @@ and limit, the index counted from the start of the text it would write. So the b
 runs of digits refuse a value whose text they refuse, a format that allows no NaN refuses NaN as the syntax
 `CHARACTER`, and the bounds and the step judge the value. Nothing is rounded. A refused write appends nothing.
 
+From the read's side the rule is that a value a format's read answers is a value its write writes, and the text
+written reads back to it. A bound on the text's length is the one exception the family's rule makes: the bound judges
+the text, and a write chooses one spelling, which may be shorter than `minLength` or longer than `maxLength` though the
+text read was within them. So `007` under `allowLeadingZeros` and a `minLength` of 3 reads as 7, whose text `7` is
+refused as `MIN_LENGTH`, and `0x` and 120 hex digits, within the default 128, names an integer of 145 decimal digits,
+refused as `MAX_LENGTH`. This library has two more, which are not the family's rule and are open: a bound on a run of
+digits judges the spelling the same way, so `1e19` reads under a float's `maxIntegerDigits` of 6 and its text
+`10000000000000000000` is refused as the syntax `CHARACTER`; and a finite text past the width's range, `1e999`, reads
+as an infinity where `refuseOverflow` is off, which a format that allows no infinity refuses to write. `readString`
+with `write(String)` always goes both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
+own under 27 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
+
 Each builder takes a `ReadRefusal` and a `WriteRefusal`, which answer the exception a refused read or write throws,
 so that the caller owns its type and its wording. Each is called only where a read or a write refuses. Each method is
 handed what was read or written, then the format that refused, then the kind and its figures, so that a caller's
