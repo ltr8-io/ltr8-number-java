@@ -5,6 +5,9 @@ import io.ltr8.number.NumberLimitException.Limit;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 
 /**
  * Reads an integer's text to a {@code byte}, a {@code short}, an {@code int}, a {@code long} or a {@link BigInteger},
@@ -25,6 +28,12 @@ import java.util.Objects;
  * the value reads back to it. It refuses where such a read would refuse that text, through the format's
  * {@link WriteRefusal}, and the sink is then as it was: the bounds on the text's length and on its digits refuse a
  * text written as they refuse one read, and the bounds and the step judge the value.
+ *
+ * <p>{@link #readString} judges a text as the read of a {@link BigInteger} does and answers it as given, and
+ * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
+ * write a spelling the switches admit beyond the standard's. {@link #isValid} answers whether that read admits a
+ * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
+ * refusal for a text refused.
  */
 public final class IntegerFormat {
 
@@ -41,6 +50,19 @@ public final class IntegerFormat {
     private final NumberParser ints;
     private final NumberParser shorts;
     private final NumberParser bytes;
+    /**
+     * Two parsers of the same reading whose refusals answer 0 and 1 and throw nothing, and so tell a refused text from
+     * one of the value 0 with no exception made: the check and the try reads. The first answers a {@link #NO_INTEGER}
+     * of a {@link BigInteger} refused.
+     */
+    private final NumberParser checks;
+    private final NumberParser checksAgain;
+    /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
+    private final NumberParser written;
+    private final boolean integralDecimals;
+
+    /** What {@link #checks} answers for a {@link BigInteger} refused: no read answers this instance. */
+    private static final BigInteger NO_INTEGER = new BigInteger("0");
 
     private IntegerFormat(Builder builder, NumberGrammar grammar, Bounds bounds) {
         this.grammar = grammar;
@@ -52,6 +74,13 @@ public final class IntegerFormat {
         this.ints = narrower(builder, grammar, LEAST_INT, GREATEST_INT);
         this.shorts = narrower(builder, grammar, Short.MIN_VALUE, Short.MAX_VALUE);
         this.bytes = narrower(builder, grammar, Byte.MIN_VALUE, Byte.MAX_VALUE);
+        this.checks = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
+                .longRefusal(Formats.answering(0L)).bigIntegerRefusal(Formats.answering(NO_INTEGER)).build();
+        this.checksAgain = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
+                .longRefusal(Formats.answering(1L)).build();
+        this.written = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
+                .bigIntegerRefusal(Formats.reading(Formats.asWritten(writeRefusal))).build();
+        this.integralDecimals = builder.integralDecimals;
     }
 
     private static NumberParser narrower(Builder builder, NumberGrammar grammar, long least, long greatest) {
@@ -165,6 +194,176 @@ public final class IntegerFormat {
             throw readRefusal.constraint(text, begin, end, broken, -1);
         }
         return value;
+    }
+
+    /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public String readString(CharSequence text) {
+        return readString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readBigInteger} admits it: judged by every
+     * option, and answered as text and not as a number. A whole {@code String} is answered itself.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where {@link #readBigInteger} refuses the text
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public String readString(CharSequence text, int begin, int end) {
+        readBigInteger(text, begin, end);
+        return Formats.string(text, begin, end);
+    }
+
+    /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<String> tryReadString(CharSequence text) {
+        return tryReadString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readString(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
+        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    }
+
+    /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
+    public boolean isValid(CharSequence text) {
+        return isValid(text, 0, Formats.length(text));
+    }
+
+    /**
+     * Whether {@link #readBigInteger} admits {@code [begin, end)} of {@code text}, the bounds and the step judged: the
+     * verdict of an integer of any width, which says nothing of a narrower type's range. It makes no exception, and
+     * calls no refusal, for a text refused.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public boolean isValid(CharSequence text, int begin, int end) {
+        // An integral decimal is held to maxLength written out by a BigInteger read alone, and so read by it.
+        if (!integralDecimals) {
+            long value = checks.parseLong(text, begin, end);
+            if (admitted(value, text, begin, end)) {
+                return bounds == null || bounds.judge(value) == null;
+            }
+        }
+        BigInteger value = checks.parseBigInteger(text, begin, end);
+        return value != NO_INTEGER && (bounds == null || bounds.judge(value) == null);
+    }
+
+    /** As {@link #tryReadByte(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalInt tryReadByte(CharSequence text) {
+        return tryReadByte(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readByte(CharSequence, int, int)} answers, as an {@code int}, and empty where it would refuse, with
+     * no exception made and no refusal called. The JDK has no optional {@code byte}.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalInt tryReadByte(CharSequence text, int begin, int end) {
+        long value = checks.parseLong(text, begin, end);
+        return admitted(value, text, begin, end) && within(value, Byte.MIN_VALUE, Byte.MAX_VALUE)
+                ? OptionalInt.of((int) value) : OptionalInt.empty();
+    }
+
+    /** As {@link #tryReadShort(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalInt tryReadShort(CharSequence text) {
+        return tryReadShort(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readShort(CharSequence, int, int)} answers, as an {@code int}, and empty where it would refuse,
+     * with no exception made and no refusal called. The JDK has no optional {@code short}.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalInt tryReadShort(CharSequence text, int begin, int end) {
+        long value = checks.parseLong(text, begin, end);
+        return admitted(value, text, begin, end) && within(value, Short.MIN_VALUE, Short.MAX_VALUE)
+                ? OptionalInt.of((int) value) : OptionalInt.empty();
+    }
+
+    /** As {@link #tryReadInt(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalInt tryReadInt(CharSequence text) {
+        return tryReadInt(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readInt(CharSequence, int, int)} answers, and empty where it would refuse, with no exception made
+     * and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalInt tryReadInt(CharSequence text, int begin, int end) {
+        long value = checks.parseLong(text, begin, end);
+        return admitted(value, text, begin, end) && within(value, LEAST_INT, GREATEST_INT)
+                ? OptionalInt.of((int) value) : OptionalInt.empty();
+    }
+
+    /** As {@link #tryReadLong(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalLong tryReadLong(CharSequence text) {
+        return tryReadLong(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readLong(CharSequence, int, int)} answers, and empty where it would refuse, with no exception made
+     * and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalLong tryReadLong(CharSequence text, int begin, int end) {
+        long value = checks.parseLong(text, begin, end);
+        return admitted(value, text, begin, end) && within(value, Long.MIN_VALUE, Long.MAX_VALUE)
+                ? OptionalLong.of(value) : OptionalLong.empty();
+    }
+
+    /** As {@link #tryReadBigInteger(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<BigInteger> tryReadBigInteger(CharSequence text) {
+        return tryReadBigInteger(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readBigInteger(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<BigInteger> tryReadBigInteger(CharSequence text, int begin, int end) {
+        BigInteger value = checks.parseBigInteger(text, begin, end);
+        return value != NO_INTEGER && (bounds == null || bounds.judge(value) == null) ? Optional.of(value)
+                : Optional.empty();
+    }
+
+    /** Whether {@link #checks}' read of {@code [begin, end)}, which answered {@code value}, admitted it. */
+    private boolean admitted(long value, CharSequence text, int begin, int end) {
+        // 0 is every refusal's answer as well as a value's; the second parser's refusals answer 1.
+        return value != 0 || checksAgain.parseLong(text, begin, end) == 0;
+    }
+
+    private boolean within(long value, long least, long greatest) {
+        return value >= least && value <= greatest && (bounds == null || bounds.judge(value) == null);
+    }
+
+    /**
+     * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
+     * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text, with the read's reason and index
+     * @throws NullPointerException if {@code sink} or {@code text} is null
+     */
+    public void write(StringBuilder sink, String text) {
+        Objects.requireNonNull(sink, "sink");
+        BigInteger value = written.parseBigInteger(text, 0, Formats.length(text));
+        Constraint broken = bounds == null ? null : bounds.judge(value);
+        if (broken != null) {
+            throw writeRefusal.constraint(broken, -1);
+        }
+        sink.append(text);
     }
 
     /** As {@link #write(StringBuilder, long)}. */

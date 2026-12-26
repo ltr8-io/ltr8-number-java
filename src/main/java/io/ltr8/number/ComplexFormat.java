@@ -6,6 +6,7 @@ import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Reads a {@code complex}'s text to a {@link Complex}, each part a {@link BigDecimal} with its scale as written, and
@@ -32,6 +33,12 @@ import java.util.Objects;
  * <p>A caller's own type is read by a {@link ComplexValue} given at the read, which is handed the two parts the read
  * admits, and written by its parts, two {@link BigDecimal}s or two {@code long}s. The value changes what is made of
  * a number read, and nothing of what is admitted or refused.
+ *
+ * <p>{@link #readString} judges a text as the read of a {@link Complex} does and answers it as given, and
+ * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
+ * write a spelling the switches admit beyond the standard's. {@link #isValid} answers whether that read admits a
+ * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
+ * refusal for a text refused.
  */
 public final class ComplexFormat {
 
@@ -87,23 +94,7 @@ public final class ComplexFormat {
                     }
                 }).build();
         WriteRefusal written = writeRefusal;
-        this.asWritten = new ReadRefusal() {
-            @Override
-            public RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
-                return written.syntax(reason, index);
-            }
-
-            @Override
-            public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint,
-                                               int bound) {
-                return written.constraint(constraint, bound);
-            }
-
-            @Override
-            public RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
-                return written.limit(limit, bound);
-            }
-        };
+        this.asWritten = Formats.asWritten(writeRefusal);
     }
 
     /** A builder of the hub's {@code complex}, every switch off, each part a {@link Component#DECIMAL}. */
@@ -113,7 +104,7 @@ public final class ComplexFormat {
 
     /** As {@link #readComplex(CharSequence, int, int)}, of the whole of {@code text}. */
     public Complex readComplex(CharSequence text) {
-        return read(text, 0, Formats.length(text), readRefusal, ComplexValue.complex());
+        return (Complex) read(text, 0, Formats.length(text), readRefusal, ComplexValue.complex());
     }
 
     /**
@@ -124,7 +115,7 @@ public final class ComplexFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public Complex readComplex(CharSequence text, int begin, int end) {
-        return read(text, begin, end, readRefusal, ComplexValue.complex());
+        return (Complex) read(text, begin, end, readRefusal, ComplexValue.complex());
     }
 
     /** As {@link #readComplex(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
@@ -142,13 +133,102 @@ public final class ComplexFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      * @throws NullPointerException if {@code value} is null
      */
+    @SuppressWarnings("unchecked")
     public <T> T readComplex(CharSequence text, int begin, int end, ComplexValue<T> value) {
-        return read(text, begin, end, readRefusal, Objects.requireNonNull(value, "value"));
+        return (T) read(text, begin, end, readRefusal, Objects.requireNonNull(value, "value"));
     }
 
-    private <T> T read(CharSequence text, int begin, int end, ReadRefusal refusal, ComplexValue<T> value) {
+    /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public String readString(CharSequence text) {
+        return readString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readComplex} admits it: judged by every
+     * option, and answered as text and not as a number. A whole {@code String} is answered itself.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text or a part is refused
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public String readString(CharSequence text, int begin, int end) {
+        read(text, begin, end, readRefusal, Formats.NO_COMPLEX);
+        return Formats.string(text, begin, end);
+    }
+
+    /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
+    public boolean isValid(CharSequence text) {
+        return isValid(text, 0, Formats.length(text));
+    }
+
+    /**
+     * Whether {@link #readComplex} admits {@code [begin, end)} of {@code text}. It makes no exception, and calls no
+     * refusal, for a text refused.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public boolean isValid(CharSequence text, int begin, int end) {
+        return read(text, begin, end, null, Formats.NO_COMPLEX) != Formats.FAULT;
+    }
+
+    /** As {@link #tryReadComplex(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<Complex> tryReadComplex(CharSequence text) {
+        return tryReadComplex(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readComplex(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<Complex> tryReadComplex(CharSequence text, int begin, int end) {
+        return tryReadComplex(text, begin, end, ComplexValue.complex());
+    }
+
+    /** As {@link #tryReadComplex(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
+    public <T> Optional<T> tryReadComplex(CharSequence text, ComplexValue<T> value) {
+        return tryReadComplex(text, 0, Formats.length(text), value);
+    }
+
+    /**
+     * What {@link #readComplex(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse or
+     * {@code value} answers null, with no exception made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     * @throws NullPointerException if {@code value} is null
+     */
+    @SuppressWarnings("unchecked")
+    public <T> Optional<T> tryReadComplex(CharSequence text, int begin, int end, ComplexValue<T> value) {
+        Object read = read(text, begin, end, null, Objects.requireNonNull(value, "value"));
+        return read == Formats.FAULT ? Optional.empty() : Optional.ofNullable((T) read);
+    }
+
+    /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<String> tryReadString(CharSequence text) {
+        return tryReadString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readString(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
+        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    }
+
+    /**
+     * The read, by {@code value}; where {@code refusal} is null, it throws nothing, and answers {@link Formats#FAULT}
+     * for a text it would refuse.
+     */
+    private Object read(CharSequence text, int begin, int end, ReadRefusal refusal, ComplexValue<?> value) {
         int refused = grammar.refusal(Rule.COMPLEX, text, begin, end);
         if (refused != NumberScanner.MATCH) {
+            if (refusal == null) {
+                return Formats.FAULT;
+            }
             throw Formats.refuse(grammar, refusal, text, begin, end, refused);
         }
         char first = NumberScanner.charAt(text, begin);
@@ -167,25 +247,39 @@ public final class ComplexFormat {
         boolean imaginaryNegative = between < 0 ? first == '-' : NumberScanner.charAt(text, between) == '-';
         if (component == Component.INTEGER) {
             long real = between < 0 ? 0 : integer(text, begin, end, s, between, realNegative, refusal);
-            long imaginary = integer(text, begin, end, imaginaryFrom, end - 1, imaginaryNegative, refusal);
+            long imaginary = real == FAULTED ? FAULTED
+                    : integer(text, begin, end, imaginaryFrom, end - 1, imaginaryNegative, refusal);
+            if (real == FAULTED || imaginary == FAULTED) {
+                return Formats.FAULT;
+            }
             if (real <= 0 && imaginary <= 0) {
                 return value.of(realNegative ? real : -real, imaginaryNegative ? imaginary : -imaginary);
             }
         }
         BigDecimal real = between < 0 ? BigDecimal.ZERO : part(text, begin, end, s, between, realNegative, refusal);
+        if (real == PAST) {
+            return Formats.FAULT;
+        }
         BigDecimal imaginary = part(text, begin, end, imaginaryFrom, end - 1, imaginaryNegative, refusal);
-        return value.of(real, imaginary);
+        return imaginary == PAST ? Formats.FAULT : value.of(real, imaginary);
     }
+
+    /** What {@link #integer} answers, where it is given no refusal, for a part it would refuse. */
+    private static final long FAULTED = 2;
 
     /**
      * The negated digits of an integer component's part {@code [from, to)}, refused as {@code DECIMAL} where it has a
-     * point or an exponent; 1 where its value, of the sign {@code negative} gives, is past a {@code long}'s range.
+     * point or an exponent; 1 where its value, of the sign {@code negative} gives, is past a {@code long}'s range;
+     * {@link #FAULTED} where it would be refused and {@code refusal} is null.
      */
     private static long integer(CharSequence text, int begin, int end, int from, int to, boolean negative,
             ReadRefusal refusal) {
         for (int i = from; i < to; i++) {
             char c = NumberScanner.charAt(text, i);
             if (c == '.' || isExponent(c)) {
+                if (refusal == null) {
+                    return FAULTED;
+                }
                 throw refusal.syntax(text, begin, end, Reason.DECIMAL, i);
             }
         }
@@ -197,19 +291,28 @@ public final class ComplexFormat {
         return c == 'e' || c == 'E';
     }
 
-    /** The part {@code [from, to)} of the number {@code [begin, end)}, an unsigned magnitude the grammar has read. */
+    /**
+     * The part {@code [from, to)} of the number {@code [begin, end)}, an unsigned magnitude the grammar has read;
+     * {@link #PAST} where it would be refused and {@code refusal} is null.
+     */
     private BigDecimal part(CharSequence text, int begin, int end, int from, int to, boolean negative,
             ReadRefusal refusal) {
         if (component == Component.INTEGER) {
             for (int i = from; i < to; i++) {
                 char c = NumberScanner.charAt(text, i);
                 if (c == '.' || isExponent(c)) {
+                    if (refusal == null) {
+                        return PAST;
+                    }
                     throw refusal.syntax(text, begin, end, Reason.DECIMAL, i);
                 }
             }
         }
         BigDecimal value = parts.parseBigDecimal(text, from, to);
         if (value == PAST) {
+            if (refusal == null) {
+                return PAST;
+            }
             int e = from;
             while (!isExponent(NumberScanner.charAt(text, e))) {
                 e++;
@@ -254,12 +357,26 @@ public final class ComplexFormat {
         Formats.length(grammar, writeRefusal, length);
         if (refusable(real) || refusable(imaginary)) {
             String text = realText + (imaginary.signum() < 0 ? "-" : "+") + imaginaryText + "i";
-            read(text, 0, text.length(), asWritten, ComplexValue.complex());
+            read(text, 0, text.length(), asWritten, Formats.NO_COMPLEX);
         }
         realText.appendTo(sink);
         sink.append(imaginary.signum() < 0 ? '-' : '+');
         imaginaryText.appendTo(sink);
         sink.append('i');
+    }
+
+    /**
+     * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
+     * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text, with the read's reason and index
+     * @throws NullPointerException if {@code sink} or {@code text} is null
+     */
+    public void write(StringBuilder sink, String text) {
+        Objects.requireNonNull(sink, "sink");
+        read(text, 0, Formats.length(text), asWritten, Formats.NO_COMPLEX);
+        sink.append(text);
     }
 
     /**

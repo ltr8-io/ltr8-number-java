@@ -242,7 +242,7 @@ class FormatWriteTest {
 
     // ---- the values and the formats
 
-    private static List<Object> values() {
+    static List<Object> values() {
         Random random = new Random(SEED);
         List<Object> values = new ArrayList<>();
         for (long l : new long[] {0, 1, -1, 7, -7, 9, 10, 99, 100, 101, 999, 1000, 1234, -1234, 12345, 255,
@@ -679,7 +679,7 @@ class FormatWriteTest {
         assertEquals("[1,2.5,3.50", sink.toString());
         assertThrows(NullPointerException.class, () -> INTEGER.write(null, 1L));
         assertThrows(NullPointerException.class, () -> FLOAT.write(null, 1.0));
-        assertThrows(NullPointerException.class, () -> DECIMAL.write(sink, null));
+        assertThrows(NullPointerException.class, () -> DECIMAL.write(sink, (BigDecimal) null));
         assertThrows(NullPointerException.class, () -> INTEGER.write(sink, (BigInteger) null));
     }
 
@@ -794,6 +794,23 @@ class FormatWriteTest {
                 .collect(Collectors.toSet());
     }
 
+    /**
+     * What every format has beside its family's reads and writes: the read and the write of a {@code String}, the
+     * check, and a try read of {@code String} and of each type {@code tries} names, as its answer and its name.
+     */
+    static Set<String> checks(String... tries) {
+        Set<String> checks = new java.util.HashSet<>(Set.of("String readString(CharSequence)",
+                "String readString(CharSequence, int, int)", "void write(StringBuilder, String)",
+                "boolean isValid(CharSequence)", "boolean isValid(CharSequence, int, int)",
+                "Optional tryReadString(CharSequence)", "Optional tryReadString(CharSequence, int, int)"));
+        for (String each : tries) {
+            String[] answerAndName = each.split(" ");
+            checks.add(answerAndName[0] + " tryRead" + answerAndName[1] + "(CharSequence)");
+            checks.add(answerAndName[0] + " tryRead" + answerAndName[1] + "(CharSequence, int, int)");
+        }
+        return checks;
+    }
+
     /** The read of each type, named {@code read} and the type's name, whole and of a range. */
     private static Set<String> reads(String... types) {
         Set<String> reads = new java.util.HashSet<>();
@@ -813,15 +830,17 @@ class FormatWriteTest {
 
     @Test
     void eachFormatReadsAndWritesItsFamilysTypesByOneRule() {
-        assertEquals(union(union(reads("byte", "short", "int", "long", "BigInteger"),
+        assertEquals(union(union(union(reads("byte", "short", "int", "long", "BigInteger"),
                 Set.of("void write(StringBuilder, byte)", "void write(StringBuilder, short)",
                         "void write(StringBuilder, int)", "void write(StringBuilder, long)",
                         "void write(StringBuilder, BigInteger)")), Set.of("Builder builder()")),
-                surface(IntegerFormat.class));
-        assertEquals(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)", "Builder builder()")),
-                surface(DecimalFormat.class));
-        assertEquals(union(reads("float", "double"), Set.of("void write(StringBuilder, float)",
-                "void write(StringBuilder, double)", "Builder builder()")), surface(FloatFormat.class));
+                checks("OptionalInt Byte", "OptionalInt Short", "OptionalInt Int", "OptionalLong Long",
+                        "Optional BigInteger")), surface(IntegerFormat.class));
+        assertEquals(union(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)",
+                "Builder builder()")), checks("Optional BigDecimal")), surface(DecimalFormat.class));
+        assertEquals(union(union(reads("float", "double"), Set.of("void write(StringBuilder, float)",
+                "void write(StringBuilder, double)", "Builder builder()")),
+                checks("OptionalDouble Float", "OptionalDouble Double")), surface(FloatFormat.class));
         for (Class<?> type : List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class)) {
             assertTrue(Modifier.isFinal(type.getModifiers()));
             for (Method m : type.getDeclaredMethods()) {

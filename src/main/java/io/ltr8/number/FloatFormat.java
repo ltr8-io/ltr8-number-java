@@ -2,6 +2,8 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalDouble;
 
 /**
  * Reads a number's text to the nearest {@code float} or {@code double}, and writes each back, under one set of
@@ -25,6 +27,12 @@ import java.util.Objects;
  * exponent, {@code 1e+21}, {@code 1e-7}; always plain where the exponent is refused. A negative zero is {@code -0}, NaN
  * {@code .nan} and the infinities {@code .inf} and {@code -.inf}. No hex float is written. A write refuses where the
  * read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it was.
+ *
+ * <p>{@link #readString} judges a text as the read of a {@code double} does and answers it as given, and
+ * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
+ * write a spelling the switches admit beyond the standard's. {@link #isValid} answers whether that read admits a
+ * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
+ * refusal for a text refused.
  */
 public final class FloatFormat {
 
@@ -41,6 +49,14 @@ public final class FloatFormat {
     private final ReadRefusal readRefusal;
     private final WriteRefusal writeRefusal;
     private final NumberParser floats;
+    /**
+     * Two parsers of the same reading whose refusals answer 0 and 1 and throw nothing, and so tell a refused text from
+     * one of the value 0 with no exception made: the check and the try reads.
+     */
+    private final NumberParser checks;
+    private final NumberParser checksAgain;
+    /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
+    private final NumberParser written;
 
     private FloatFormat(Builder builder, NumberGrammar grammar) {
         this.grammar = grammar;
@@ -57,6 +73,12 @@ public final class FloatFormat {
         this.writeRefusal = builder.writeRefusal;
         this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.reading(readRefusal)).floatRefusal(Formats.reading(readRefusal)).build();
+        this.checks = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+                .doubleRefusal(Formats.answering(0.0)).floatRefusal(Formats.answering(0.0f)).build();
+        this.checksAgain = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+                .doubleRefusal(Formats.answering(1.0)).floatRefusal(Formats.answering(1.0f)).build();
+        this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+                .doubleRefusal(Formats.reading(Formats.asWritten(writeRefusal))).build();
     }
 
     /** A builder of RFC 8259's {@code number}, every switch off, no bound, and the library's refusals. */
@@ -122,6 +144,123 @@ public final class FloatFormat {
             i++;
         }
         return i + 1 < end && NumberScanner.charAt(text, i) == '0' && NumberScanner.charAt(text, i + 1) == 'x';
+    }
+
+    /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public String readString(CharSequence text) {
+        return readString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readDouble} admits it: judged by every
+     * option, and answered as text and not as a number. A whole {@code String} is answered itself.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where {@link #readDouble} refuses the text
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public String readString(CharSequence text, int begin, int end) {
+        readDouble(text, begin, end);
+        return Formats.string(text, begin, end);
+    }
+
+    /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<String> tryReadString(CharSequence text) {
+        return tryReadString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readString(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
+        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    }
+
+    /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
+    public boolean isValid(CharSequence text) {
+        return isValid(text, 0, Formats.length(text));
+    }
+
+    /**
+     * Whether {@link #readDouble} admits {@code [begin, end)} of {@code text}, the bounds judged on the {@code double}
+     * it rounds to. It makes no exception, and calls no refusal, for a text refused.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public boolean isValid(CharSequence text, int begin, int end) {
+        double value = toDouble(checks, text, begin, end);
+        return admitted(value, text, begin, end) && judge(value) == null;
+    }
+
+    /** As {@link #tryReadFloat(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalDouble tryReadFloat(CharSequence text) {
+        return tryReadFloat(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readFloat(CharSequence, int, int)} answers, widened to a {@code double}, which holds it exactly,
+     * and empty where it would refuse, with no exception made and no refusal called. The JDK has no optional
+     * {@code float}.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalDouble tryReadFloat(CharSequence text, int begin, int end) {
+        boolean hex = hexPrefixed(text, begin, end);
+        float value = hex ? checks.parseHexFloat32(text, begin, end) : checks.parseBinary32(text, begin, end);
+        // 0 is every refusal's answer as well as a value's; the second parser's refusals answer 1.
+        boolean admitted = Float.floatToRawIntBits(value) != 0 || Float.floatToRawIntBits(hex
+                ? checksAgain.parseHexFloat32(text, begin, end) : checksAgain.parseBinary32(text, begin, end)) == 0;
+        return admitted && judge(value) == null ? OptionalDouble.of(value) : OptionalDouble.empty();
+    }
+
+    /** As {@link #tryReadDouble(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalDouble tryReadDouble(CharSequence text) {
+        return tryReadDouble(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readDouble(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalDouble tryReadDouble(CharSequence text, int begin, int end) {
+        double value = toDouble(checks, text, begin, end);
+        return admitted(value, text, begin, end) && judge(value) == null ? OptionalDouble.of(value)
+                : OptionalDouble.empty();
+    }
+
+    private double toDouble(NumberParser parser, CharSequence text, int begin, int end) {
+        return hexPrefixed(text, begin, end) ? parser.parseHexFloat(text, begin, end)
+                : parser.parseDouble(text, begin, end);
+    }
+
+    /** Whether {@link #checks}' read of {@code [begin, end)}, which answered {@code value}, admitted it. */
+    private boolean admitted(double value, CharSequence text, int begin, int end) {
+        // 0 is every refusal's answer as well as a value's, -0 apart; the second parser's refusals answer 1.
+        return Double.doubleToRawLongBits(value) != 0
+                || Double.doubleToRawLongBits(toDouble(checksAgain, text, begin, end)) == 0;
+    }
+
+    /**
+     * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
+     * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text, with the read's reason and index
+     * @throws NullPointerException if {@code sink} or {@code text} is null
+     */
+    public void write(StringBuilder sink, String text) {
+        Objects.requireNonNull(sink, "sink");
+        double value = toDouble(written, text, 0, Formats.length(text));
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw writeRefusal.constraint(broken, -1);
+        }
+        sink.append(text);
     }
 
     /**

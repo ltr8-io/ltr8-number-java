@@ -631,4 +631,34 @@ class TsonTieTest {
             Gaussian unused = (Gaussian) gaussian.read().invokeExact((CharSequence) "9223372036854775808+1i");
         });
     }
+
+    @Test
+    void aStringFieldBindsToEachFormatByTheSameRule() throws Throwable {
+        Object[][] formats = {{configure(IntegerFacets.of(INT32)), "+0x1F", "2147483648"},
+            {configure(new DecimalFacets(Optional.empty(), Optional.empty(), Optional.of(BigDecimal.TEN),
+                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty())),
+                "+1_000e-3", "10.01"},
+            {configure(FloatFacets.of(Format.BINARY32)), "0x1.8p3", "1e"},
+            {configure(new RationalFacets(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                    Optional.of(r(1, 2)))), "+1_0/4", "1/3"},
+            {configure(new ComplexFacets(ComplexComponent.INTEGER)), "+3-4i", "3.5-4i"}};
+        for (Object[] each : formats) {
+            Tie tie = tie(each[0], String.class);
+            assertEquals(methodType(String.class, CharSequence.class), tie.read().type());
+            assertEquals(methodType(String.class, CharSequence.class, int.class, int.class), tie.slice().type());
+            assertEquals(methodType(void.class, StringBuilder.class, String.class), tie.write().type());
+            String admitted = (String) each[1];
+            assertEquals(admitted, (String) tie.read().invokeExact((CharSequence) admitted), "as written");
+            assertEquals(admitted, (String) tie.slice().invokeExact((CharSequence) ("[" + admitted + "]"), 1,
+                    admitted.length() + 1));
+            StringBuilder sink = new StringBuilder();
+            tie.write().invokeExact(sink, admitted);
+            assertEquals(admitted, sink.toString(), "as given");
+            String refused = (String) each[2];
+            assertThrows(NumberParserException.class,
+                    () -> { String unused = (String) tie.read().invokeExact((CharSequence) refused); }, refused);
+            assertThrows(NumberParserException.class,
+                    () -> { tie.write().invokeExact(new StringBuilder(), refused); }, refused);
+        }
+    }
 }

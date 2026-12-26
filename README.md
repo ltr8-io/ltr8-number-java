@@ -677,6 +677,39 @@ rule and refusals. A denominator of zero or less, which no `Rational` holds, is 
 the syntax `CHARACTER`, at the denominator. A complex number's parts are any two that a `Complex` holds, so its write by
 parts refuses nothing that the write of a `Complex` does not.
 
+### Text, a check and a try read
+
+Every format reads and writes a `String` too, for a field held as text, and has a check and a try read beside its
+throwing reads:
+
+```java
+IntegerFormat lenient = IntegerFormat.builder().allowPlusSign(true).allowRadixPrefixes(true).max(1_000).build();
+String hex = lenient.readString("+0x1F");                       // "+0x1F", as written, judged as 31
+lenient.write(sink, hex);                                        // +0x1F, as given
+lenient.isValid("0x401");                                        // false: 1025 is above the max
+OptionalInt n = lenient.tryReadInt("+0x1F");                     // 31
+Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no multiple of the step
+```
+
+- `readString(text)` and `readString(text, begin, end)` judge the text by every option the format has, its bounds,
+  step and component among them, as the read of its widest type does: a `BigInteger`, a `BigDecimal`, a `double`, a
+  `Rational` or a `Complex`. They answer the text as it was given, and not the text a write of its value would give;
+  a whole `String` is answered itself. A float format judges its bounds on the `double` the text rounds to.
+- `write(sink, String)` judges the text as `readString` does and appends it as it is. It is the one write that may
+  write a spelling the format's switches admit beyond the standard's, `+0x1F` under `allowRadixPrefixes`; every other
+  write writes the standard's spelling. It holds to the write rule all the same, since `readString` reads the text
+  written back to the same text. A text refused is refused through the `WriteRefusal`, with the reason and the index
+  the read gives, from the text's start.
+- `isValid(text)` and `isValid(text, begin, end)` answer whether `readString`, and so the read of the widest type,
+  admits the text. An integer format's says nothing of an `int`'s range: its try read of an `int` does.
+- `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
+  would refuse: an `Optional` of an object, an `OptionalLong` of a `long`, an `OptionalInt` of an `int`, a `short` and
+  a `byte`, and an `OptionalDouble` of a `double` and a `float`, which a `double` holds exactly, since the JDK has no
+  optional of the three. The reads by a `RationalValue` or a `ComplexValue` have one too, which answers a null from
+  the value as empty. Nothing answers null.
+- A check and a try read make no exception and call no refusal for a text refused: they read through parsers whose
+  refusals answer a value in place of throwing.
+
 `NumberParser` reads, and writes nothing; `DecimalWriter`, below, rounds a decimal to a number of places, and is apart
 from the formats.
 
@@ -794,7 +827,10 @@ value and nothing beyond, and a write of one whose parts a `long` holds allocate
 bound; a read of a `Complex` allocates what reading its two parts as decimals does. A read by a value function whose
 `of(long, long)` builds nothing allocates nothing, where the parts are within a `long` and the format judges no bound or
 step, and so does a write by two `long`s; a complex number's parts are handed as `long`s with `component(INTEGER)`
-alone. A read of an integer, of any width, and
+alone. A check of a text refused allocates nothing, on every format, and so does a check admitted where
+the value is a `long`, a rational of two `long`s or a complex number of two under `component(INTEGER)`, and no bound
+needs a value of another type; a try read allocates its `Optional` beyond that. A `readString` of a whole `String`,
+and a `write` of one, allocate nothing more than the check does. A read of an integer, of any width, and
 a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
 `BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
 included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates

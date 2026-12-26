@@ -51,6 +51,12 @@ port; its patch is this port's own.
   `BigDecimal`s. `write(sink, numerator, denominator)` and `write(sink, real, imaginary)` write a
   caller's type by its parts, under the same rule; a denominator of zero or less is refused as the
   read refuses its text.
+- On the same branch, every format reads and writes a `String`: `readString` judges a text by
+  every option and answers it as given, and `write(sink, String)` appends it as given where the
+  same read admits it. `isValid` answers whether the read of the format's widest type admits a
+  text, and `tryRead` and each type's name answer its read or empty, an `Optional`, an
+  `OptionalInt`, an `OptionalLong` or an `OptionalDouble`. Neither makes an exception or calls a
+  refusal for a text refused.
 
 ## 1.0.0 - 2026-12-17
 

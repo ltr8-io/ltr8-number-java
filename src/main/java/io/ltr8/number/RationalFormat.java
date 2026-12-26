@@ -5,6 +5,7 @@ import io.ltr8.number.NumberGrammar.Rule;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigInteger;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Reads a {@code rational}'s text to a {@link Rational}, its numerator and denominator as written, and writes one
@@ -31,6 +32,12 @@ import java.util.Objects;
  * denominator the read admits, and written by its parts, two {@code long}s or two {@link BigInteger}s. The value
  * changes what is made of a fraction read, and nothing of what is admitted or refused. A write by parts refuses a
  * denominator of zero or less, which no {@link Rational} holds, as the read refuses its text.
+ *
+ * <p>{@link #readString} judges a text as the read of a {@link Rational} does and answers it as given, and
+ * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
+ * write a spelling the switches admit beyond the standard's. {@link #isValid} answers whether that read admits a
+ * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
+ * refusal for a text refused.
  */
 public final class RationalFormat {
 
@@ -42,6 +49,8 @@ public final class RationalFormat {
     private final Rational multipleOf;
     private final ReadRefusal readRefusal;
     private final WriteRefusal writeRefusal;
+    /** The read's judging of a text a write is given, refused through {@link #writeRefusal}. */
+    private final ReadRefusal asWritten;
 
     private RationalFormat(Builder builder, NumberGrammar grammar) {
         this.grammar = grammar;
@@ -52,6 +61,7 @@ public final class RationalFormat {
         this.multipleOf = builder.multipleOf;
         this.readRefusal = builder.readRefusal;
         this.writeRefusal = builder.writeRefusal;
+        this.asWritten = Formats.asWritten(writeRefusal);
     }
 
     /** A builder of the hub's {@code rational}, every switch off, no bound and no step, and the library's refusals. */
@@ -61,7 +71,7 @@ public final class RationalFormat {
 
     /** As {@link #readRational(CharSequence, int, int)}, of the whole of {@code text}. */
     public Rational readRational(CharSequence text) {
-        return read(text, 0, Formats.length(text), null);
+        return (Rational) read(text, 0, Formats.length(text), readRefusal, null);
     }
 
     /**
@@ -72,7 +82,7 @@ public final class RationalFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public Rational readRational(CharSequence text, int begin, int end) {
-        return read(text, begin, end, null);
+        return (Rational) read(text, begin, end, readRefusal, null);
     }
 
     /** As {@link #readRational(CharSequence, int, int, RationalValue)}, of the whole of {@code text}. */
@@ -90,16 +100,105 @@ public final class RationalFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      * @throws NullPointerException if {@code value} is null
      */
+    @SuppressWarnings("unchecked")
     public <T> T readRational(CharSequence text, int begin, int end, RationalValue<T> value) {
-        return read(text, begin, end, Objects.requireNonNull(value, "value"));
+        return (T) read(text, begin, end, readRefusal, Objects.requireNonNull(value, "value"));
     }
 
-    /** The read, by {@code value} or, where it is null, as the {@link Rational} judged. */
+    /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public String readString(CharSequence text) {
+        return readString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readRational} admits it: judged by every
+     * option, the bounds and the step among them, and answered as text and not as a fraction. A whole {@code String}
+     * is answered itself.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is outside the bounds or the step
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public String readString(CharSequence text, int begin, int end) {
+        read(text, begin, end, readRefusal, Formats.NO_FRACTION);
+        return Formats.string(text, begin, end);
+    }
+
+    /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
+    public boolean isValid(CharSequence text) {
+        return isValid(text, 0, Formats.length(text));
+    }
+
+    /**
+     * Whether {@link #readRational} admits {@code [begin, end)} of {@code text}, the bounds and the step judged. It
+     * makes no exception, and calls no refusal, for a text refused.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public boolean isValid(CharSequence text, int begin, int end) {
+        return read(text, begin, end, null, Formats.NO_FRACTION) != Formats.FAULT;
+    }
+
+    /** As {@link #tryReadRational(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<Rational> tryReadRational(CharSequence text) {
+        return tryReadRational(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readRational(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<Rational> tryReadRational(CharSequence text, int begin, int end) {
+        Object read = read(text, begin, end, null, null);
+        return read == Formats.FAULT ? Optional.empty() : Optional.of((Rational) read);
+    }
+
+    /** As {@link #tryReadRational(CharSequence, int, int, RationalValue)}, of the whole of {@code text}. */
+    public <T> Optional<T> tryReadRational(CharSequence text, RationalValue<T> value) {
+        return tryReadRational(text, 0, Formats.length(text), value);
+    }
+
+    /**
+     * What {@link #readRational(CharSequence, int, int, RationalValue)} answers, and empty where it would refuse or
+     * {@code value} answers null, with no exception made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     * @throws NullPointerException if {@code value} is null
+     */
     @SuppressWarnings("unchecked")
-    private <T> T read(CharSequence text, int begin, int end, RationalValue<T> value) {
+    public <T> Optional<T> tryReadRational(CharSequence text, int begin, int end, RationalValue<T> value) {
+        Object read = read(text, begin, end, null, Objects.requireNonNull(value, "value"));
+        return read == Formats.FAULT ? Optional.empty() : Optional.ofNullable((T) read);
+    }
+
+    /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<String> tryReadString(CharSequence text) {
+        return tryReadString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readString(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
+        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    }
+
+    /**
+     * The read, by {@code value} or, where it is null, as the {@link Rational} judged; where {@code refusal} is null,
+     * it throws nothing, and answers {@link Formats#FAULT} for a text it would refuse.
+     */
+    private Object read(CharSequence text, int begin, int end, ReadRefusal refusal, RationalValue<?> value) {
         int refused = grammar.refusal(Rule.RATIONAL, text, begin, end);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refuse(grammar, readRefusal, text, begin, end, refused);
+            if (refusal == null) {
+                return Formats.FAULT;
+            }
+            throw Formats.refuse(grammar, refusal, text, begin, end, refused);
         }
         boolean negative = NumberScanner.charAt(text, begin) == '-';
         int s = negative || NumberScanner.charAt(text, begin) == '+' ? begin + 1 : begin;
@@ -121,10 +220,13 @@ public final class RationalFormat {
         Rational read = judged || value == null ? new Rational(numerator, denominator) : null;
         Constraint broken = judged ? judge(read) : null;
         if (broken != null) {
-            throw readRefusal.constraint(text, begin, end, broken, -1);
+            if (refusal == null) {
+                return Formats.FAULT;
+            }
+            throw refusal.constraint(text, begin, end, broken, -1);
         }
         if (value == null) {
-            return (T) read;
+            return read;
         }
         return longs ? value.of(negative ? n : -n, -d) : value.of(numerator, denominator);
     }
@@ -178,6 +280,20 @@ public final class RationalFormat {
             throw writeRefusal.constraint(broken, -1);
         }
         sink.append(n).append('/').append(d);
+    }
+
+    /**
+     * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
+     * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text, with the read's reason and index
+     * @throws NullPointerException if {@code sink} or {@code text} is null
+     */
+    public void write(StringBuilder sink, String text) {
+        Objects.requireNonNull(sink, "sink");
+        read(text, 0, Formats.length(text), asWritten, Formats.NO_FRACTION);
+        sink.append(text);
     }
 
     /**

@@ -4,6 +4,7 @@ import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberLimitException.Limit;
 import java.math.BigDecimal;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Reads a decimal's text to a {@link BigDecimal} with its scale as written, and writes one back with its scale, under
@@ -23,6 +24,12 @@ import java.util.Objects;
  * {@code 1000}, which reads back as the same number of scale 0. A zero is written of the scale a read gives it. A write
  * refuses where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it
  * was.
+ *
+ * <p>{@link #readString} judges a text as the read of a {@link java.math.BigDecimal} does and answers it as given, and
+ * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
+ * write a spelling the switches admit beyond the standard's. {@link #isValid} answers whether that read admits a
+ * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
+ * refusal for a text refused.
  */
 public final class DecimalFormat {
 
@@ -36,6 +43,13 @@ public final class DecimalFormat {
     private final ReadRefusal readRefusal;
     private final WriteRefusal writeRefusal;
     private final NumberParser decimals;
+    /** A parser of the same reading whose refusals answer {@link #NO_DECIMAL} and throw nothing. */
+    private final NumberParser checks;
+    /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
+    private final NumberParser written;
+
+    /** What {@link #checks} answers for a text refused: no read answers this instance. */
+    private static final BigDecimal NO_DECIMAL = new BigDecimal(java.math.BigInteger.ZERO, 0);
 
     private DecimalFormat(Builder builder, NumberGrammar grammar, NumberConstraints step) {
         this.grammar = grammar;
@@ -47,6 +61,9 @@ public final class DecimalFormat {
         this.readRefusal = builder.readRefusal;
         this.writeRefusal = builder.writeRefusal;
         this.decimals = NumberParser.builder(grammar).bigDecimalRefusal(Formats.reading(readRefusal)).build();
+        this.checks = NumberParser.builder(grammar).bigDecimalRefusal(Formats.answering(NO_DECIMAL)).build();
+        this.written = NumberParser.builder(grammar)
+                .bigDecimalRefusal(Formats.reading(Formats.asWritten(writeRefusal))).build();
     }
 
     /** A builder of RFC 8259's {@code number}, every switch off, no bound and no step, and the library's refusals. */
@@ -73,6 +90,89 @@ public final class DecimalFormat {
             throw readRefusal.constraint(text, begin, end, broken, -1);
         }
         return value;
+    }
+
+    /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public String readString(CharSequence text) {
+        return readString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The text {@code [begin, end)} of {@code text}, as written, where {@link #readBigDecimal} admits it: judged by every
+     * option, and answered as text and not as a number. A whole {@code String} is answered itself.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where {@link #readBigDecimal} refuses the text
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public String readString(CharSequence text, int begin, int end) {
+        readBigDecimal(text, begin, end);
+        return Formats.string(text, begin, end);
+    }
+
+    /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<String> tryReadString(CharSequence text) {
+        return tryReadString(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readString(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<String> tryReadString(CharSequence text, int begin, int end) {
+        return isValid(text, begin, end) ? Optional.of(Formats.string(text, begin, end)) : Optional.empty();
+    }
+
+    /** As {@link #isValid(CharSequence, int, int)}, of the whole of {@code text}. */
+    public boolean isValid(CharSequence text) {
+        return isValid(text, 0, Formats.length(text));
+    }
+
+    /**
+     * Whether {@link #readBigDecimal} admits {@code [begin, end)} of {@code text}, the bounds and the step judged. It
+     * makes no exception, and calls no refusal, for a text refused.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public boolean isValid(CharSequence text, int begin, int end) {
+        BigDecimal value = checks.parseBigDecimal(text, begin, end);
+        return value != NO_DECIMAL && judge(value) == null;
+    }
+
+    /** As {@link #tryReadBigDecimal(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<BigDecimal> tryReadBigDecimal(CharSequence text) {
+        return tryReadBigDecimal(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readBigDecimal(CharSequence, int, int)} answers, and empty where it would refuse, with no exception
+     * made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<BigDecimal> tryReadBigDecimal(CharSequence text, int begin, int end) {
+        BigDecimal value = checks.parseBigDecimal(text, begin, end);
+        return value != NO_DECIMAL && judge(value) == null ? Optional.of(value) : Optional.empty();
+    }
+
+    /**
+     * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
+     * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text, with the read's reason and index
+     * @throws NullPointerException if {@code sink} or {@code text} is null
+     */
+    public void write(StringBuilder sink, String text) {
+        Objects.requireNonNull(sink, "sink");
+        BigDecimal value = written.parseBigDecimal(text, 0, Formats.length(text));
+        Constraint broken = judge(value);
+        if (broken != null) {
+            throw writeRefusal.constraint(broken, -1);
+        }
+        sink.append(text);
     }
 
     /**

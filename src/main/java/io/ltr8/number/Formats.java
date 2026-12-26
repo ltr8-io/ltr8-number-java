@@ -245,4 +245,86 @@ final class Formats {
     static int length(CharSequence text) {
         return Objects.requireNonNull(text, "text").length();
     }
+
+    /** What a format's private read answers, where it is given no refusal, for a text its read would refuse. */
+    static final Object FAULT = new Object();
+
+    /**
+     * A refusal that answers {@code value} for every fault, and throws nothing: the refusal of a parser that a check
+     * and a try read go through, so that a text refused makes no exception.
+     */
+    static <T> NumberRefusal<T> answering(T value) {
+        return new NumberRefusal<>() {
+            @Override
+            public T syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+                return value;
+            }
+
+            @Override
+            public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
+                return value;
+            }
+
+            @Override
+            public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+                return value;
+            }
+        };
+    }
+
+    /**
+     * A read's refusal that answers what {@code refusal} answers for the same fault in a text to be written: the
+     * judging of a {@code String} a write is given, by the same read, and of a text a write has made. The index counts
+     * from the start of the text.
+     */
+    static ReadRefusal asWritten(WriteRefusal refusal) {
+        return new ReadRefusal() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
+                return refusal.syntax(reason, index - begin);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int begin, int end, Constraint constraint,
+                    int bound) {
+                return refusal.constraint(constraint, bound);
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
+                return refusal.limit(limit, bound);
+            }
+        };
+    }
+
+    /** The text {@code [begin, end)} of {@code text}, as written: {@code text} itself where it is a whole String. */
+    static String string(CharSequence text, int begin, int end) {
+        return text.subSequence(begin, end).toString();
+    }
+
+    /** A fraction's value that builds nothing, for a read of a fraction's text for its verdict alone. */
+    static final RationalValue<Object> NO_FRACTION = new RationalValue<>() {
+        @Override
+        public Object of(BigInteger numerator, BigInteger denominator) {
+            return null;
+        }
+
+        @Override
+        public Object of(long numerator, long denominator) {
+            return null;
+        }
+    };
+
+    /** A complex number's value that builds nothing. */
+    static final ComplexValue<Object> NO_COMPLEX = new ComplexValue<>() {
+        @Override
+        public Object of(BigDecimal real, BigDecimal imaginary) {
+            return null;
+        }
+
+        @Override
+        public Object of(long real, long imaginary) {
+            return null;
+        }
+    };
 }

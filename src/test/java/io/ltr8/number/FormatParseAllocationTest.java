@@ -12,6 +12,7 @@ import io.ltr8.number.NumberLimitException.Limit;
 import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -236,6 +237,56 @@ class FormatParseAllocationTest {
         assertEquals(Long.MIN_VALUE, first);
         assertEquals(Long.MAX_VALUE, second);
     }
+
+    @Test
+    void aCheckOfATextRefusedMakesNoException() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("isValid and tryRead, refused and admitted");
+        ledger.none("IntegerFormat isValid \"x\"", () -> sink = BOUNDED.isValid("x"));
+        ledger.none("IntegerFormat isValid \"+1\"", () -> sink = BOUNDED.isValid("+1"));
+        ledger.none("IntegerFormat isValid \"2000\", above the max", () -> sink = BOUNDED.isValid("2000"));
+        ledger.none("IntegerFormat tryReadInt \"2000\", above the max", () -> sink = BOUNDED.tryReadInt("2000"));
+        ledger.none("DecimalFormat isValid \"x\"", () -> sink = DECIMALS.isValid("x"));
+        ledger.none("FloatFormat isValid \"x\"", () -> sink = FLOATS.isValid("x"));
+        ledger.none("FloatFormat tryReadDouble \".nan\"", () -> sink = FLOATS.tryReadDouble(".nan"));
+        ledger.none("RationalFormat isValid \"1/0\"", () -> sink = FRACTIONS_ONLY.isValid("1/0"));
+        ledger.none("RationalFormat isValid \"2/3x\", a max set", () -> sink = RATIONALS.isValid("2/3x"));
+        ledger.none("ComplexFormat isValid \"3+4\"", () -> sink = GAUSSIANS.isValid("3+4"));
+        ledger.none("ComplexFormat isValid \"1.5+2i\", INTEGER", () -> sink = GAUSSIANS.isValid("1.5+2i"));
+        ledger.none("IntegerFormat isValid \"1234567890123\" ranged", () -> sink = INTEGERS.isValid(BUFFER, 1, 14));
+        ledger.none("IntegerFormat isValid \"127\" ranged, bounded", () -> sink = BOUNDED.isValid(BUFFER, 15, 18));
+        ledger.none("RationalFormat isValid \"-2/3\" ranged", () -> sink = FRACTIONS_ONLY.isValid(FRACTIONS, 1, 5));
+        ledger.none("ComplexFormat isValid \"3-4i\" ranged, INTEGER", () -> sink = GAUSSIANS.isValid(GAUSSIAN, 1, 5));
+        ledger.noneBeyond("IntegerFormat tryReadLong \"1234567890123\" ranged",
+                () -> sink = INTEGERS.tryReadLong(BUFFER, 1, 14), () -> sink = OptionalLong.of(1234567890123L));
+        ledger.none("RationalFormat readString \"-2/3\", a whole String", () -> sink = FRACTIONS_ONLY.readString(THIRDS));
+        ledger.none("ComplexFormat readString \"3-4i\", a whole String", () -> sink = GAUSSIANS.readString(PLAIN));
+        ledger.none("RationalFormat write String \"-2/3\"", () -> {
+            SINK.setLength(0);
+            FRACTIONS_ONLY.write(SINK, THIRDS);
+        });
+        ledger.none("ComplexFormat write String \"3-4i\", INTEGER", () -> {
+            SINK.setLength(0);
+            GAUSSIANS.write(SINK, PLAIN);
+        });
+        Object[][] printed = {
+            {"IntegerFormat readString \"12345\", a whole String", (Runnable) () -> sink = INTEGERS.readString("12345")},
+            {"IntegerFormat write String \"12345\"", (Runnable) () -> {
+                SINK.setLength(0);
+                INTEGERS.write(SINK, "12345");
+            }},
+            {"DecimalFormat isValid \"19.90\"", (Runnable) () -> sink = DECIMALS.isValid("19.90")},
+            {"FloatFormat isValid \"-122.4194155\"", (Runnable) () -> sink = FLOATS.isValid("-122.4194155")},
+            {"FloatFormat tryReadDouble \"-122.4194155\"", (Runnable) () -> sink = FLOATS.tryReadDouble("-122.4194155")},
+            {"ComplexFormat isValid \"3.5-2e1i\" ranged, DECIMAL",
+                (Runnable) () -> sink = COMPLEXES.isValid(FRACTIONS, 22, 30)}};
+        for (Object[] row : printed) {
+            System.out.printf("%-72s %6d%n", row[0] + ", measured and not held",
+                    AllocationProbe.bytesPerCall((Runnable) row[1]));
+        }
+    }
+
+    private static final String THIRDS = "-2/3";
+    private static final String PLAIN = "3-4i";
 
     @Test
     void aRationalAndAComplexNumberAllocateTheirValues() {
