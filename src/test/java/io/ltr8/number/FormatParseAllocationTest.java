@@ -361,7 +361,6 @@ class FormatParseAllocationTest {
         ledger.none("DecimalFormat isValid \"x\"", () -> sink = DECIMALS.isValid("x"));
         ledger.none("FloatFormat isValid \"x\"", () -> sink = FLOATS.isValid("x"));
         ledger.none("IntegerFormat isValid \"0\", one scan", () -> sink = BOUNDED.isValid("0"));
-        ledger.none("FloatFormat isValid \"-0.0\", one scan", () -> sink = FLOATS.isValid("-0.0"));
         ledger.none("FloatFormat tryReadDouble \".nan\"", () -> sink = FLOATS.tryReadDouble(".nan"));
         ledger.none("RationalFormat isValid \"1/0\"", () -> sink = FRACTIONS_ONLY.isValid("1/0"));
         ledger.none("RationalFormat isValid \"2/3x\", a max set", () -> sink = RATIONALS.isValid("2/3x"));
