@@ -544,12 +544,27 @@ class FormatWriteTest {
         assertEquals("text .nan", written(SPECIALS, Double.NaN));
         assertEquals("text .inf", written(SPECIALS, Double.POSITIVE_INFINITY));
         assertEquals("text -.inf", written(SPECIALS, Float.NEGATIVE_INFINITY));
-        assertEquals("syntax CHARACTER 0", written(FLOAT, Double.NaN));
-        assertEquals("syntax CHARACTER 1", written(FLOAT, Double.NEGATIVE_INFINITY));
+        assertEquals("syntax NAN 0", written(FLOAT, Double.NaN));
+        assertEquals("syntax INFINITY 0", written(FLOAT, Double.NEGATIVE_INFINITY), "at the sign");
         FloatFormat bounded = FloatFormat.builder().allowNan(true).allowInfinity(true).max(10).build();
         assertEquals("constraint MAX -1", written(bounded, Double.NaN));
         assertEquals("constraint MAX -1", written(bounded, Double.POSITIVE_INFINITY));
         assertEquals("text -.inf", written(bounded, Double.NEGATIVE_INFINITY));
+    }
+
+    /** A format of no special value refuses one for what it is, as the grammar with the switch off does. */
+    @Test
+    void aFormatOfNoSpecialValueRefusesOneForWhatItIs() {
+        for (Runnable read : List.<Runnable>of(() -> IntegerFormat.builder().build().readLong(".nan"),
+                () -> DecimalFormat.builder().build().readBigDecimal("[.nan]", 1, 5),
+                () -> FloatFormat.builder().allowLeadingPoint(true).build().readFloat(".nan"))) {
+            NumberSyntaxException e = assertThrows(NumberSyntaxException.class, read::run);
+            assertEquals(NumberSyntaxException.Reason.NAN, e.reason());
+        }
+        NumberSyntaxException e = assertThrows(NumberSyntaxException.class,
+                () -> IntegerFormat.builder().build().readInt("x-.inf", 1, 6));
+        assertEquals(NumberSyntaxException.Reason.INFINITY, e.reason());
+        assertEquals(1, e.index());
     }
 
     @Test
@@ -558,17 +573,22 @@ class FormatWriteTest {
         FloatFormat infinity = FloatFormat.builder().allowInfinity(true).build();
         assertTrue(Double.isNaN(nan.readDouble(".nan")));
         assertEquals("text .nan", written(nan, Double.NaN));
-        assertEquals("syntax CHARACTER 1", read(nan, 1.0, ".inf"));
-        assertEquals("syntax CHARACTER 1", written(nan, Double.POSITIVE_INFINITY));
+        assertEquals("syntax INFINITY 0", read(nan, 1.0, ".inf"));
+        assertEquals("syntax INFINITY 0", read(nan, 1.0, "-.infinity"));
+        assertEquals("syntax INFINITY 0", written(nan, Double.POSITIVE_INFINITY));
+        assertEquals("syntax INFINITY 0", written(nan, Double.NEGATIVE_INFINITY));
         assertEquals("syntax CHARACTER 0", read(nan, 1.0, "+.inf"), "no switch allows the plus sign");
+        assertEquals("syntax CHARACTER 1", read(nan, 1.0, ".infx"), "no special value goes on past its end");
         assertEquals(Double.NEGATIVE_INFINITY, infinity.readDouble("-.infinity"));
         assertEquals(Float.POSITIVE_INFINITY, infinity.readFloat(".inf"));
         assertEquals("text -.inf", written(infinity, Double.NEGATIVE_INFINITY));
-        assertEquals("syntax CHARACTER 1", read(infinity, 1.0, ".nan"));
-        assertEquals("syntax CHARACTER 1", written(infinity, Float.NaN));
+        assertEquals("syntax NAN 0", read(infinity, 1.0, ".nan"));
+        assertEquals("syntax NAN 0", written(infinity, Float.NaN));
+        assertEquals("syntax CHARACTER 1", read(infinity, 1.0, ".NaN"), "a special value is lower case");
         // Where one is allowed, the point opens a special value, and what follows it is refused, as with both allowed.
         assertEquals("syntax CHARACTER 1", read(SPECIALS, 1.0, ".x"));
-        assertEquals("syntax CHARACTER 0", read(FLOAT, 1.0, ".nan"), "where neither is, the point is refused");
+        assertEquals("syntax NAN 0", read(FLOAT, 1.0, ".nan"), "where neither is, it is refused for what it is");
+        assertEquals("syntax CHARACTER 0", read(FLOAT, 1.0, ".nanx"), "and a text past one at its point");
     }
 
     @Test
@@ -911,7 +931,10 @@ class FormatWriteTest {
         assertEquals("read syntax END 4 of [0, 4)", refused(() -> floats.readDouble("0x1.")));
         assertEquals("read constraint REFUSE_OVERFLOW -1 of [0, 5)", refused(() -> floats.readFloat("1e309")));
         assertEquals("read constraint MIN -1 of [0, 2)", refused(() -> floats.readDouble("-1")));
-        assertEquals("write syntax CHARACTER 0", refused(() -> floats.write(new StringBuilder(), Double.NaN)));
+        assertEquals("write syntax NAN 0", refused(() -> floats.write(new StringBuilder(), Double.NaN)));
+        assertEquals("read syntax INFINITY 2 of [2, 7)", refused(() -> floats.readDouble("[[-.inf]", 2, 7)),
+                "a special value of a range is refused at its first character, counted from the text's start");
+        assertEquals("read syntax NAN 1 of [1, 5)", refused(() -> floats.readFloat("[.nan]", 1, 5)));
         assertEquals("write constraint MIN -1", refused(() -> floats.write(new StringBuilder(), -1f)));
     }
 

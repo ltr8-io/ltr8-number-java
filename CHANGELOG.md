@@ -128,6 +128,14 @@ port; its patch is this port's own.
   `String`, empty for a real alone, as `realMagnitude()` is for an imaginary part alone
   (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
   owner ruled that the break be made now and recorded.
+- On the experiment branch, `ComplexFormat` reads a real alone as a `Complex` of a zero imaginary
+  part, of scale 0, and writes a zero imaginary part as `+0`, so `42+0i` reads back as the value
+  `42` reads as; a real alone within three code points of `maxLength` is therefore not written, by
+  the length bound's exception to the write rule. A format refuses a special value it does not read
+  as `NAN` or `INFINITY` at 0, on a read and on a write, and `isWritable` is false; a float format
+  with `allowNan` alone refuses `.inf` as `INFINITY`, and with `allowInfinity` alone `.nan` as
+  `NAN`. An infinity read from a finite text, which a format that allows none refuses to write, is
+  refused `INFINITY` at 0 where it was `CHARACTER`.
 
 ## 1.0.0 - 2026-12-17
 

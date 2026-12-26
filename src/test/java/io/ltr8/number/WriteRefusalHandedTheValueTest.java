@@ -233,7 +233,7 @@ class WriteRefusalHandedTheValueTest {
         assertHanded("double", List.of(-0.0), Constraint.REFUSE_NEGATIVE_ZERO, List.of(), handed(refusal, sink,
                 () -> negativeZero.write(sink, -0.0f)));
         FloatFormat plain = FloatFormat.builder().writeRefusal(refusal).build();
-        assertHanded("double", List.of(Double.NaN), Reason.CHARACTER, List.of(0L), handed(refusal, sink,
+        assertHanded("double", List.of(Double.NaN), Reason.NAN, List.of(0L), handed(refusal, sink,
                 () -> plain.write(sink, Double.NaN)));
         FloatFormat shortest = FloatFormat.builder().maxLength(3).writeRefusal(refusal).build();
         assertHanded("double", List.of(1234.5), Constraint.MAX_LENGTH, List.of(6L, 3L), handed(refusal, sink,
@@ -341,6 +341,14 @@ class WriteRefusalHandedTheValueTest {
         assertEquals(Reason.DECIMAL, handed.kind());
         assertHanded("text", List.of("12-5i"), Constraint.MAX_LENGTH, List.of(5L, 4L), handed(refusal, sink,
                 () -> shortest.write(sink, "12-5i")));
+        // A real alone, read from 12, is written with its zero, 12+0i, and refused with its parts and that count; a text
+        // of a real alone written as given is judged by its own length.
+        Complex alone = ComplexFormat.STANDARD.readComplex("12");
+        handed = handed(refusal, sink, () -> shortest.write(sink, alone));
+        assertHanded("Number, Number", List.of(alone.real(), alone.imaginary()), Constraint.MAX_LENGTH,
+                List.of(5L, 4L), handed);
+        assertHanded("text", List.of("12345"), Constraint.MAX_LENGTH, List.of(5L, 4L), handed(refusal, sink,
+                () -> shortest.write(sink, "12345")));
     }
 
     /**

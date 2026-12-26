@@ -402,7 +402,7 @@ public final class NumberGrammar {
     }
 
     /** The reason of {@code refused}, a syntax refusal of {@link #refusal} of a range that ends at {@code end}. */
-    static Reason reason(int refused, int end) {
+    static Reason reason(int refused, long end) {
         return switch (refused) {
             case NAN_REFUSED -> Reason.NAN;
             case INFINITY_REFUSED -> Reason.INFINITY;

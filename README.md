@@ -605,9 +605,11 @@ Each builder has only the switches that mean something for its family, named as 
 
 An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
 radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
-both on are the grammar's `allowSpecialValues`. With `allowHexFloats`, a text that opens with `0x` after its sign is
-read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and `refuseExponent` does not
-refuse it.
+both on are the grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off:
+with `allowNan` alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is
+refused `NAN` at 0. An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text
+that opens with `0x` after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's
+exponent, and `refuseExponent` does not refuse it.
 
 A `min` and an `exclusiveMin` may both be set, and so may a `max` and an `exclusiveMax`: each is judged, and a value
 that breaks one is refused for that one, so a refusal names `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A
@@ -668,8 +670,9 @@ of a negative scale with its zeros, so that it reads back as of scale 0.
 
 A write refuses what that read would refuse of the text: with the same exception, reason, index, constraint, bound
 and limit, the index counted from the start of the text it would write. So the bounds on the text's length and on its
-runs of digits refuse a value whose text they refuse, a format that allows no NaN refuses NaN as the syntax
-`CHARACTER`, and the bounds and the step judge the value. Nothing is rounded. A refused write appends nothing.
+runs of digits refuse a value whose text they refuse, a format that allows no NaN refuses NaN as the syntax `NAN`
+at 0, one that allows no infinity refuses an infinity as `INFINITY` at 0, and the bounds and the step judge the
+value. Nothing is rounded. A refused write appends nothing.
 
 From the read's side the rule is that a value a format's read answers is a value its write writes, and the text
 written reads back to it. A bound on the text's length is the one exception the family's rule makes: the bound judges
@@ -679,8 +682,10 @@ refused as `MIN_LENGTH`, and `0x` and 120 hex digits, within the default 128, na
 refused as `MAX_LENGTH`. This library has two more, which are not the family's rule and are open: a bound on a run of
 digits judges the spelling the same way, so `1e19` reads under a float's `maxIntegerDigits` of 6 and its text
 `10000000000000000000` is refused as the syntax `CHARACTER`; and a finite text past the width's range, `1e999`, reads
-as an infinity where `refuseOverflow` is off, which a format that allows no infinity refuses to write. `readString`
-with `write(String)` always goes both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
+as an infinity where `refuseOverflow` is off, which a format that allows no infinity refuses to write, as `INFINITY` at
+0, the refusal of `.inf`. A real alone read as a complex number, `42`, is written `42+0i`, three code points more, so
+one within three of `maxLength` is the length bound's exception too. `readString` with `write(String)` always goes
+both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
 own under 27 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
 
 Each builder takes a `ReadRefusal` and a `WriteRefusal`, which answer the exception a refused read or write throws,
@@ -752,13 +757,16 @@ that a read gives back the same two. An integer with no denominator is no `ratio
 denominator of zero, as the grammar refuses them. Its bounds and step are judged exactly, by cross-multiplication: a
 value is a multiple of the step where the value divided by the step is an integer.
 
-A complex number is read from `[sign] magnitude sign magnitude i` or `[sign] magnitude i`, `j` for `i` too; the second
-has a real part of zero. Each part is read as `DecimalFormat` reads a decimal, its scale kept, and is refused as the
-limit `EXPONENT` where its exponent is past decimal128's. With `component(INTEGER)` a part with a point or an exponent
-is refused as the syntax `DECIMAL`, at the point or the exponent. A write writes both parts, each as `DecimalFormat`
-writes it, the imaginary part's sign always: `3+4i`, `0.50-0.25i`, `1e+3+0i`. An integer component's parts are
-written plain. The grammar's complex has no special value and no hex float, so a complex number of binary floats, and
-one of fractions, has no format here.
+A complex number is read from `[sign] magnitude sign magnitude i`, `[sign] magnitude i`, `j` for `i` too, or `[sign]
+magnitude`, a real alone. A part not written is zero, of scale 0 and no sign: `4i` has a real part of zero, and `42` and
+`-3.14` an imaginary part of zero, so `42` reads as the same `Complex` as `42+0i`. Each part is read as `DecimalFormat`
+reads a decimal, its scale kept, and is refused as the limit `EXPONENT` where its exponent is past decimal128's. With
+`component(INTEGER)` a part with a point or an exponent is refused as the syntax `DECIMAL`, at the point or the
+exponent. A write writes both parts, each as `DecimalFormat` writes it, the imaginary part's sign always: `3+4i`,
+`0.50-0.25i`, `1e+3+0i`. So a complex number of a zero imaginary part is written with it, `42+0i`, and never as a real
+alone, and reads back as the same `Complex`; a zero of another scale is written with its scale, `42+0.00i`. An integer
+component's parts are written plain. The grammar's complex has no special value and no hex float, so a complex number of
+binary floats, and one of fractions, has no format here.
 
 A caller's own type is read by `readValue`, given a value function, a `RationalValue` or a `ComplexValue`, in place of
 the library's type, and written by its parts. The builder holds what is admitted and what a refusal throws, and the

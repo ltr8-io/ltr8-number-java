@@ -398,17 +398,17 @@ final class Formats {
 
     /** Whether {@code refused}, of a text a write would write, is a syntax refusal and not its length's. */
     private static boolean isSyntax(int refused) {
-        return refused >= 0;
+        return NumberGrammar.isSyntax(refused, 0);
     }
 
     /** The reason of {@code refused}, a syntax refusal of a text of {@code count} characters. */
     private static Reason reason(int refused, long count) {
-        return refused == count ? Reason.END : Reason.CHARACTER;
+        return NumberGrammar.reason(refused, count);
     }
 
     /** The index of {@code refused}, a syntax refusal, from the start of the text. */
     private static int index(int refused) {
-        return refused;
+        return NumberGrammar.index(refused, 0);
     }
 
     /** The constraint of {@code refused}, a refusal of the text's length. */
@@ -427,8 +427,9 @@ final class Formats {
      */
     static RuntimeException refuse(NumberGrammar grammar, ReadRefusal refusal, NumberFormat format, CharSequence text,
             int from, int to, int refused) {
-        if (refused >= from) {
-            return refusal.syntax(text, from, to, format, refused == to ? Reason.END : Reason.CHARACTER, refused);
+        if (NumberGrammar.isSyntax(refused, from)) {
+            return refusal.syntax(text, from, to, format, NumberGrammar.reason(refused, to),
+                    NumberGrammar.index(refused, from));
         }
         return refusal.length(text, from, to, format, length(refused), codePoints(text, from, to),
                 bound(grammar, refused));

@@ -116,6 +116,7 @@ class FormatCheckAndOptionsTest {
         FloatFormat float32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).refuseNegativeZero(true).build();
         assertFalse(float32.isWritable(0.1), "the limit WIDTH");
         assertFalse(float32.isWritable(Double.NaN), "no NaN is allowed");
+        assertFalse(float32.isWritable(Double.NEGATIVE_INFINITY), "nor an infinity");
         assertFalse(float32.isWritable(-0.0f));
         assertTrue(float32.isWritable(0.1f));
         assertFalse(DecimalFormat.STANDARD.isWritable(new BigDecimal("1E+7000")), "the limit EXPONENT");
