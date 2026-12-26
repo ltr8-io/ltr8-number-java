@@ -481,7 +481,76 @@ class NumberParserTest {
             assertRefused(ALL_ON, target, ".nan", Reason.SPECIAL_VALUE, 0);
             assertRefused(ALL_ON, target, "-.inf", Reason.SPECIAL_VALUE, 0);
         }
-        assertRefused(JSON, Target.DOUBLE, ".nan", Reason.CHARACTER, 0);
+        for (Target target : Target.values()) {
+            assertRefused(JSON, target, ".nan", Reason.NAN, 0);
+            assertRefused(JSON, target, "-.infinity", Reason.INFINITY, 0);
+        }
+    }
+
+    /**
+     * A special value the grammar does not read is refused for what it is by every typed read, at its first character,
+     * its sign where it has one, and under {@code allowLeadingPoint} too, which reads {@code .5}; no case of the hub
+     * reads one so to a typed read.
+     */
+    @Test
+    void aSpecialValueTheGrammarLeavesOutIsRefusedForWhatItIsByEveryTypedRead() {
+        NumberParser point = NumberParser.builder(NumberGrammar.builder().allowLeadingPoint(true).build()).build();
+        NumberParser plus = NumberParser.builder(NumberGrammar.builder().allowPlusSign(true).build()).build();
+        NumberParser overflow = NumberParser.builder(NumberGrammar.JSON).refuseOverflow(true)
+                .max(BigDecimal.ONE).build();
+        for (Target target : Target.values()) {
+            assertRefused(point, target, ".inf", Reason.INFINITY, 0);
+            assertRefused(point, target, "-.inf", Reason.INFINITY, 0);
+            assertRefused(point, target, ".nan", Reason.NAN, 0);
+            assertRefused(point, target, "-.infinity", Reason.INFINITY, 0);
+            assertRefused(point, target, ".nanx", Reason.CHARACTER, 1);
+            assertRefused(point, target, "-.nan", Reason.CHARACTER, 2);
+            assertRefused(JSON, target, "-.infinity", Reason.INFINITY, 0);
+            assertRefused(JSON, target, "+.infinity", Reason.CHARACTER, 0);
+            assertRefused(plus, target, "+.infinity", Reason.INFINITY, 0);
+            assertRefused(JSON, target, ".Inf", Reason.CHARACTER, 0);
+            assertRefused(JSON, target, ".infinit", Reason.CHARACTER, 0);
+            assertRefused(overflow, target, "-.inf", Reason.INFINITY, 0);
+        }
+        assertEquals(0.5, point.parseDouble(".5"));
+    }
+
+    /**
+     * A special value read from a range is refused at the range's first character, counted from the start of the
+     * caller's text, as every refusal of a range is.
+     */
+    @Test
+    void aSpecialValueOfARangeIsRefusedAtTheRangesStart() {
+        String text = "[[-.inf]";
+        NumberSyntaxException e = assertThrows(NumberSyntaxException.class, () -> JSON.parseLong(text, 2, 7));
+        assertEquals(Reason.INFINITY, e.reason());
+        assertEquals(2, e.index());
+        e = assertThrows(NumberSyntaxException.class, () -> JSON.parseDouble("x.nan", 1, 5));
+        assertEquals(Reason.NAN, e.reason());
+        assertEquals(1, e.index());
+        e = assertThrows(NumberSyntaxException.class, () -> JSON.parseBinary32(new StringBuilder("12.inf"), 2, 6));
+        assertEquals(Reason.INFINITY, e.reason());
+        assertEquals(2, e.index());
+        e = assertThrows(NumberSyntaxException.class, () -> NumberGrammar.JSON.parse(text, 2, 7));
+        assertEquals(Reason.INFINITY, e.reason());
+        assertEquals(2, e.index());
+        assertEquals(~2, NumberGrammar.JSON.scan(text, 2, 8));
+        assertEquals(~2, NumberGrammar.JSON.scan("[[.nan,", 2, 7));
+        assertEquals(~2, NumberGrammar.JSON.scan("[[.infi", 2, 7), "refused for its character, at the same index");
+        Long refused = NumberParser.builder(NumberGrammar.JSON).longRefusal(NumberRefusal.of(
+                (t, b, end, reason, index) -> reason == Reason.INFINITY && b == 2 ? (long) index : -1L,
+                (t, b, end, constraint, bound) -> -1L, (t, b, end, limit, bound, index) -> -1L)).build()
+                .parseLong(text, 2, 7);
+        assertEquals(2L, refused, "a refusal bound on the builder is given the index into the caller's text");
+    }
+
+    /** The length is judged first, and the two reasons before a constraint of the value. */
+    @Test
+    void aSpecialValuesReasonFollowsTheLengthAndPrecedesTheValuesConstraints() {
+        NumberParser least = NumberParser.builder(NumberGrammar.builder().minLength(5).build()).build();
+        NumberConstraintException e = assertThrows(NumberConstraintException.class, () -> least.parseDouble(".nan"));
+        assertEquals(Constraint.MIN_LENGTH, e.constraint());
+        assertEquals(~0, NumberGrammar.builder().maxLength(4).build().scan(".infinity", 0, 9), "a scan holds no length");
     }
 
     @Test
