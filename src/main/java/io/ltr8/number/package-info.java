@@ -11,7 +11,9 @@
  * {@link io.ltr8.number.ComplexFormat} each read and write the host types of one family, an integer's, a decimal's, a
  * binary float's, a fraction's and a complex number's, under one set of options: each write writes the text its
  * read reads back to the value, and refuses what that read would refuse, each through a refusal the caller may give,
- * a {@link io.ltr8.number.ReadRefusal} and a {@link io.ltr8.number.WriteRefusal}. {@link io.ltr8.number.DecimalWriter}
+ * a {@link io.ltr8.number.ReadRefusal} and a {@link io.ltr8.number.WriteRefusal}; a read of a fraction or a complex
+ * number may be given a {@link io.ltr8.number.RationalValue} or a {@link io.ltr8.number.ComplexValue}, which makes a
+ * caller's own type of the parts read. {@link io.ltr8.number.DecimalWriter}
  * writes a {@link java.math.BigDecimal} as plain text to a number of places, rounded by a
  * {@link io.ltr8.number.DecimalRounding}. {@link io.ltr8.number.Rational} and {@link io.ltr8.number.Complex} are an
  * exact fraction and an exact complex number.

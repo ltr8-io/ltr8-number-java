@@ -4,6 +4,7 @@ import static io.ltr8.number.AllocationProbe.doubleSink;
 import static io.ltr8.number.AllocationProbe.floatSink;
 import static io.ltr8.number.AllocationProbe.longSink;
 import static io.ltr8.number.AllocationProbe.sink;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
@@ -18,7 +19,8 @@ import org.junit.jupiter.api.Test;
  * What the formats' reads and writes allocate, as {@link NumberParseAllocationTest} measures the parser's. A read of
  * an integer, of any width, and a write of one into a sink of room enough allocate nothing; a read of a binary float
  * allocates what the parser's read of its spelling does; and a refusal allocates nothing where the caller's refusal
- * answers an exception it holds. What a write of a binary float or a decimal allocates is printed and not held.
+ * answers an exception it holds. A read by a value function of two {@code long}s that builds nothing, and a write by
+ * two {@code long}s, allocate nothing. What a write of a binary float or a decimal allocates is printed and not held.
  */
 class FormatParseAllocationTest {
 
@@ -169,6 +171,72 @@ class FormatParseAllocationTest {
     private static final Rational TWO_THIRDS = new Rational(BigInteger.TWO.negate(), BigInteger.valueOf(3));
     private static final Complex PARTS = new Complex(new BigDecimal("3.5"), new BigDecimal("-2E+1"));
 
+    /** The parts a value function was last handed, and the one instance it answers: it builds nothing. */
+    private static long first;
+    private static long second;
+    private static final Object HELD_VALUE = new Object();
+    private static final RationalValue<Object> HELD_PARTS = new RationalValue<>() {
+        @Override
+        public Object of(BigInteger numerator, BigInteger denominator) {
+            return HELD_VALUE;
+        }
+
+        @Override
+        public Object of(long numerator, long denominator) {
+            first = numerator;
+            second = denominator;
+            return HELD_VALUE;
+        }
+    };
+    private static final ComplexValue<Object> HELD_COMPLEX = new ComplexValue<>() {
+        @Override
+        public Object of(BigDecimal real, BigDecimal imaginary) {
+            return HELD_VALUE;
+        }
+
+        @Override
+        public Object of(long real, long imaginary) {
+            first = real;
+            second = imaginary;
+            return HELD_VALUE;
+        }
+    };
+    private static final ComplexFormat GAUSSIANS = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER)
+            .build();
+    private static final String GAUSSIAN = "[3-4i,-9223372036854775808+9223372036854775807i]";
+    private static final String WIDE_FRACTION = "123456789012345678901234567890/7";
+
+    @Test
+    void aReadByAValueOfTwoLongsAndAWriteByPartsAllocateNothing() {
+        AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("RationalValue, ComplexValue, a write by parts");
+        ledger.none("readRational \"-2/3\" ranged, by a value of two longs",
+                () -> sink = FRACTIONS_ONLY.readRational(FRACTIONS, 1, 5, HELD_PARTS));
+        ledger.none("readRational \"1234567/7654321\" ranged, by a value of two longs",
+                () -> sink = FRACTIONS_ONLY.readRational(FRACTIONS, 6, 21, HELD_PARTS));
+        ledger.none("readComplex \"3-4i\" ranged, INTEGER, by a value of two longs",
+                () -> sink = GAUSSIANS.readComplex(GAUSSIAN, 1, 5, HELD_COMPLEX));
+        ledger.none("readComplex of two longs' ends ranged, INTEGER, by a value of two longs",
+                () -> sink = GAUSSIANS.readComplex(GAUSSIAN, 6, 47, HELD_COMPLEX));
+        ledger.none("write -2/3 by two longs", () -> {
+            SINK.setLength(0);
+            FRACTIONS_ONLY.write(SINK, -2L, 3L);
+        });
+        ledger.none("write -2/3 by two BigIntegers a long holds", () -> {
+            SINK.setLength(0);
+            FRACTIONS_ONLY.write(SINK, TWO_THIRDS.numerator(), TWO_THIRDS.denominator());
+        });
+        ledger.none("write 3-4i by two longs", () -> {
+            SINK.setLength(0);
+            GAUSSIANS.write(SINK, 3L, -4L);
+        });
+        ledger.none("write Long.MIN_VALUE+Long.MAX_VALUEi by two longs", () -> {
+            SINK.setLength(0);
+            COMPLEXES.write(SINK, Long.MIN_VALUE, Long.MAX_VALUE);
+        });
+        assertEquals(Long.MIN_VALUE, first);
+        assertEquals(Long.MAX_VALUE, second);
+    }
+
     @Test
     void aRationalAndAComplexNumberAllocateTheirValues() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("RationalFormat and ComplexFormat");
@@ -191,6 +259,10 @@ class FormatParseAllocationTest {
         ledger.sameAs("readComplex \"3.5-2e1i\" ranged", () -> sink = COMPLEXES.readComplex(FRACTIONS, 22, 30),
                 () -> sink = new Complex(PARSER.parseBigDecimal(FRACTIONS, 22, 25),
                         PARSER.parseBigDecimal(FRACTIONS, 26, 29).negate()));
+        System.out.printf("%-72s %6d%n", "readRational \"-2/3\" ranged by a value, a max judged, measured and not held",
+                AllocationProbe.bytesPerCall(() -> sink = RATIONALS.readRational(FRACTIONS, 1, 5, HELD_PARTS)));
+        System.out.printf("%-72s %6d%n", "readRational of 30 digits by a value, measured and not held",
+                AllocationProbe.bytesPerCall(() -> sink = FRACTIONS_ONLY.readRational(WIDE_FRACTION, HELD_PARTS)));
         System.out.printf("%-72s %6d%n", "write Complex 3.5-2e+1i, measured and not held",
                 AllocationProbe.bytesPerCall(() -> {
                     SINK.setLength(0);

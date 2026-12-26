@@ -201,6 +201,34 @@ final class Formats {
         return new BigInteger(digits.toString());
     }
 
+    /**
+     * The negated value of the decimal digits {@code [from, to)}, which a grammar has read, separators skipped, or 1
+     * where it is past a {@code long}'s: negated, so that {@link Long#MIN_VALUE}'s magnitude is held too.
+     */
+    static long negatedDigits(CharSequence text, int from, int to) {
+        long value = 0;
+        for (int i = from; i < to; i++) {
+            char c = NumberScanner.charAt(text, i);
+            if (c != '_') {
+                int digit = c - '0';
+                if (value < (Long.MIN_VALUE + digit) / 10) {
+                    return 1;
+                }
+                value = value * 10 - digit;
+            }
+        }
+        return value;
+    }
+
+    /** The characters of {@code value}'s text, its sign included. */
+    static int characters(long value) {
+        int characters = value < 0 ? 2 : 1;
+        for (long rest = value / 10; rest != 0; rest /= 10) {
+            characters++;
+        }
+        return characters;
+    }
+
     /** Whether {@code option} has more digits than an option may: {@value NumberConstraints#MOST_DIGITS}. */
     static boolean tooWide(BigInteger option) {
         // 10^1024 needs 3,402 bits: a value of fewer has 1,024 digits or fewer.

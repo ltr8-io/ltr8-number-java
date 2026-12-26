@@ -2,6 +2,7 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberGrammar.Rule;
+import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigInteger;
 import java.util.Objects;
 
@@ -25,6 +26,11 @@ import java.util.Objects;
  *
  * <p>The bounds and the step are {@link Rational}s, and are judged exactly, by cross-multiplication: a value is a
  * multiple of the step where the value divided by it is an integer.
+ *
+ * <p>A caller's own type is read by a {@link RationalValue} given at the read, which is handed the numerator and the
+ * denominator the read admits, and written by its parts, two {@code long}s or two {@link BigInteger}s. The value
+ * changes what is made of a fraction read, and nothing of what is admitted or refused. A write by parts refuses a
+ * denominator of zero or less, which no {@link Rational} holds, as the read refuses its text.
  */
 public final class RationalFormat {
 
@@ -55,7 +61,7 @@ public final class RationalFormat {
 
     /** As {@link #readRational(CharSequence, int, int)}, of the whole of {@code text}. */
     public Rational readRational(CharSequence text) {
-        return readRational(text, 0, Formats.length(text));
+        return read(text, 0, Formats.length(text), null);
     }
 
     /**
@@ -66,6 +72,31 @@ public final class RationalFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public Rational readRational(CharSequence text, int begin, int end) {
+        return read(text, begin, end, null);
+    }
+
+    /** As {@link #readRational(CharSequence, int, int, RationalValue)}, of the whole of {@code text}. */
+    public <T> T readRational(CharSequence text, RationalValue<T> value) {
+        return readRational(text, 0, Formats.length(text), value);
+    }
+
+    /**
+     * What {@code value} makes of the fraction {@code [begin, end)} of {@code text} names, its numerator and
+     * denominator as written. The text, the bounds and the step are judged as {@link #readRational(CharSequence)}
+     * judges them, and {@code value} is called only where they admit it.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is outside the bounds or the step
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     * @throws NullPointerException if {@code value} is null
+     */
+    public <T> T readRational(CharSequence text, int begin, int end, RationalValue<T> value) {
+        return read(text, begin, end, Objects.requireNonNull(value, "value"));
+    }
+
+    /** The read, by {@code value} or, where it is null, as the {@link Rational} judged. */
+    @SuppressWarnings("unchecked")
+    private <T> T read(CharSequence text, int begin, int end, RationalValue<T> value) {
         int refused = grammar.refusal(Rule.RATIONAL, text, begin, end);
         if (refused != NumberScanner.MATCH) {
             throw Formats.refuse(grammar, readRefusal, text, begin, end, refused);
@@ -76,13 +107,26 @@ public final class RationalFormat {
         while (NumberScanner.charAt(text, slash) != '/') {
             slash++;
         }
-        Rational value = new Rational(Formats.integer(text, s, slash, negative),
-                Formats.integer(text, slash + 1, end, false));
-        Constraint broken = judge(value);
+        long n = Formats.negatedDigits(text, s, slash);
+        long d = Formats.negatedDigits(text, slash + 1, end);
+        // A long holds both where each, negated, fits one, and a magnitude of 2^63 is a negative numerator.
+        boolean longs = n <= 0 && d <= 0 && d != Long.MIN_VALUE && (negative || n != Long.MIN_VALUE);
+        boolean judged = min != null || exclusiveMin != null || max != null || exclusiveMax != null
+                || multipleOf != null;
+        if (longs && !judged && value != null) {
+            return value.of(negative ? n : -n, -d);
+        }
+        BigInteger numerator = longs ? BigInteger.valueOf(negative ? n : -n) : Formats.integer(text, s, slash, negative);
+        BigInteger denominator = longs ? BigInteger.valueOf(-d) : Formats.integer(text, slash + 1, end, false);
+        Rational read = judged || value == null ? new Rational(numerator, denominator) : null;
+        Constraint broken = judged ? judge(read) : null;
         if (broken != null) {
             throw readRefusal.constraint(text, begin, end, broken, -1);
         }
-        return value;
+        if (value == null) {
+            return (T) read;
+        }
+        return longs ? value.of(negative ? n : -n, -d) : value.of(numerator, denominator);
     }
 
     /**
@@ -94,35 +138,71 @@ public final class RationalFormat {
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, Rational value) {
+        write(sink, value.numerator(), value.denominator(), value);
+    }
+
+    /**
+     * Appends {@code numerator}, a {@code /} and {@code denominator} to {@code sink}, which
+     * {@link #readRational(CharSequence, RationalValue)} reads back to the same two: the write of a caller's own type
+     * of fraction. A denominator of zero or less is refused as the read refuses its text, as the syntax
+     * {@code CHARACTER} at the denominator.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where the read would refuse the text or the value
+     * @throws NullPointerException if {@code sink}, {@code numerator} or {@code denominator} is null
+     */
+    public void write(StringBuilder sink, BigInteger numerator, BigInteger denominator) {
+        write(sink, Objects.requireNonNull(numerator, "numerator"), Objects.requireNonNull(denominator, "denominator"),
+                null);
+    }
+
+    /** The write of two BigIntegers, which {@code held} holds where it is not null. */
+    private void write(StringBuilder sink, BigInteger numerator, BigInteger denominator, Rational held) {
         Objects.requireNonNull(sink, "sink");
-        BigInteger numerator = value.numerator();
-        BigInteger denominator = value.denominator();
+        if (numerator.bitLength() < Long.SIZE && denominator.bitLength() < Long.SIZE) {
+            write(sink, numerator.longValue(), denominator.longValue(), held);
+            return;
+        }
         // Past 4 bits a digit of the bound, either part alone has more digits than the bound.
         if (numerator.bitLength() > 4L * grammar.maxLength || denominator.bitLength() > 4L * grammar.maxLength) {
             Formats.length(grammar, writeRefusal, Long.MAX_VALUE);
         }
-        boolean small = numerator.bitLength() < Long.SIZE && denominator.bitLength() < Long.SIZE;
-        long length = small ? digits(numerator.longValue()) + 1 + digits(denominator.longValue())
-                : numerator.toString().length() + 1 + denominator.toString().length();
-        Formats.length(grammar, writeRefusal, length);
-        Constraint broken = judge(value);
+        String n = numerator.toString();
+        String d = denominator.toString();
+        Formats.length(grammar, writeRefusal, n.length() + 1L + d.length());
+        if (denominator.signum() <= 0) {
+            throw writeRefusal.syntax(Reason.CHARACTER, n.length() + 1);
+        }
+        Constraint broken = judge(held != null ? held : new Rational(numerator, denominator));
         if (broken != null) {
             throw writeRefusal.constraint(broken, -1);
         }
-        if (small) {
-            sink.append(numerator.longValue()).append('/').append(denominator.longValue());
-        } else {
-            sink.append(numerator).append('/').append(denominator);
-        }
+        sink.append(n).append('/').append(d);
     }
 
-    /** The characters of {@code value}'s text, its sign included. */
-    private static int digits(long value) {
-        int digits = value < 0 ? 2 : 1;
-        for (long rest = value / 10; rest != 0; rest /= 10) {
-            digits++;
+    /**
+     * As {@link #write(StringBuilder, BigInteger, BigInteger)}, of a numerator and a denominator a {@code long}
+     * holds. Where the format has no bound and no step, it allocates nothing.
+     */
+    public void write(StringBuilder sink, long numerator, long denominator) {
+        write(Objects.requireNonNull(sink, "sink"), numerator, denominator, null);
+    }
+
+    /** The write of two {@code long}s, which {@code held} holds where it is not null. */
+    private void write(StringBuilder sink, long numerator, long denominator, Rational held) {
+        int numeratorLength = Formats.characters(numerator);
+        Formats.length(grammar, writeRefusal, numeratorLength + 1L + Formats.characters(denominator));
+        if (denominator <= 0) {
+            throw writeRefusal.syntax(Reason.CHARACTER, numeratorLength + 1);
         }
-        return digits;
+        if (min != null || exclusiveMin != null || max != null || exclusiveMax != null || multipleOf != null) {
+            Constraint broken = judge(held != null ? held : new Rational(BigInteger.valueOf(numerator),
+                    BigInteger.valueOf(denominator)));
+            if (broken != null) {
+                throw writeRefusal.constraint(broken, -1);
+            }
+        }
+        sink.append(numerator).append('/').append(denominator);
     }
 
     private Constraint judge(Rational value) {

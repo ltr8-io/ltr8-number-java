@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.ltr8.number.Complex;
+import io.ltr8.number.ComplexValue;
 import io.ltr8.number.ComplexFormat;
 import io.ltr8.number.DecimalFormat;
 import io.ltr8.number.FloatFormat;
@@ -16,11 +17,13 @@ import io.ltr8.number.NumberParserException;
 import io.ltr8.number.NumberSyntaxException;
 import io.ltr8.number.Rational;
 import io.ltr8.number.RationalFormat;
+import io.ltr8.number.RationalValue;
 import io.ltr8.number.ReadRefusal;
 import io.ltr8.number.WriteRefusal;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
@@ -500,5 +503,132 @@ class TsonTieTest {
                 ComplexComponent.FLOAT64)) {
             assertThrows(UnsupportedOperationException.class, () -> configure(new ComplexFacets(other)));
         }
+    }
+
+    // ---- a caller's own type, by a value function given at the read and a write by its accessors
+
+    /** A caller's own fraction of two longs, and one of two BigIntegers: no type of the library. */
+    record Fraction(long numerator, long denominator) {
+    }
+
+    record Ratio(BigInteger numerator, BigInteger denominator) {
+    }
+
+    /** A caller's own Gaussian integer. */
+    record Gaussian(long real, long imaginary) {
+    }
+
+    private static final RationalValue<Fraction> FRACTION = new RationalValue<>() {
+        @Override
+        public Fraction of(BigInteger numerator, BigInteger denominator) {
+            return new Fraction(numerator.longValueExact(), denominator.longValueExact());
+        }
+
+        @Override
+        public Fraction of(long numerator, long denominator) {
+            return new Fraction(numerator, denominator);
+        }
+    };
+
+    private static final ComplexValue<Gaussian> GAUSSIAN = new ComplexValue<>() {
+        @Override
+        public Gaussian of(BigDecimal real, BigDecimal imaginary) {
+            return new Gaussian(real.longValueExact(), imaginary.longValueExact());
+        }
+
+        @Override
+        public Gaussian of(long real, long imaginary) {
+            return new Gaussian(real, imaginary);
+        }
+    };
+
+    /**
+     * The read and the write of a caller's record {@code type} on {@code format}: the read with {@code value}, of the
+     * format's {@code *Value} type {@code valueType}, inserted at the tie, and the write by parts, the parts taken by
+     * the record's accessors. The read is found by the rule that names it, {@code read} and the name of the value's
+     * type less {@code Value}, and the write by the types of the record's components.
+     */
+    static Tie tie(Object format, Class<? extends Record> type, Class<?> valueType, Object value)
+            throws ReflectiveOperationException {
+        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+        Class<?> of = format.getClass();
+        String name = "read" + valueType.getSimpleName().replace("Value", "");
+        MethodType read = methodType(type, CharSequence.class);
+        MethodHandle whole = lookup.findVirtual(of, name, methodType(Object.class, CharSequence.class, valueType))
+                .bindTo(format);
+        MethodHandle slice = lookup.findVirtual(of, name, methodType(Object.class, CharSequence.class, int.class,
+                int.class, valueType)).bindTo(format);
+        RecordComponent[] components = type.getRecordComponents();
+        Class<?>[] parts = new Class<?>[components.length];
+        MethodHandle[] accessors = new MethodHandle[components.length];
+        for (int i = 0; i < components.length; i++) {
+            parts[i] = components[i].getType();
+            accessors[i] = MethodHandles.lookup().unreflect(components[i].getAccessor());
+        }
+        // write(StringBuilder, P, Q), each part from the record by its accessor, then the one record to both.
+        MethodHandle write = lookup.findVirtual(of, "write", methodType(void.class, StringBuilder.class, parts))
+                .bindTo(format);
+        write = MethodHandles.filterArguments(write, 1, accessors);
+        write = MethodHandles.permuteArguments(write, methodType(void.class, StringBuilder.class, type), 0, 1, 1);
+        return new Tie(MethodHandles.insertArguments(whole, 1, value).asType(read),
+                MethodHandles.insertArguments(slice, 3, value).asType(read.appendParameterTypes(int.class, int.class)),
+                write);
+    }
+
+    @Test
+    void twoFieldsOfACallersOwnTypesShareOneFormatEachByItsValue() throws Throwable {
+        RationalFacets unit = new RationalFacets(Optional.of(r(0, 1)), Optional.empty(), Optional.empty(),
+                Optional.of(r(1, 1)), Optional.of(r(1, 12)));
+        RationalFormat format = configure(unit);
+        Tie fraction = tie(format, Fraction.class, RationalValue.class, FRACTION);
+        Tie ratio = tie(format, Ratio.class, RationalValue.class, (RationalValue<Ratio>) Ratio::new);
+        assertEquals(methodType(Fraction.class, CharSequence.class), fraction.read().type());
+        assertEquals(methodType(Ratio.class, CharSequence.class, int.class, int.class), ratio.slice().type());
+        assertEquals(methodType(void.class, StringBuilder.class, Fraction.class), fraction.write().type());
+        assertEquals(methodType(void.class, StringBuilder.class, Ratio.class), ratio.write().type());
+        assertEquals(new Fraction(2, 4), (Fraction) fraction.read().invokeExact((CharSequence) "+2/4"));
+        assertEquals(new Ratio(BigInteger.TWO, BigInteger.valueOf(4)),
+                (Ratio) ratio.read().invokeExact((CharSequence) "+2/4"));
+        assertEquals(new Fraction(1, 3), (Fraction) fraction.slice().invokeExact((CharSequence) "[1/3]", 1, 4));
+        StringBuilder sink = new StringBuilder();
+        fraction.write().invokeExact(sink, new Fraction(1, 3));
+        sink.append(',');
+        ratio.write().invokeExact(sink, new Ratio(BigInteger.TEN.pow(20), BigInteger.TEN.pow(20).shiftLeft(2)));
+        assertEquals("1/3,100000000000000000000/400000000000000000000", sink.toString());
+        // The refusals are the format's, whichever type is read or written.
+        for (Tie tie : List.of(fraction, ratio)) {
+            assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                    () -> { Object unused = tie.read().invoke((CharSequence) "12/12"); }).constraint());
+        }
+        assertEquals(Constraint.MULTIPLE_OF, assertThrows(NumberConstraintException.class,
+                () -> { fraction.write().invokeExact(new StringBuilder(), new Fraction(1, 5)); }).constraint());
+        // A denominator of no fraction is refused as the read refuses its text.
+        NumberSyntaxException zero = assertThrows(NumberSyntaxException.class,
+                () -> { fraction.write().invokeExact(new StringBuilder(), new Fraction(1, 0)); });
+        assertEquals(NumberSyntaxException.Reason.CHARACTER, zero.reason());
+        assertEquals(2, zero.index());
+    }
+
+    @Test
+    void aGaussianIntegerAndAComplexShareOneFormat() throws Throwable {
+        ComplexFormat format = configure(new ComplexFacets(ComplexComponent.INTEGER));
+        Tie gaussian = tie(format, Gaussian.class, ComplexValue.class, GAUSSIAN);
+        Tie complex = tie(format, Complex.class);
+        assertEquals(methodType(Gaussian.class, CharSequence.class), gaussian.read().type());
+        assertEquals(methodType(void.class, StringBuilder.class, Gaussian.class), gaussian.write().type());
+        assertEquals(new Gaussian(3, -4), (Gaussian) gaussian.read().invokeExact((CharSequence) "+3-4i"));
+        assertEquals(new Gaussian(0, 1_000), (Gaussian) gaussian.read().invokeExact((CharSequence) "1_000i"));
+        assertEquals(new Complex(BigDecimal.valueOf(3), BigDecimal.valueOf(-4)),
+                (Complex) complex.read().invokeExact((CharSequence) "+3-4i"));
+        StringBuilder sink = new StringBuilder();
+        gaussian.write().invokeExact(sink, new Gaussian(Long.MIN_VALUE, 0));
+        assertEquals("-9223372036854775808+0i", sink.toString());
+        assertEquals(new Gaussian(Long.MIN_VALUE, 0), (Gaussian) gaussian.read().invokeExact((CharSequence) sink));
+        assertEquals(NumberSyntaxException.Reason.DECIMAL, assertThrows(NumberSyntaxException.class,
+                () -> { Gaussian unused = (Gaussian) gaussian.read().invokeExact((CharSequence) "1.5+2i"); }).reason());
+        // A part past a long the format admits, and the caller's type refuses.
+        assertThrows(ArithmeticException.class, () -> {
+            Gaussian unused = (Gaussian) gaussian.read().invokeExact((CharSequence) "9223372036854775808+1i");
+        });
     }
 }

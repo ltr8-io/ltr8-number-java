@@ -647,6 +647,36 @@ writes it, the imaginary part's sign always: `3+4i`, `0.50-0.25i`, `1e+3+0i`. An
 written plain. The grammar's complex has no special value and no hex float, so a complex number of binary floats, and
 one of fractions, has no format here.
 
+A caller's own type is read by a value function given at the read, a `RationalValue` or a `ComplexValue`, in place of
+the library's type, and written by its parts. The builder holds what is admitted and what a refusal throws, and the
+value function only what is made of a value admitted, so one format serves every type a caller reads with it:
+
+```java
+record Fraction(long numerator, long denominator) {}
+RationalValue<Fraction> fraction = new RationalValue<>() {
+    public Fraction of(long numerator, long denominator) { return new Fraction(numerator, denominator); }
+    public Fraction of(BigInteger numerator, BigInteger denominator) {
+        return new Fraction(numerator.longValueExact(), denominator.longValueExact());
+    }
+};
+Fraction f = steps.readRational("2/4", fraction);                // Fraction[numerator=2, denominator=4]
+steps.write(sink, f.numerator(), f.denominator());               // 2/4
+```
+
+A read calls the value once, for a text it admits, after the text, the bounds and the step are judged, and never for
+one it refuses, so a refusal is the same with a value function or without. It is handed a rational's numerator and
+denominator as written, the sign on the numerator, by `of(long, long)` where a `long` holds both and by
+`of(BigInteger, BigInteger)` otherwise; the first is by default the second, of each as a `BigInteger`. It is handed a
+complex number's parts as `BigDecimal`s, each of its scale as read, or, with `component(INTEGER)` and both parts within
+a `long`, by `of(long, long)`. `RationalValue.rational()` and `ComplexValue.complex()` are the values the reads of the
+library's types use.
+
+`write(sink, numerator, denominator)`, of two `long`s or two `BigInteger`s, and `write(sink, real, imaginary)`, of two
+`BigDecimal`s or two `long`s, write what the write of a `Rational` or a `Complex` of those parts writes, under the same
+rule and refusals. A denominator of zero or less, which no `Rational` holds, is refused as the read refuses its text:
+the syntax `CHARACTER`, at the denominator. A complex number's parts are any two that a `Complex` holds, so its write by
+parts refuses nothing that the write of a `Complex` does not.
+
 `NumberParser` reads, and writes nothing; `DecimalWriter`, below, rounds a decimal to a number of places, and is apart
 from the formats.
 
@@ -761,7 +791,10 @@ runs it, and `test` runs it.
 
 `FormatParseAllocationTest` holds the formats to the same, in the same task. A read of a `Rational` allocates its
 value and nothing beyond, and a write of one whose parts a `long` holds allocates nothing, where the format judges no
-bound; a read of a `Complex` allocates what reading its two parts as decimals does. A read of an integer, of any width, and
+bound; a read of a `Complex` allocates what reading its two parts as decimals does. A read by a value function whose
+`of(long, long)` builds nothing allocates nothing, where the parts are within a `long` and the format judges no bound or
+step, and so does a write by two `long`s; a complex number's parts are handed as `long`s with `component(INTEGER)`
+alone. A read of an integer, of any width, and
 a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
 `BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
 included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates

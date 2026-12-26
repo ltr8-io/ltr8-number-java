@@ -44,6 +44,13 @@ port; its patch is this port's own.
   held, and judged against `Rational` bounds and a step exactly. A complex number's parts are
   decimals, each read and written as `DecimalFormat` does, or integers with
   `component(INTEGER)`.
+- `RationalValue` and `ComplexValue`, on the same branch, given to a read of `RationalFormat` or
+  `ComplexFormat`, make a caller's own type of the parts that read admits, in place of a
+  `Rational` or a `Complex`; the format's options and refusals are unchanged by them. Each is
+  handed two `long`s where the parts fit one, and otherwise two `BigInteger`s or two
+  `BigDecimal`s. `write(sink, numerator, denominator)` and `write(sink, real, imaginary)` write a
+  caller's type by its parts, under the same rule; a denominator of zero or less is refused as the
+  read refuses its text.
 
 ## 1.0.0 - 2026-12-17
 

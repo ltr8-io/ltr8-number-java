@@ -34,7 +34,7 @@ class RationalComplexFormatTest {
     // ---- the oracle
 
     /** A rational's text: its numerator, a slash, its denominator, as it holds them. */
-    private static String rationalText(Rational value) {
+    static String rationalText(Rational value) {
         return value.numerator() + "/" + value.denominator();
     }
 
@@ -45,7 +45,7 @@ class RationalComplexFormatTest {
         return plain ? v.toPlainString() : v.toString().replace('E', 'e');
     }
 
-    private static String complexText(Complex value, boolean plain) {
+    static String complexText(Complex value, boolean plain) {
         return partText(value.real(), plain) + (value.imaginary().signum() < 0 ? "-" : "+")
                 + partText(value.imaginary().abs(), plain) + "i";
     }
@@ -119,7 +119,7 @@ class RationalComplexFormatTest {
 
     // ---- the values and the formats
 
-    private static List<Rational> rationals() {
+    static List<Rational> rationals() {
         Random random = new Random(SEED);
         List<Rational> values = new ArrayList<>();
         long[][] fixed = {{0, 1}, {0, 5}, {1, 1}, {-1, 1}, {1, 2}, {2, 4}, {-2, 3}, {1, 3}, {2, 6}, {5, 1}, {-5, 2},
@@ -137,7 +137,7 @@ class RationalComplexFormatTest {
         return values;
     }
 
-    private static List<Complex> complexes() {
+    static List<Complex> complexes() {
         Random random = new Random(SEED + 1);
         List<BigDecimal> parts = new ArrayList<>();
         for (String d : new String[] {"0", "0.0", "0.00", "0E+3", "0E-7", "0E-7000", "1", "-1", "3", "-4", "1.50",
@@ -158,7 +158,7 @@ class RationalComplexFormatTest {
         return values;
     }
 
-    private static List<Format> formats() {
+    static List<Format> formats() {
         Rational half = r(1, 2);
         List<Format> formats = new ArrayList<>(List.of(
             new Format("rational", RationalFormat.builder().build(), false),
@@ -197,7 +197,7 @@ class RationalComplexFormatTest {
         return formats;
     }
 
-    private static Rational r(long numerator, long denominator) {
+    static Rational r(long numerator, long denominator) {
         return new Rational(BigInteger.valueOf(numerator), BigInteger.valueOf(denominator));
     }
 
@@ -411,9 +411,15 @@ class RationalComplexFormatTest {
     @Test
     void eachFormatReadsAndWritesItsTypeByTheOneRule() {
         assertEquals(Set.of("Rational readRational(CharSequence)", "Rational readRational(CharSequence, int, int)",
-                "void write(StringBuilder, Rational)", "Builder builder()"), surface(RationalFormat.class));
+                "Object readRational(CharSequence, RationalValue)",
+                "Object readRational(CharSequence, int, int, RationalValue)", "void write(StringBuilder, Rational)",
+                "void write(StringBuilder, BigInteger, BigInteger)", "void write(StringBuilder, long, long)",
+                "Builder builder()"), surface(RationalFormat.class));
         assertEquals(Set.of("Complex readComplex(CharSequence)", "Complex readComplex(CharSequence, int, int)",
-                "void write(StringBuilder, Complex)", "Builder builder()"), surface(ComplexFormat.class));
+                "Object readComplex(CharSequence, ComplexValue)",
+                "Object readComplex(CharSequence, int, int, ComplexValue)", "void write(StringBuilder, Complex)",
+                "void write(StringBuilder, BigDecimal, BigDecimal)", "void write(StringBuilder, long, long)",
+                "Builder builder()"), surface(ComplexFormat.class));
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",
                 "Builder allowLeadingZeros(boolean)", "Builder minLength(int)", "Builder maxLength(int)",
                 "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");
