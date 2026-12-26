@@ -30,6 +30,17 @@ import java.util.OptionalDouble;
  * {@link #readFloat} answers it as a {@code float}: under binary64, only a value a {@code float} holds exactly, and
  * any other is refused as the limit {@link Limit#WIDTH}, before the bounds, as a narrower integer's read refuses past
  * its range. {@link #width()} says which, so that a caller that binds a read to a type knows before its first call.
+ * {@link #readBigDecimal} answers the exact decimal of the value read, so {@code 0.1} under binary64 is
+ * {@code 0.1000000000000000055511151231257827021181583404541015625}, and refuses NaN and the infinities, which no
+ * {@code BigDecimal} holds, as the syntax {@link NumberSyntaxException.Reason#CHARACTER CHARACTER} at the number's start,
+ * as a decimal read refuses their text.
+ *
+ * <p>So each width's reads hold, without a refusal of the type: under binary64, a {@code double} and a
+ * {@code BigDecimal} of any finite value, and a {@code float} only where it holds the value; under binary32, a
+ * {@code float}, a {@code double} and a {@code BigDecimal} of any finite value. Its writes take, without a refusal of
+ * the type: under binary64, a {@code double} and a {@code float}, widened, and a {@code BigDecimal} only where a
+ * {@code double} holds it exactly; under binary32, a {@code float}, and a {@code double} or a {@code BigDecimal} only
+ * where a {@code float} holds it exactly.
  *
  * <p>{@link #write(StringBuilder, double)} and {@link #write(StringBuilder, float)} append the fewest digits that read
  * back to the same value of the format's type, the nearest it of those, and of two as near the one whose last digit is
@@ -38,8 +49,10 @@ import java.util.OptionalDouble;
  * {@code 0.1f} is {@code 0.1}, and a {@code double} a {@code float} does not hold exactly is refused as the limit
  * {@link Limit#WIDTH}; under binary64 a {@code float} is the {@code double} it widens to, so {@code 0.1f} is
  * {@code 0.10000000149011612}. A negative zero is {@code -0}, NaN {@code .nan} and the infinities {@code .inf} and
- * {@code -.inf}. No hex float is written. A write refuses where the read would refuse that text, through the format's
- * {@link WriteRefusal}, and the sink is then as it was.
+ * {@code -.inf}. No hex float is written. {@link #write(StringBuilder, BigDecimal)} writes a decimal that a value of
+ * the format's type holds exactly, judged by its value and not its scale, as that value is written, so {@code 0.50} is
+ * {@code 0.5}; any other is refused as the limit {@link Limit#WIDTH}, whose bound is the width in bits. A write refuses
+ * where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it was.
  *
  * <p>{@link #readString} judges a text as the read of the format's type does and answers it as given, and
  * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
@@ -349,6 +362,31 @@ public final class FloatFormat implements NumberFormat {
         return value;
     }
 
+    /** As {@link #readBigDecimal(CharSequence, int, int)}, of the whole of {@code text}. */
+    public BigDecimal readBigDecimal(CharSequence text) {
+        return readBigDecimal(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The exact decimal of the value {@link #readDouble(CharSequence, int, int)} reads of {@code [from, to)} of
+     * {@code text}: under binary64, {@code 0.1} is {@code 0.1000000000000000055511151231257827021181583404541015625},
+     * and a zero, negative or not, is {@code 0}. Its scale is 0 for an integral value, {@code 100} and not
+     * {@code 1E+2}, and otherwise the fewest places that hold it.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is outside the bounds, and where
+     *         the value is NaN or an infinity, which no {@code BigDecimal} holds: the syntax
+     *         {@link NumberSyntaxException.Reason#CHARACTER CHARACTER} at {@code from}, the number's start
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public BigDecimal readBigDecimal(CharSequence text, int from, int to) {
+        double value = readDouble(text, from, to);
+        if (!Double.isFinite(value)) {
+            throw readRefusal.syntax(text, from, to, this, NumberSyntaxException.Reason.CHARACTER, from);
+        }
+        return new BigDecimal(value);
+    }
+
     /**
      * Whether the format reads hex floats and {@code [from, to)} opens as one does, {@code 0x} after an optional sign:
      * the hex float's own grammar then judges it, so that its refusal is the hex float's.
@@ -461,6 +499,26 @@ public final class FloatFormat implements NumberFormat {
         }
     }
 
+    /** As {@link #tryReadBigDecimal(CharSequence, int, int)}, of the whole of {@code text}. */
+    public Optional<BigDecimal> tryReadBigDecimal(CharSequence text) {
+        return tryReadBigDecimal(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readBigDecimal(CharSequence, int, int)} answers, and empty where it would refuse, NaN and the
+     * infinities among them, with no exception made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public Optional<BigDecimal> tryReadBigDecimal(CharSequence text, int from, int to) {
+        try {
+            double value = toDouble(checks, text, from, to);
+            return judge(value) == null && Double.isFinite(value) ? Optional.of(new BigDecimal(value)) : Optional.empty();
+        } catch (Formats.Refused refused) {
+            return Optional.empty();
+        }
+    }
+
     /** {@code parser}'s read of {@code [from, to)} to the format's type, a binary32 widened. */
     private double toDouble(NumberParser parser, CharSequence text, int from, int to) {
         boolean hex = hexPrefixed(text, from, to);
@@ -521,6 +579,46 @@ public final class FloatFormat implements NumberFormat {
         }
     }
 
+    /**
+     * Appends the text of {@code value}, where a value of the format's type holds it exactly, judged by its value and
+     * not its scale: the text {@link #write(StringBuilder, double)} writes of that value, which
+     * {@link #readBigDecimal} reads back to the same value, so {@code 0.50} is {@code 0.5} and
+     * {@code 0.1000000000000000055511151231257827021181583404541015625} is {@code 0.1} under binary64.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where no value of the type holds {@code value} exactly, the limit
+     *         {@link Limit#WIDTH} of the width in bits, {@code 0.1} among them, or the read would refuse the text or
+     *         the value; the refusal is handed {@code value} as it was given
+     * @throws NullPointerException if {@code sink} or {@code value} is null
+     */
+    public void write(StringBuilder sink, BigDecimal value) {
+        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
+    }
+
+    /**
+     * Whether a write of {@code value} would succeed: true exactly where the write would write it, and false where
+     * its refusal would be called. No refusal is called and nothing is written.
+     *
+     * @throws NullPointerException if {@code value} is null
+     */
+    public boolean isWritable(BigDecimal value) {
+        try {
+            write(null, value, Formats.QUIET);
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
+        }
+    }
+
+    private void write(StringBuilder sink, BigDecimal value, WriteRefusal refusal) {
+        Objects.requireNonNull(value, "value");
+        double held = binary32 ? value.floatValue() : value.doubleValue();
+        if (!Double.isFinite(held) || new BigDecimal(held).compareTo(value) != 0) {
+            throw refusal.limit(value, this, Limit.WIDTH, binary32 ? 32 : 64, 0);
+        }
+        write(sink, held, value, refusal);
+    }
+
     /** The write of {@code value} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
     private void write(StringBuilder sink, double value, WriteRefusal refusal) {
         if (Double.isNaN(value) || Double.isInfinite(value)) {
@@ -530,16 +628,25 @@ public final class FloatFormat implements NumberFormat {
         if (binary32 && !heldByFloat(value)) {
             throw refusal.limit(value, this, Limit.WIDTH, 32, 0);
         }
+        write(sink, value, null, refusal);
+    }
+
+    /**
+     * The write of {@code value}, finite and of the format's type, through {@code refusal}, which is handed
+     * {@code given} where a {@code BigDecimal} was given and {@code value} where it is null.
+     */
+    private void write(StringBuilder sink, double value, BigDecimal given, WriteRefusal refusal) {
         NumberText text = sink == null && !textJudged ? null : binary32
                 ? NumberText.ofFloat((float) value, grammar.exponentRefused)
                 : NumberText.ofDouble(value, grammar.exponentRefused);
         int refused = text == null ? NumberScanner.MATCH : Formats.text(grammar, text);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
+            throw given == null ? Formats.refused(grammar, refusal, this, value, refused, text.length())
+                    : Formats.refused(grammar, refusal, this, given, refused, text.length());
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, this, broken);
+            throw given == null ? refusal.constraint(value, this, broken) : refusal.constraint(given, this, broken);
         }
         if (sink != null) {
             text.appendTo(sink);

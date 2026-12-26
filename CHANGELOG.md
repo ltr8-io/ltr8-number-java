@@ -99,6 +99,11 @@ port; its patch is this port's own.
   a format writes and by parts: true exactly where the same format's write would succeed. A check
   and a try read of an integer or a float scan a text once, where a zero or a refused text was
   read a second time; an integer past a `long` is still scanned twice.
+- On the same branch, `FloatFormat` reads and writes a `BigDecimal`: `readBigDecimal` and
+  `tryReadBigDecimal` answer the exact decimal of the value of the width, and refuse NaN and the
+  infinities as the syntax `CHARACTER` at the number's start; `write(StringBuilder, BigDecimal)` and
+  `isWritable(BigDecimal)` take a decimal that a value of the width holds exactly, by its value and
+  not its scale, and refuse any other as the limit `WIDTH`, of bound 64 or 32.
 
 ## 1.0.0 - 2026-12-17
 

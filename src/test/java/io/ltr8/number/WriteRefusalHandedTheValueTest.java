@@ -260,6 +260,28 @@ class WriteRefusalHandedTheValueTest {
     }
 
     @Test
+    void aDecimalToAFloatFormatIsHandedAsItWasGivenAndNotAsTheFloatThatHoldsIt() {
+        Recording refusal = new Recording();
+        StringBuilder sink = new StringBuilder();
+        FloatFormat binary64 = FloatFormat.builder().max(1).writeRefusal(refusal).build();
+        BigDecimal above = new BigDecimal("1.50");
+        Handed handed = handed(refusal, sink, () -> binary64.write(sink, above));
+        assertHanded("Number", List.of(above), Constraint.MAX, List.of(), handed);
+        assertSame(above, handed.values().get(0));
+        BigDecimal tenth = new BigDecimal("0.1");
+        assertHanded("Number", List.of(tenth), Limit.WIDTH, List.of(64L, 0L), handed(refusal, sink,
+                () -> binary64.write(sink, tenth)));
+        FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).writeRefusal(refusal).build();
+        BigDecimal doubleTenth = new BigDecimal(0.1);
+        assertHanded("Number", List.of(doubleTenth), Limit.WIDTH, List.of(32L, 0L), handed(refusal, sink,
+                () -> binary32.write(sink, doubleTenth)));
+        FloatFormat shortest = FloatFormat.builder().maxLength(3).writeRefusal(refusal).build();
+        BigDecimal wide = new BigDecimal("1234.50");
+        assertHanded("Number", List.of(wide), Constraint.MAX_LENGTH, List.of(6L, 3L), handed(refusal, sink,
+                () -> shortest.write(sink, wide)));
+    }
+
+    @Test
     void aFractionIsHandedItsTwoPartsAsTheyWereGiven() {
         Recording refusal = new Recording();
         StringBuilder sink = new StringBuilder();

@@ -38,7 +38,8 @@ public final class NumberLimitException extends NumberParserException {
          * In a {@code float} read of a {@link FloatFormat} of {@link FloatFormat.Width#BINARY64}, or a {@code double}
          * write to one of {@link FloatFormat.Width#BINARY32}, the value is not exactly a {@code float}: it needs the
          * wider type. The bound is 32, the width in bits of the type that does not hold it, and the index is the
-         * number's first character on a read.
+         * number's first character on a read. In a {@code BigDecimal} write to a {@link FloatFormat}, no value of its
+         * width holds the decimal exactly, and the bound is that width, 32 or 64.
          */
         WIDTH
     }

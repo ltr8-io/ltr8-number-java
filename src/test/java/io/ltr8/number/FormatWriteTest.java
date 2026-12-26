@@ -1024,10 +1024,11 @@ class FormatWriteTest {
         assertEquals(union(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)",
                 "Builder builder()")), checks("Optional BigDecimal")), operations(DecimalFormat.class,
                 checksOfValues("BigDecimal")));
-        assertEquals(union(union(reads("float", "double"), Set.of("void write(StringBuilder, float)",
-                "void write(StringBuilder, double)", "Builder builder()")),
-                checks("OptionalDouble Float", "OptionalDouble Double")), operations(FloatFormat.class,
-                checksOfValues("float", "double")));
+        // A float format reads and writes a BigDecimal too: the exact decimal of a value of its width.
+        assertEquals(union(union(reads("float", "double", "BigDecimal"), Set.of("void write(StringBuilder, float)",
+                "void write(StringBuilder, double)", "void write(StringBuilder, BigDecimal)", "Builder builder()")),
+                checks("OptionalDouble Float", "OptionalDouble Double", "Optional BigDecimal")),
+                operations(FloatFormat.class, checksOfValues("float", "double", "BigDecimal")));
         for (Class<?> format : List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class,
                 RationalFormat.class, ComplexFormat.class)) {
             readsEachOption(format);

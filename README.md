@@ -609,6 +609,18 @@ and written in the `float`'s own fewest digits where one does; a write of a `flo
 judge a text as the read of the format's own type does. A hex float is read as `parseHexFloat32` or `parseHexFloat`
 reads it, by the width, and a special value is the same in each.
 
+A float format reads and writes a `BigDecimal` too, for a caller that holds a float's value as a decimal.
+`readBigDecimal` answers the exact decimal of the value of the width a text rounds to, so `0.1` under `BINARY64` is
+`0.1000000000000000055511151231257827021181583404541015625`, of scale 0 where the value is integral; NaN and the
+infinities, which no `BigDecimal` holds, are refused as the syntax `CHARACTER` at the number's start, as a decimal
+read refuses their text. `write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width holds it
+exactly, judged by its value and not its scale, as that value is written, so `0.50` is `0.5`; any other is refused as
+the limit `WIDTH`, whose bound is the width in bits, 64 or 32, and its refusal is handed the `BigDecimal` as it was
+given. `tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds, without a refusal of the
+type: under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float` only where it holds the
+value; under `BINARY32`, all three read; a write takes a `double` and a `float` under `BINARY64`, and a `float` under
+`BINARY32`, and any other only where the width holds it exactly.
+
 `refuseSubnormal` and `refuseNegativeZero`, each off until given, refuse a subnormal and a negative zero, as the
 constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value of the width, after the bounds and so
 after `refuseOverflow`, and only where the bounds admit it. A subnormal is a value of no zero below the width's least
