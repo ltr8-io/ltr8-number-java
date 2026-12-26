@@ -96,7 +96,7 @@ class PublicSurfaceTest {
         assertEquals(List.of("HALF_EVEN", "HALF_AWAY_FROM_ZERO"),
                 Arrays.stream(DecimalRounding.values()).map(Enum::name).toList());
         assertEquals(List.of("MIN_LENGTH", "MAX_LENGTH", "REFUSE_OVERFLOW", "MIN", "EXCLUSIVE_MIN", "MAX",
-                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS"),
+                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS", "REFUSE_SUBNORMAL", "REFUSE_NEGATIVE_ZERO"),
                 Arrays.stream(NumberConstraintException.Constraint.values()).map(Enum::name).toList());
         assertEquals(List.of("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE"),
                 Arrays.stream(NumberSyntaxException.Reason.values()).map(Enum::name).toList());
@@ -135,7 +135,7 @@ class PublicSurfaceTest {
         assertEquals(Set.of("constraint()", "bound()"), publicMethods(NumberConstraintException.class));
         assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
         assertEquals(Set.of(), publicMethods(NumberParserException.class));
-        assertEquals(List.of("EXPONENT", "RANGE"),
+        assertEquals(List.of("EXPONENT", "RANGE", "WIDTH"),
                 Arrays.stream(NumberLimitException.Limit.values()).map(Enum::name).toList());
     }
 }

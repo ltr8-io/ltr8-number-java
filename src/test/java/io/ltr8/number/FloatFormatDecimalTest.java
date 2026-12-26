@@ -1,0 +1,110 @@
+package io.ltr8.number;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.ltr8.number.NumberConstraintException.Constraint;
+import io.ltr8.number.NumberLimitException.Limit;
+import io.ltr8.number.NumberSyntaxException.Reason;
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.SplittableRandom;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A float format reads a {@code BigDecimal}, the exact decimal of the value of its width a text rounds to, and writes
+ * one that a value of its width holds exactly, by that value and not its scale; NaN and the infinities, which no
+ * {@code BigDecimal} holds, are refused as the syntax {@code CHARACTER} at the number's start.
+ */
+class FloatFormatDecimalTest {
+
+    private static final FloatFormat BINARY64 = FloatFormat.STANDARD;
+    private static final FloatFormat BINARY32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).build();
+
+    private static String written(FloatFormat format, BigDecimal value) {
+        StringBuilder sink = new StringBuilder();
+        format.write(sink, value);
+        return sink.toString();
+    }
+
+    @Test
+    void aReadAnswersTheExactDecimalOfTheValueOfItsWidth() {
+        assertEquals(new BigDecimal(0.1), BINARY64.readBigDecimal("0.1"));
+        assertEquals("0.1000000000000000055511151231257827021181583404541015625",
+                BINARY64.readBigDecimal("0.1").toPlainString());
+        assertEquals(new BigDecimal((double) 0.1f), BINARY32.readBigDecimal("0.1"));
+        assertEquals(new BigDecimal("100"), BINARY64.readBigDecimal("1e2"), "an integral value of scale 0");
+        assertEquals(BigDecimal.ZERO, BINARY64.readBigDecimal("-0.0"), "no BigDecimal is a negative zero");
+        assertEquals(new BigDecimal("0.5"), BINARY64.readBigDecimal("[0.50]", 1, 5));
+        assertEquals(Optional.of(new BigDecimal("0.5")), BINARY64.tryReadBigDecimal("0.50"));
+        assertEquals(Optional.empty(), BINARY64.tryReadBigDecimal("x"));
+        FloatFormat bounded = FloatFormat.builder().max(1).build();
+        assertEquals(Constraint.MAX, assertThrows(NumberConstraintException.class,
+                () -> bounded.readBigDecimal("1.5")).constraint());
+        assertEquals(Optional.empty(), bounded.tryReadBigDecimal("1.5"));
+    }
+
+    @Test
+    void aReadRefusesNanAndTheInfinitiesWhichNoDecimalHolds() {
+        FloatFormat specials = FloatFormat.builder().allowNan(true).allowInfinity(true).build();
+        for (String text : new String[] {".nan", ".inf", "-.inf", "+.infinity"}) {
+            String ranged = "[" + text + "]";
+            NumberSyntaxException e = assertThrows(NumberSyntaxException.class,
+                    () -> specials.readBigDecimal(ranged, 1, ranged.length() - 1), text);
+            assertEquals(Reason.CHARACTER, e.reason(), text);
+            assertEquals(1, e.index(), "the number's start, from the text's start: " + text);
+            assertEquals(Optional.empty(), specials.tryReadBigDecimal(text), text);
+        }
+        assertTrue(specials.isValid(".nan"), "the format reads it, as a double");
+    }
+
+    @Test
+    void aWriteWritesADecimalItsWidthHoldsAsThatValueIsWritten() {
+        assertEquals("0.5", written(BINARY64, new BigDecimal("0.50")), "by its value, not its scale");
+        assertEquals("0.1", written(BINARY64, new BigDecimal(0.1)));
+        assertEquals("0", written(BINARY64, new BigDecimal("0.000")));
+        assertEquals("1e+21", written(BINARY64, new BigDecimal("1e21")));
+        assertEquals("0.1", written(BINARY32, new BigDecimal((double) 0.1f)));
+        assertEquals("16777216", written(BINARY32, new BigDecimal("16777216")));
+        assertEquals(Limit.WIDTH, assertThrows(NumberLimitException.class,
+                () -> written(BINARY32, new BigDecimal("16777217"))).limit(), "past a float's 24 bits");
+        for (String refused : new String[] {"0.1", "1e400", "-1e400", "1e-400", "1.00000000000000000001"}) {
+            NumberLimitException e = assertThrows(NumberLimitException.class,
+                    () -> written(BINARY64, new BigDecimal(refused)), refused);
+            assertEquals(Limit.WIDTH, e.limit());
+            assertEquals(64, e.bound());
+            assertFalse(BINARY64.isWritable(new BigDecimal(refused)), refused);
+        }
+        assertEquals(32, assertThrows(NumberLimitException.class, () -> written(BINARY32, new BigDecimal(0.1)))
+                .bound());
+        StringBuilder sink = new StringBuilder("x");
+        assertThrows(NumberLimitException.class, () -> BINARY64.write(sink, new BigDecimal("0.1")));
+        assertEquals("x", sink.toString(), "a refused write appends nothing");
+        assertThrows(NullPointerException.class, () -> BINARY64.write(new StringBuilder(), (BigDecimal) null));
+        assertThrows(NullPointerException.class, () -> BINARY64.isWritable((BigDecimal) null));
+    }
+
+    @Test
+    void aDecimalReadIsWrittenBackToTheSameValueAndADecimalWrittenIsReadBack() {
+        SplittableRandom random = new SplittableRandom(99);
+        for (int i = 0; i < 20_000; i++) {
+            double d = Double.longBitsToDouble(random.nextLong());
+            float f = Float.intBitsToFloat(random.nextInt());
+            for (FloatFormat format : new FloatFormat[] {BINARY64, BINARY32}) {
+                double value = format == BINARY32 ? f : d;
+                if (!Double.isFinite(value)) {
+                    continue;
+                }
+                BigDecimal exact = new BigDecimal(value);
+                assertTrue(format.isWritable(exact), () -> exact.toString());
+                String text = written(format, exact);
+                assertEquals(0, format.readBigDecimal(text).compareTo(exact), text);
+                assertEquals(exact, format.readBigDecimal(text), "the read's own scale: " + text);
+                assertEquals(Double.doubleToRawLongBits(value == 0 ? 0.0 : value),
+                        Double.doubleToRawLongBits(format.readDouble(text)), text);
+            }
+        }
+    }
+}

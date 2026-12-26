@@ -245,6 +245,7 @@ class HubVectorsTest {
         return switch (limit) {
             case RANGE -> text.startsWith("-") ? Long.MIN_VALUE : Long.MAX_VALUE;
             case EXPONENT -> text.toLowerCase(Locale.ROOT).contains("e-") ? -6_176 : 6_144;
+            case WIDTH -> 32;
         };
     }
 
@@ -254,7 +255,8 @@ class HubVectorsTest {
             case MIN_LENGTH -> HubSuite.integer(c.option("min_length"));
             case MAX_LENGTH -> c.option("max_length") == null ? 128 : HubSuite.integer(c.option("max_length"));
             case MAX_INTEGER_DIGITS -> HubSuite.integer(c.option("max_integer_digits"));
-            case REFUSE_OVERFLOW, MIN, EXCLUSIVE_MIN, MAX, EXCLUSIVE_MAX, MULTIPLE_OF -> -1;
+            case REFUSE_OVERFLOW, MIN, EXCLUSIVE_MIN, MAX, EXCLUSIVE_MAX, MULTIPLE_OF, REFUSE_SUBNORMAL,
+                    REFUSE_NEGATIVE_ZERO -> -1;
         };
     }
 

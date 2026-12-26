@@ -113,10 +113,14 @@ public final class NumberGrammar {
     final boolean leadingPoint;
     final boolean separators;
     final boolean radixPrefixes;
+    /** Whether either special value is read: {@link #nan} or {@link #infinity}. */
     final boolean specialValues;
+    /** Whether {@code .nan} is read, and whether an infinity is: one switch sets both but in a {@link FloatFormat}. */
+    final boolean nan;
+    final boolean infinity;
     final boolean leadingZeros;
     final boolean exponentRefused;
-    private final int minLength;
+    final int minLength;
     /** The most code points of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
     /** Whether any bound on digits is set. */
@@ -148,7 +152,9 @@ public final class NumberGrammar {
         this.leadingPoint = builder.leadingPoint;
         this.separators = builder.separators;
         this.radixPrefixes = builder.radixPrefixes;
-        this.specialValues = builder.specialValues;
+        this.nan = builder.nan;
+        this.infinity = builder.infinity;
+        this.specialValues = nan || infinity;
         this.leadingZeros = builder.leadingZeros;
         this.exponentRefused = builder.exponentRefused;
         this.minLength = builder.minLength;
@@ -398,7 +404,8 @@ public final class NumberGrammar {
         private boolean leadingPoint;
         private boolean separators;
         private boolean radixPrefixes;
-        private boolean specialValues;
+        private boolean nan;
+        private boolean infinity;
         private boolean leadingZeros;
         private boolean exponentRefused;
         private int minLength;
@@ -436,7 +443,15 @@ public final class NumberGrammar {
 
         /** Whether {@code .nan}, {@code .inf} and {@code .infinity} are numbers, an infinity signed or not. */
         public Builder allowSpecialValues(boolean allow) {
-            specialValues = allow;
+            nan = allow;
+            infinity = allow;
+            return this;
+        }
+
+        /** As {@link #allowSpecialValues}, of {@code .nan} and of the infinities apart. */
+        Builder specialValues(boolean allowNan, boolean allowInfinity) {
+            nan = allowNan;
+            infinity = allowInfinity;
             return this;
         }
 

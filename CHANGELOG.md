@@ -29,6 +29,86 @@ port; its patch is this port's own.
 - `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
   refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
   no longer compiles until it names the value; no read gives it.
+- `IntegerFormat`, `DecimalFormat` and `FloatFormat`, on an experiment branch for
+  ltr8-io/ltr8-io-standards#99, each read and write the host types of one family under one set of
+  options from its own builder: a `byte`, a `short`, an `int`, a `long` and a `BigInteger`; a
+  `BigDecimal`; a `float` and a `double`. A read is `read` and the type's name, whole or of a range,
+  and a write `write(StringBuilder, value)`. A write appends the text the read of that type reads
+  back to the same value, and refuses where that read would refuse the text, with the same refusal.
+  Nothing is rounded. A narrower integer's read is held to its type's range as the limit `RANGE`;
+  an exclusive bound is kept apart from an inclusive one; a float format allows NaN and the
+  infinities apart, and reads a hex float by the same read. `ReadRefusal` and `WriteRefusal`,
+  given to a builder, answer what a refused read or write throws. `NumberParser` is unchanged.
+- `RationalFormat` and `ComplexFormat`, on the same branch, read and write a `Rational` and a
+  `Complex` by the same rules. A rational is read and written as its numerator and denominator are
+  held, and judged against `Rational` bounds and a step exactly. A complex number's parts are
+  decimals, each read and written as `DecimalFormat` does, or integers with
+  `component(INTEGER)`.
+- `RationalValue` and `ComplexValue`, on the same branch, given to `readValue` of `RationalFormat`
+  or `ComplexFormat`, make a caller's own type of the parts that read admits, in place of a
+  `Rational` or a `Complex`; the format's options and refusals are unchanged by them. Each is
+  handed two `long`s where the parts fit one, and otherwise two `BigInteger`s or two
+  `BigDecimal`s. `write(sink, numerator, denominator)` and `write(sink, real, imaginary)` write a
+  caller's type by its parts, under the same rule; a denominator of zero or less is refused as the
+  read refuses its text.
+- On the same branch, a write's refusal is handed what the write was asked to write, first: 13
+  more methods of `WriteRefusal`, beside the three of a `String`'s text, one for each of `syntax`,
+  `constraint` and `limit` and each shape of value that can reach it, a `long`, a `double`, a
+  `Number`, two `long`s and two `Number`s; no limit refuses a `long` or two `long` parts. Each
+  answers what the method without the value answers until overridden, so a refusal of the three
+  alone is answered as before. A primitive is widened, and nothing is boxed; the library's own
+  exceptions hold nothing of the value.
+- On the same branch, every format has `violation(value)` for each type it writes, what a write of
+  the value would be refused for, with no text made; reads back each option it was built of; and
+  has `STANDARD`, the format of no option set. A `String` write's refusal is handed the text,
+  through three new methods of `WriteRefusal` that answer what the others do until overridden.
+  The formats name a range `from, to`. `IntegerFormat.readString` and `write(StringBuilder,
+  String)` try a `long` first.
+- On the same branch, `FloatFormat` is of one IEEE 754 type, its `width`, `BINARY64` until given or
+  `BINARY32`. A text and each bound, a `BigDecimal` or a `double`, are rounded once to it, and the
+  bounds, the overflow, a subnormal and a negative zero are judged in it. Under `BINARY64` a
+  `float` read answers only a value a `float` holds, and under `BINARY32` a `double` write writes
+  only one; any other is refused as the new limit `WIDTH`. A `switch` over
+  `NumberLimitException.Limit` with no `default` must name it. A `float` written to a `BINARY64`
+  format is the `double` it widens to.
+- On the same branch, `FloatFormat`'s `refuseSubnormal` and `refuseNegativeZero`, off until given,
+  refuse a subnormal of the value's type and a negative zero, on a read and on a write, as the
+  new constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged after the bounds. A
+  `switch` over `NumberConstraintException.Constraint` with no `default` must name the two.
+- On the same branch, every format reads and writes a `String`: `readString` judges a text by
+  every option and answers it as given, and `write(sink, String)` appends it as given where the
+  same read admits it. `isValid` answers whether the read of the format's widest type admits a
+  text, and `tryRead` and each type's name answer its read or empty, an `Optional`, an
+  `OptionalInt`, an `OptionalLong` or an `OptionalDouble`. Neither makes an exception or calls a
+  refusal for a text refused.
+- On the same branch, an alignment of the Java formats' surface, each a break of the branch's
+  earlier shape. Every method of `ReadRefusal` and `WriteRefusal` is handed the format that
+  refused, after what was read or written, as a `NumberFormat`, a new sealed interface the five
+  formats implement. A refusal of the text's length is `length`, a method of its own, handed the
+  count of code points and the bound in force, each a `long`, and is no longer a `constraint`,
+  which is handed no bound. A limit is handed the index on a write as on a read. No method of
+  either interface has a default: `ReadRefusal` has 4 methods and `WriteRefusal` 22, each of one
+  kind and one shape, and the three methods without the value are removed. Every index counts
+  from the start of the text. `minLength` and `maxLength` and each bound on digits take a `long`;
+  `minLength()` and `maxLength()` answer the bound in force, a `long`, and the bounds on digits an
+  `OptionalLong`, in place of an `OptionalInt`. `FloatFormat`'s `min()` and the other bounds
+  answer the decimal the builder was given, an `Optional<BigDecimal>`, and `roundedMin()` and the
+  others the bound rounded to the width; a `double` bound that is NaN or an infinity is refused at
+  `build()`.
+- On the same branch, `violation(value)` is replaced by `boolean isWritable(value)`, for every type
+  a format writes and by parts: true exactly where the same format's write would succeed. A check
+  and a try read of an integer or a float scan a text once, where a zero or a refused text was
+  read a second time; an integer past a `long` is still scanned twice.
+- On the same branch, `FloatFormat` reads and writes a `BigDecimal`: `readBigDecimal` and
+  `tryReadBigDecimal` answer the exact decimal of the value of the width, and refuse NaN and the
+  infinities as the syntax `CHARACTER` at the number's start; `write(StringBuilder, BigDecimal)` and
+  `isWritable(BigDecimal)` take a decimal that a value of the width holds exactly, by its value and
+  not its scale, and refuse any other as the limit `WIDTH`, of bound 64 or 32.
+- On the same branch, the tie test binds a format's reads, writes and checks by their signature
+  alone, and a surface test holds one read and one write of each host type in each plain shape.
+  The write rule is stated from the read's side, with its exception for a bound on the text's
+  length, and two cases this library has beyond it, the bounds on digits and an infinity read from
+  a finite text, are stated and held by a test of every text of the suite.
 
 ## 1.0.0 - 2026-12-17
 

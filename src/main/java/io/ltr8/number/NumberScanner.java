@@ -316,11 +316,11 @@ final class NumberScanner {
             return ~at;
         }
         int i = at + 1;
-        if (g.specialValues && is(t, i, end, 'i')) {
+        if (g.infinity && is(t, i, end, 'i')) {
             i = word(t, i, end, "inf");
             return i >= 0 && is(t, i, end, 'i') ? word(t, i, end, "inity") : i;
         }
-        if (g.specialValues && !signed && is(t, i, end, 'n')) {
+        if (g.nan && !signed && is(t, i, end, 'n')) {
             return word(t, i, end, "nan");
         }
         if (!g.leadingPoint) {

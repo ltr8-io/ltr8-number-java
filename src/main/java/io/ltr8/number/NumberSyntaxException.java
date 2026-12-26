@@ -3,10 +3,13 @@ package io.ltr8.number;
 /**
  * Thrown by a {@code parse} of {@link NumberGrammar}, and by {@link NumberRefusal#throwing()} in any read of
  * {@link NumberParser} given it, when a text is not of the grammar's form, or names a decimal or a special value
- * where the read's target takes none. {@link #reason()} and {@link #index()} say what was wrong and where, and are
- * the same in every port of this library; the message is for reading, and may change. It states the reason and the
- * index and holds nothing of the text, so that a refusal is safe to log; a caller that shows its text quotes it
- * itself.
+ * where the read's target takes none; and so by a read or a write of a format, {@link IntegerFormat},
+ * {@link DecimalFormat}, {@link FloatFormat}, {@link RationalFormat} or {@link ComplexFormat}, given no refusal of its
+ * own, a write when the text it would write is not of the format's form,
+ * with the reason and the index a read of that text gives, counted from the text's start. {@link #reason()} and
+ * {@link #index()} say what was wrong and where, and are the same in every port of this library; the message is for
+ * reading, and may change. It states the reason and the index and holds nothing of the text, so that a refusal is safe
+ * to log; a caller that shows its text quotes it itself.
  *
  * <p>An index counts from the start of the sequence given, so where a range of it was read the index is into the
  * caller's own buffer. Every character of the text before it is ASCII, so its offset into the text is the same counted
