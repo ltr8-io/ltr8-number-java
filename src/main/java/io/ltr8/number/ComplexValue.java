@@ -3,8 +3,8 @@ package io.ltr8.number;
 import java.math.BigDecimal;
 
 /**
- * Makes the value of a complex number a read admits, from its real and imaginary parts: given to a read of
- * {@link ComplexFormat} in place of {@link Complex}'s constructor, so that the caller decides what is built.
+ * Makes the value of a complex number a read admits, from its real and imaginary parts: given to
+ * {@link ComplexFormat#readValue} in place of {@link Complex}'s constructor, so that the caller decides what is built.
  * {@link #complex()} is one, and the one {@link ComplexFormat#readComplex(CharSequence)} reads with.
  *
  * <p>A read calls it once for a text it admits, after the text and each part are judged, and never for a text it

@@ -154,12 +154,12 @@ class FormatValueTest {
                 String ranged = expected(format, bracketed, 1, end);
                 switch (format.format()) {
                     case RationalFormat r -> {
-                        assertEquals(expected, answer(() -> r.readRational(text, FRACTION)), what);
-                        assertEquals(ranged, answer(() -> r.readRational(bracketed, 1, end, FRACTION)), what);
+                        assertEquals(expected, answer(() -> r.readValue(text, FRACTION)), what);
+                        assertEquals(ranged, answer(() -> r.readValue(bracketed, 1, end, FRACTION)), what);
                     }
                     case ComplexFormat c -> {
-                        assertEquals(expected, answer(() -> c.readComplex(text, PARTS)), what);
-                        assertEquals(ranged, answer(() -> c.readComplex(bracketed, 1, end, PARTS)), what);
+                        assertEquals(expected, answer(() -> c.readValue(text, PARTS)), what);
+                        assertEquals(ranged, answer(() -> c.readValue(bracketed, 1, end, PARTS)), what);
                     }
                     default -> throw new AssertionError(format);
                 }
@@ -176,25 +176,25 @@ class FormatValueTest {
         for (String text : List.of("-1/2", "1/3", "1/0", "x", "")) {
             String bracketed = "[" + text + "]";
             assertEquals(assertThrows(FormatWriteTest.Refused.class, () -> bounded.readRational(text)).getMessage(),
-                    assertThrows(FormatWriteTest.Refused.class, () -> bounded.readRational(text, counted)).getMessage());
+                    assertThrows(FormatWriteTest.Refused.class, () -> bounded.readValue(text, counted)).getMessage());
             assertEquals(assertThrows(FormatWriteTest.Refused.class, () -> bounded.readRational(bracketed, 1,
                     text.length() + 1)).getMessage(), assertThrows(FormatWriteTest.Refused.class,
-                    () -> bounded.readRational(bracketed, 1, text.length() + 1, counted)).getMessage());
+                    () -> bounded.readValue(bracketed, 1, text.length() + 1, counted)).getMessage());
         }
         assertEquals(0, calls[0]);
-        assertEquals(1, bounded.readRational("3/2", counted));
-        assertEquals(2, bounded.readRational("[30000000000000000000/2]", 1, 23, counted));
+        assertEquals(1, bounded.readValue("3/2", counted));
+        assertEquals(2, bounded.readValue("[30000000000000000000/2]", 1, 23, counted));
         ComplexFormat integers = ComplexFormat.builder().component(Component.INTEGER).readRefusal(READ).build();
         ComplexValue<Object> never = (real, imaginary) -> {
             throw new AssertionError("called");
         };
         for (String text : List.of("1.5+2i", "3+4", "1e2i", "99999999999999999999.5+1i")) {
             assertEquals(assertThrows(FormatWriteTest.Refused.class, () -> integers.readComplex(text)).getMessage(),
-                    assertThrows(FormatWriteTest.Refused.class, () -> integers.readComplex(text, never)).getMessage());
+                    assertThrows(FormatWriteTest.Refused.class, () -> integers.readValue(text, never)).getMessage());
         }
-        assertNull(RationalFormat.builder().build().readRational("1/2", (n, d) -> null), "a null is the read's result");
-        assertThrows(NullPointerException.class, () -> RationalFormat.builder().build().readRational("1/2", null));
-        assertThrows(NullPointerException.class, () -> ComplexFormat.builder().build().readComplex("1+2i", null));
+        assertNull(RationalFormat.builder().build().readValue("1/2", (n, d) -> null), "a null is the read's result");
+        assertThrows(NullPointerException.class, () -> RationalFormat.builder().build().readValue("1/2", null));
+        assertThrows(NullPointerException.class, () -> ComplexFormat.builder().build().readValue("1+2i", null));
     }
 
     /** The text a write appends, or its refusal; a refused write leaves the sink as it was. */
@@ -300,16 +300,16 @@ class FormatValueTest {
             return sink.toString();
         };
         for (String text : List.of("3-4i", "0+0i", "-9223372036854775808+9223372036854775807i", "-1-1i")) {
-            assertEquals(text, write.apply(integers.readComplex(text, money)));
+            assertEquals(text, write.apply(integers.readValue(text, money)));
         }
-        assertEquals(new Money(0, -4), integers.readComplex("-4i", money));
-        assertThrows(ArithmeticException.class, () -> integers.readComplex("9223372036854775808+0i", money),
+        assertEquals(new Money(0, -4), integers.readValue("-4i", money));
+        assertThrows(ArithmeticException.class, () -> integers.readValue("9223372036854775808+0i", money),
                 "a part past a long is the caller's to refuse");
         record Fraction(long numerator, long denominator) {
         }
         RationalFormat rationals = RationalFormat.builder().allowPlusSign(true).build();
         for (String text : List.of("+2/4", "-9223372036854775808/9223372036854775807", "0/1")) {
-            Fraction fraction = rationals.readRational(text, (n, d) -> new Fraction(n.longValueExact(),
+            Fraction fraction = rationals.readValue(text, (n, d) -> new Fraction(n.longValueExact(),
                     d.longValueExact()));
             StringBuilder sink = new StringBuilder();
             rationals.write(sink, fraction.numerator(), fraction.denominator());
@@ -337,6 +337,6 @@ class FormatValueTest {
         assertEquals("-3e0 4e0", parts.of(-3L, 4L));
         assertEquals(new Complex(BigDecimal.ONE, BigDecimal.TWO), ComplexValue.complex().of(1, 2));
         assertEquals(RationalFormat.builder().build().readRational("6/8"),
-                RationalFormat.builder().build().readRational("6/8", RationalValue.rational()));
+                RationalFormat.builder().build().readValue("6/8", RationalValue.rational()));
     }
 }

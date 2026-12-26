@@ -338,18 +338,18 @@ class FormatTextAndCheckTest {
             integers.tryReadInt(text);
             integers.tryReadLong(text);
             floats.tryReadFloat(text);
-            rationals.tryReadRational(text, (n, d) -> n);
-            complexes.tryReadComplex(text, (r, i) -> r);
+            rationals.tryReadValue(text, (n, d) -> n);
+            complexes.tryReadValue(text, (r, i) -> r);
         }
         assertEquals(0, counting.calls);
         assertTrue(integers.isValid("100") && !integers.isValid("101") && !integers.isValid("0x1"));
-        assertEquals(Optional.empty(), rationals.tryReadRational("1/2", (n, d) -> null), "a null is empty");
+        assertEquals(Optional.empty(), rationals.tryReadValue("1/2", (n, d) -> null), "a null is empty");
         assertEquals(Optional.of("3+4i"), complexes.tryReadString("3+4i"));
         assertEquals(OptionalInt.empty(), integers.tryReadByte("-129"));
         assertEquals(OptionalInt.of(-128), IntegerFormat.builder().build().tryReadByte("-128"));
         assertEquals(OptionalLong.of(0), IntegerFormat.builder().build().tryReadLong("-0"), "a value of 0 is read");
         assertEquals(OptionalDouble.of(-0.0), FloatFormat.builder().build().tryReadDouble("-0"));
         assertEquals(OptionalDouble.of(0.0), FloatFormat.builder().build().tryReadFloat("0"));
-        assertThrows(NullPointerException.class, () -> rationals.tryReadRational("1/2", null));
+        assertThrows(NullPointerException.class, () -> rationals.tryReadValue("1/2", null));
     }
 }

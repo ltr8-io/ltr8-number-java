@@ -411,19 +411,19 @@ class RationalComplexFormatTest {
     @Test
     void eachFormatReadsAndWritesItsTypeByTheOneRule() {
         Set<String> rationalFormat = new HashSet<>(Set.of("Rational readRational(CharSequence)",
-                "Rational readRational(CharSequence, int, int)", "Object readRational(CharSequence, RationalValue)",
-                "Object readRational(CharSequence, int, int, RationalValue)", "void write(StringBuilder, Rational)",
+                "Rational readRational(CharSequence, int, int)", "Object readValue(CharSequence, RationalValue)",
+                "Object readValue(CharSequence, int, int, RationalValue)", "void write(StringBuilder, Rational)",
                 "void write(StringBuilder, BigInteger, BigInteger)", "void write(StringBuilder, long, long)",
-                "Builder builder()", "Optional tryReadRational(CharSequence, RationalValue)",
-                "Optional tryReadRational(CharSequence, int, int, RationalValue)"));
+                "Builder builder()", "Optional tryReadValue(CharSequence, RationalValue)",
+                "Optional tryReadValue(CharSequence, int, int, RationalValue)"));
         rationalFormat.addAll(FormatWriteTest.checks("Optional Rational"));
         assertEquals(rationalFormat, surface(RationalFormat.class));
         Set<String> complexFormat = new HashSet<>(Set.of("Complex readComplex(CharSequence)",
-                "Complex readComplex(CharSequence, int, int)", "Object readComplex(CharSequence, ComplexValue)",
-                "Object readComplex(CharSequence, int, int, ComplexValue)", "void write(StringBuilder, Complex)",
+                "Complex readComplex(CharSequence, int, int)", "Object readValue(CharSequence, ComplexValue)",
+                "Object readValue(CharSequence, int, int, ComplexValue)", "void write(StringBuilder, Complex)",
                 "void write(StringBuilder, BigDecimal, BigDecimal)", "void write(StringBuilder, long, long)",
-                "Builder builder()", "Optional tryReadComplex(CharSequence, ComplexValue)",
-                "Optional tryReadComplex(CharSequence, int, int, ComplexValue)"));
+                "Builder builder()", "Optional tryReadValue(CharSequence, ComplexValue)",
+                "Optional tryReadValue(CharSequence, int, int, ComplexValue)"));
         complexFormat.addAll(FormatWriteTest.checks("Optional Complex"));
         assertEquals(complexFormat, surface(ComplexFormat.class));
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",

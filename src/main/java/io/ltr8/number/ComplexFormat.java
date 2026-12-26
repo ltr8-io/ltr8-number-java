@@ -118,9 +118,9 @@ public final class ComplexFormat {
         return (Complex) read(text, begin, end, readRefusal, ComplexValue.complex());
     }
 
-    /** As {@link #readComplex(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
-    public <T> T readComplex(CharSequence text, ComplexValue<T> value) {
-        return readComplex(text, 0, Formats.length(text), value);
+    /** As {@link #readValue(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
+    public <T> T readValue(CharSequence text, ComplexValue<T> value) {
+        return readValue(text, 0, Formats.length(text), value);
     }
 
     /**
@@ -134,7 +134,7 @@ public final class ComplexFormat {
      * @throws NullPointerException if {@code value} is null
      */
     @SuppressWarnings("unchecked")
-    public <T> T readComplex(CharSequence text, int begin, int end, ComplexValue<T> value) {
+    public <T> T readValue(CharSequence text, int begin, int end, ComplexValue<T> value) {
         return (T) read(text, begin, end, readRefusal, Objects.requireNonNull(value, "value"));
     }
 
@@ -183,23 +183,23 @@ public final class ComplexFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public Optional<Complex> tryReadComplex(CharSequence text, int begin, int end) {
-        return tryReadComplex(text, begin, end, ComplexValue.complex());
+        return tryReadValue(text, begin, end, ComplexValue.complex());
     }
 
-    /** As {@link #tryReadComplex(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
-    public <T> Optional<T> tryReadComplex(CharSequence text, ComplexValue<T> value) {
-        return tryReadComplex(text, 0, Formats.length(text), value);
+    /** As {@link #tryReadValue(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
+    public <T> Optional<T> tryReadValue(CharSequence text, ComplexValue<T> value) {
+        return tryReadValue(text, 0, Formats.length(text), value);
     }
 
     /**
-     * What {@link #readComplex(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse or
+     * What {@link #readValue(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse or
      * {@code value} answers null, with no exception made and no refusal called.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      * @throws NullPointerException if {@code value} is null
      */
     @SuppressWarnings("unchecked")
-    public <T> Optional<T> tryReadComplex(CharSequence text, int begin, int end, ComplexValue<T> value) {
+    public <T> Optional<T> tryReadValue(CharSequence text, int begin, int end, ComplexValue<T> value) {
         Object read = read(text, begin, end, null, Objects.requireNonNull(value, "value"));
         return read == Formats.FAULT ? Optional.empty() : Optional.ofNullable((T) read);
     }

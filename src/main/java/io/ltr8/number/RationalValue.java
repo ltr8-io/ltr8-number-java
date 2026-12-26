@@ -3,8 +3,8 @@ package io.ltr8.number;
 import java.math.BigInteger;
 
 /**
- * Makes the value of a fraction a read admits, from its numerator and denominator: given to a read of
- * {@link RationalFormat} in place of {@link Rational}'s constructor, so that the caller decides what is built.
+ * Makes the value of a fraction a read admits, from its numerator and denominator: given to
+ * {@link RationalFormat#readValue} in place of {@link Rational}'s constructor, so that the caller decides what is built.
  * {@link #rational()} is one, and the one {@link RationalFormat#readRational(CharSequence)} reads with.
  *
  * <p>A read calls it once for a text it admits, after the text is read and the format's options, the bounds and the

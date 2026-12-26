@@ -545,14 +545,14 @@ class TsonTieTest {
     /**
      * The read and the write of a caller's record {@code type} on {@code format}: the read with {@code value}, of the
      * format's {@code *Value} type {@code valueType}, inserted at the tie, and the write by parts, the parts taken by
-     * the record's accessors. The read is found by the rule that names it, {@code read} and the name of the value's
-     * type less {@code Value}, and the write by the types of the record's components.
+     * the record's accessors. The read is found by the rule that names it, {@code readValue}, and the format's value
+     * type, and the write by the types of the record's components.
      */
     static Tie tie(Object format, Class<? extends Record> type, Class<?> valueType, Object value)
             throws ReflectiveOperationException {
         MethodHandles.Lookup lookup = MethodHandles.publicLookup();
         Class<?> of = format.getClass();
-        String name = "read" + valueType.getSimpleName().replace("Value", "");
+        String name = "readValue";
         MethodType read = methodType(type, CharSequence.class);
         MethodHandle whole = lookup.findVirtual(of, name, methodType(Object.class, CharSequence.class, valueType))
                 .bindTo(format);

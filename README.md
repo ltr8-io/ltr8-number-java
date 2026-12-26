@@ -647,7 +647,7 @@ writes it, the imaginary part's sign always: `3+4i`, `0.50-0.25i`, `1e+3+0i`. An
 written plain. The grammar's complex has no special value and no hex float, so a complex number of binary floats, and
 one of fractions, has no format here.
 
-A caller's own type is read by a value function given at the read, a `RationalValue` or a `ComplexValue`, in place of
+A caller's own type is read by `readValue`, given a value function, a `RationalValue` or a `ComplexValue`, in place of
 the library's type, and written by its parts. The builder holds what is admitted and what a refusal throws, and the
 value function only what is made of a value admitted, so one format serves every type a caller reads with it:
 
@@ -659,7 +659,7 @@ RationalValue<Fraction> fraction = new RationalValue<>() {
         return new Fraction(numerator.longValueExact(), denominator.longValueExact());
     }
 };
-Fraction f = steps.readRational("2/4", fraction);                // Fraction[numerator=2, denominator=4]
+Fraction f = steps.readValue("2/4", fraction);                   // Fraction[numerator=2, denominator=4]
 steps.write(sink, f.numerator(), f.denominator());               // 2/4
 ```
 
@@ -705,8 +705,10 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
 - `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
   would refuse: an `Optional` of an object, an `OptionalLong` of a `long`, an `OptionalInt` of an `int`, a `short` and
   a `byte`, and an `OptionalDouble` of a `double` and a `float`, which a `double` holds exactly, since the JDK has no
-  optional of the three. The reads by a `RationalValue` or a `ComplexValue` have one too, which answers a null from
-  the value as empty. Nothing answers null.
+  optional of the three. `tryReadValue` is the try read of `readValue`, and answers a null from the value as empty.
+  Nothing answers null.
+- So one rule names every read: `read` and the name of a type the library answers, `readString` for text, and
+  `readValue` for a caller's value function, each with `tryRead` beside it.
 - A check and a try read make no exception and call no refusal for a text refused: they read through parsers whose
   refusals answer a value in place of throwing.
 

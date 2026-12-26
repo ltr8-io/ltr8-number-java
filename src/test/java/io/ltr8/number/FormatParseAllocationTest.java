@@ -211,13 +211,13 @@ class FormatParseAllocationTest {
     void aReadByAValueOfTwoLongsAndAWriteByPartsAllocateNothing() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("RationalValue, ComplexValue, a write by parts");
         ledger.none("readRational \"-2/3\" ranged, by a value of two longs",
-                () -> sink = FRACTIONS_ONLY.readRational(FRACTIONS, 1, 5, HELD_PARTS));
+                () -> sink = FRACTIONS_ONLY.readValue(FRACTIONS, 1, 5, HELD_PARTS));
         ledger.none("readRational \"1234567/7654321\" ranged, by a value of two longs",
-                () -> sink = FRACTIONS_ONLY.readRational(FRACTIONS, 6, 21, HELD_PARTS));
+                () -> sink = FRACTIONS_ONLY.readValue(FRACTIONS, 6, 21, HELD_PARTS));
         ledger.none("readComplex \"3-4i\" ranged, INTEGER, by a value of two longs",
-                () -> sink = GAUSSIANS.readComplex(GAUSSIAN, 1, 5, HELD_COMPLEX));
+                () -> sink = GAUSSIANS.readValue(GAUSSIAN, 1, 5, HELD_COMPLEX));
         ledger.none("readComplex of two longs' ends ranged, INTEGER, by a value of two longs",
-                () -> sink = GAUSSIANS.readComplex(GAUSSIAN, 6, 47, HELD_COMPLEX));
+                () -> sink = GAUSSIANS.readValue(GAUSSIAN, 6, 47, HELD_COMPLEX));
         ledger.none("write -2/3 by two longs", () -> {
             SINK.setLength(0);
             FRACTIONS_ONLY.write(SINK, -2L, 3L);
@@ -311,9 +311,9 @@ class FormatParseAllocationTest {
                 () -> sink = new Complex(PARSER.parseBigDecimal(FRACTIONS, 22, 25),
                         PARSER.parseBigDecimal(FRACTIONS, 26, 29).negate()));
         System.out.printf("%-72s %6d%n", "readRational \"-2/3\" ranged by a value, a max judged, measured and not held",
-                AllocationProbe.bytesPerCall(() -> sink = RATIONALS.readRational(FRACTIONS, 1, 5, HELD_PARTS)));
+                AllocationProbe.bytesPerCall(() -> sink = RATIONALS.readValue(FRACTIONS, 1, 5, HELD_PARTS)));
         System.out.printf("%-72s %6d%n", "readRational of 30 digits by a value, measured and not held",
-                AllocationProbe.bytesPerCall(() -> sink = FRACTIONS_ONLY.readRational(WIDE_FRACTION, HELD_PARTS)));
+                AllocationProbe.bytesPerCall(() -> sink = FRACTIONS_ONLY.readValue(WIDE_FRACTION, HELD_PARTS)));
         System.out.printf("%-72s %6d%n", "write Complex 3.5-2e+1i, measured and not held",
                 AllocationProbe.bytesPerCall(() -> {
                     SINK.setLength(0);
