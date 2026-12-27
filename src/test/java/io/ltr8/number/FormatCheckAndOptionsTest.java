@@ -305,8 +305,8 @@ class FormatCheckAndOptionsTest {
      * digits than it written out: {@code readBigInteger}, and the reads and checks that mirror it, refuse it
      * {@code MAX_LENGTH}; {@code readLong}, the narrower reads and their {@code tryRead} reads hold the bound to the
      * text and admit it where the value is of their type; and a write of the value they answer is refused. A byte's read
-     * never parts, and {@code 1E2} under 3 is 100 to every read. The behaviour stated, not a verdict endorsed:
-     * it is an open question whether the narrower reads should be held to the widest read's rule.
+     * never parts, and {@code 1E2} under 3 is 100 to every read. The narrower reads keep the hub's rule and are not
+     * held to the widest read's: the manager recommended keeping it, and the owner agreed on 2026-12-27.
      */
     @Test
     void underIntegralDecimalsTheLongReadsHoldMaxLengthToTheTextAndTheBigIntegerReadToTheDigits() {
