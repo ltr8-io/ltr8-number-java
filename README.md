@@ -491,7 +491,9 @@ float format's judge the value of its width the text rounds to, each bound round
 `build()` throws an `IllegalArgumentException` naming the options where they cannot hold together: a `multipleOf`
 that is not greater than zero, and options that admit no value: the lower bound greater than the upper, the two one
 value and either exclusive, or no multiple of `multipleOf` between them. Bounds that admit only fractions (`min` `0.2`,
-`max` `0.8`) are coherent for a decimal format. An integer's, a
+`max` `0.8`) are coherent for a decimal format, and so are an integer format's that leave a fraction and no integer
+(`exclusiveMin` 254, `exclusiveMax` 255), whose every read and write refuses by the bounds, as the hub's parser is
+built for them. An integer's, a
 decimal's and a fraction's option has at most 1,024 digits, and a decimal's an exponent, its `scale()` negated, of
 -8,192 to 8,192, and one past either is refused too.
 
@@ -710,10 +712,12 @@ written, so leading zeros count for nothing. The library's exception answers
 handed the `IntegerSize`. A size changes no answer of a value within it.
 
 `build()` refuses, with an `IllegalArgumentException` that names the option, a size of fewer than 1 bit or more than
-3,401, a `min`, `exclusiveMin`, `max`, `exclusiveMax` or `multipleOf` outside the size, and bounds and a step that,
-with the size, leave no value: an end of the size stands in for a bound not given, so `exclusiveMax(0)` under an
-unsigned size leaves none, and `min(1)` and `multipleOf(256)` under an unsigned size of 8 leave none. The step itself
-need not be within the size: `multipleOf(256)` alone under `IntegerSize.unsigned(8)` admits 0.
+3,401, a `min`, `exclusiveMin`, `max` or `exclusiveMax` outside the size, and bounds and a step that, with the size,
+leave no value: an end of the size stands in for a bound not given, so `exclusiveMax(0)` under an unsigned size leaves
+none, and `min(1)` and `multipleOf(256)` under an unsigned size of 8 leave none. The step itself is held to no size,
+only its multiples are: `multipleOf(256)` alone under `IntegerSize.unsigned(8)` builds, and admits 0. Bounds within
+the size that leave a fraction and no integer build, as they do with no size: `exclusiveMin(254)` and
+`exclusiveMax(255)` under `IntegerSize.unsigned(8)` make a format whose every read refuses by the bounds.
 
 `readUnsignedLong` and `readUnsignedInt` read the unsigned types of 64 and 32 bits, 0 to 2^64 - 1 and 0 to 2^32 - 1,
 and answer the value's bits in a `long` and an `int`, as `Long.parseUnsignedLong` does: `18446744073709551615` is
@@ -724,8 +728,10 @@ and under `IntegerSize.signed(8)` `-1` is `RANGE` and `-129` is `SIZE`. The boun
 value. `writeUnsigned(StringBuilder, long)` and `writeUnsigned(StringBuilder, int)` write such bits as the unsigned
 value, `isWritableUnsigned` beside each, and refuse where the unsigned read of their text would, writing nothing.
 
-A signed read or write is unchanged by any size: under `IntegerSize.unsigned(64)`, `readLong("18446744073709551615")`
-is `RANGE`, and `write(sink, -1L)` is refused `SIZE`, and never writes `18446744073709551615`. The signed and the
+A size never reinterprets the bits of a signed read or write: it judges the signed value, as it judges every value.
+So under `IntegerSize.unsigned(64)`, `readLong("18446744073709551615")` is the `long`'s `RANGE`, and
+`write(sink, -1L)` judges -1, which is outside the size, and is refused `SIZE`; it never writes
+`18446744073709551615`. The signed and the
 unsigned of each type have the same parameters and answer, `(CharSequence)long` and `(StringBuilder, long)void`, so a
 caller that binds a read or a write by its shape alone meets two and cannot tell them apart by the shape: it tells them
 apart by the name, `Unsigned` in it, or by a wrapper of its own.

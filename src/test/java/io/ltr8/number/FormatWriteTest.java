@@ -734,8 +734,13 @@ class FormatWriteTest {
         assertEquals("constraint EXCLUSIVE_MIN -1", read(floats, 1.0, "0"));
         assertEquals("constraint EXCLUSIVE_MIN -1", written(floats, -0.0), "a negative zero is zero");
         assertEquals("constraint EXCLUSIVE_MAX -1", written(floats, 1.0f));
-        assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().exclusiveMin(1).exclusiveMax(2)
-                .build());
+        // Bounds that leave a fraction and no integer make a format, as the hub's rule makes a parser of them, which
+        // refuses every value by the bound it breaks.
+        IntegerFormat fraction = IntegerFormat.builder().exclusiveMin(1).exclusiveMax(2).build();
+        assertEquals(Constraint.EXCLUSIVE_MIN, assertThrows(NumberConstraintException.class,
+                () -> fraction.readInt("1")).constraint());
+        assertEquals(Constraint.EXCLUSIVE_MAX, assertThrows(NumberConstraintException.class,
+                () -> fraction.readInt("2")).constraint());
         assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().min(5).exclusiveMax(5).build());
         assertThrows(IllegalArgumentException.class, () -> DecimalFormat.builder().exclusiveMin(BigDecimal.ONE)
                 .max(BigDecimal.ONE).build());

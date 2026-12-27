@@ -113,14 +113,15 @@ gains, loses and must change.
   bounds, and the bounds on digits do not move it. An infinity is compared as before, a NaN with no bound is read
   under `allowNan`, a signed or misspelled NaN is refused as the grammar refuses it, and `refuseSubnormal` and
   `refuseNegativeZero` are no bounds.
-- Gained: the size of an integer (ltr8-io/ltr8-number#84). `IntegerFormat.Builder.size` takes an `IntegerSize`, a
-  record of `bits` and `signed`, made by `IntegerSize.signed(bits)` or `IntegerSize.unsigned(bits)`, unset until
-  given, and `IntegerFormat.size()` answers it as given. A signed size of N bits holds -2^(N-1) to 2^(N-1) - 1 and an
-  unsigned one 0 to 2^N - 1, and the size judges the value read, so `0xff` is 255. A value outside it is refused as the
-  constraint `SIZE` by every read, try read, check and write of every type, after the length, the form, the bounds on
-  digits and `DECIMAL`, and before the type's range, the bounds and the step. `build()` refuses a size of fewer than 1
-  or more than 3,401 bits, a bound or a step outside the size, and bounds that leave no value inside it. With no size,
-  every answer is as before.
+- Gained: the size of an integer (ltr8-io/ltr8-number#84). `IntegerFormat.Builder.size` takes an `IntegerSize`, a record
+  of `bits` and `signed`, made by its canonical constructor, `new IntegerSize(bits, signed)`, or by
+  `IntegerSize.signed(bits)` or `IntegerSize.unsigned(bits)`, unset until given, and `IntegerFormat.size()` answers it
+  as given. A signed size of N bits holds -2^(N-1) to 2^(N-1) - 1 and an unsigned one 0 to 2^N - 1, and the size judges
+  the value read, so `0xff` is 255. A value outside it is refused as the constraint `SIZE` by every read, try read,
+  check and write of every type, after the length, the form, the bounds on digits and `DECIMAL`, and before the type's
+  range, the bounds and the step. `build()` refuses a size of fewer than 1 or more than 3,401 bits, a bound outside the
+  size, and bounds and a step that leave no value, or no multiple of the step, inside it; the step itself is held to no
+  size. With no size, every answer is as before.
 - Gained: `NumberConstraintException.Constraint.SIZE`, after `REFUSE_NEGATIVE_ZERO`, whose `bound()` is the bits, and
   `NumberConstraintException.signed()`, the size's signedness, false for every other constraint. No ordinal moves. A
   caller's `switch` over `Constraint` with no `default` no longer compiles until it names `SIZE`.
@@ -129,13 +130,19 @@ gains, loses and must change.
   bits in a `long` and an `int`; and `writeUnsigned(StringBuilder, long)` and `writeUnsigned(StringBuilder, int)`, with
   `isWritableUnsigned` of each, which write such bits as the unsigned value. A value past the unsigned range is the
   limit `RANGE`: of the figure 0 below it, and above it -1 for a `long`, the bits of 2^64 - 1, and 4294967295 for an
-  `int`. No size changes what the signed reads and writes answer.
+  `int`. A size never reinterprets the bits of a signed read or write: it judges the signed value, so under an
+  unsigned size of 64 bits `write(sink, -1L)` is refused `SIZE` and never writes `18446744073709551615`.
 - Must change: `IntegerFormat.ReadRefusal` and `IntegerFormat.WriteRefusal` each have a new method, `size`, with no
   default, handed the text, the format and the `IntegerSize`. A caller's own refusal no longer compiles until it
   implements it.
 - Must change: a caller that binds `IntegerFormat`'s reads and writes by their parameters and answer alone now meets
   two of each shape for a `long` and an `int`, `readLong` and `readUnsignedLong`, `write(StringBuilder, long)` and
   `writeUnsigned(StringBuilder, long)`, and tells them apart by the name.
+- Must change: `IntegerFormat.build()` builds bounds that leave a fraction and no integer, `exclusiveMin(254)` with
+  `exclusiveMax(255)`, with a size or without one, as 1.0.0's `NumberParser` did and the hub's rule has it; every read
+  and write of the format then refuses by the bounds. The formats' first form on `main` threw an
+  `IllegalArgumentException` for them, "the bounds leave no integer between them"; a caller that counted on that
+  refusal now gets a format.
 
 ## 1.0.0 - 2026-12-17
 

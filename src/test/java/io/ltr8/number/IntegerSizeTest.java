@@ -361,6 +361,25 @@ class IntegerSizeTest {
         }
     }
 
+    /** A value past 2^63 that is a bound's own is admitted by an inclusive bound and refused by an exclusive one. */
+    @Test
+    void anUnsignedValueAtABoundIsJudgedByTheBoundsKind() {
+        BigInteger end = BigInteger.ONE.shiftLeft(63).add(BigInteger.valueOf(7));
+        String text = end.toString();
+        long bits = end.longValue();
+        for (IntegerFormat format : List.of(IntegerFormat.builder().min(end).build(),
+                IntegerFormat.builder().max(end).build())) {
+            assertEquals(bits, format.readUnsignedLong(text));
+            assertEquals(OptionalLong.of(bits), format.tryReadUnsignedLong(text));
+            assertEquals("value " + text, written(s -> format.writeUnsigned(s, bits)));
+            assertTrue(format.isWritableUnsigned(bits));
+        }
+        assertEquals("EXCLUSIVE_MIN -1", answer(() -> IntegerFormat.builder().exclusiveMin(end).build()
+                .readUnsignedLong(text), v -> null));
+        assertEquals("EXCLUSIVE_MAX -1", answer(() -> IntegerFormat.builder().exclusiveMax(end).build()
+                .readUnsignedLong(text), v -> null));
+    }
+
     /** The hub's order: the length, the form, the bounds on digits, DECIMAL, the size, the range, the bounds. */
     @Test
     void aSizeIsJudgedInTheHubsOrder() {
@@ -416,6 +435,75 @@ class IntegerSizeTest {
         }
         assertEquals(List.of(-1L, 0L), List.of(IntegerFormat.builder().size(IntegerSize.signed(1)).build()
                 .readLong("-1"), IntegerFormat.builder().size(IntegerSize.signed(1)).build().readLong("0")));
+    }
+
+    /**
+     * A text past a {@code long} is judged against the size from its digits, against the end on its own side: within a
+     * size of 128 bits it is past the {@code long}, {@code RANGE}, and outside it {@code SIZE}, of each sign.
+     */
+    @Test
+    void aTextPastALongIsJudgedByTheDigitsOfTheEndOnItsSide() {
+        String twoTo64 = "18446744073709551616";
+        String twoTo127 = "170141183460469231731687303715884105728";
+        String twoTo128 = "340282366920938463463374607431768211456";
+        String belowTwoTo127 = "170141183460469231731687303715884105727";
+        String belowTwoTo128 = "340282366920938463463374607431768211455";
+        IntegerFormat u128 = IntegerFormat.builder().size(IntegerSize.unsigned(128)).build();
+        IntegerFormat s128 = IntegerFormat.builder().size(IntegerSize.signed(128)).build();
+        String above = "RANGE 9223372036854775807 at 0";
+        String below = "RANGE -9223372036854775808 at 0";
+        List<List<String>> rows = List.of(
+                List.of("u", twoTo64, above), List.of("u", "-" + twoTo64, "SIZE 128 false"),
+                List.of("u", belowTwoTo128, above), List.of("u", twoTo128, "SIZE 128 false"),
+                List.of("u", "-" + belowTwoTo128, "SIZE 128 false"),
+                List.of("s", twoTo64, above), List.of("s", "-" + twoTo64, below),
+                List.of("s", belowTwoTo127, above), List.of("s", twoTo127, "SIZE 128 true"),
+                List.of("s", "-" + twoTo127, below), List.of("s", "-" + belowTwoTo128.substring(0, 39), "SIZE 128 true"),
+                List.of("s", "-170141183460469231731687303715884105729", "SIZE 128 true"));
+        for (List<String> row : rows) {
+            IntegerFormat format = row.get(0).equals("u") ? u128 : s128;
+            assertEquals(row.get(2), answer(() -> format.readLong(row.get(1)), v -> null), row.toString());
+            assertEquals(row.get(2).replace("9223372036854775807", "2147483647")
+                    .replace("-9223372036854775808", "-2147483648"), answer(() -> format.readInt(row.get(1)), v -> null),
+                    row.toString());
+        }
+        assertEquals("RANGE -1 at 0", answer(() -> u128.readUnsignedLong(twoTo64), v -> null));
+        assertEquals("SIZE 128 false", answer(() -> u128.readUnsignedLong(twoTo128), v -> null));
+        assertEquals("RANGE 0 at 0", answer(() -> s128.readUnsignedLong("-" + twoTo64), v -> null));
+        assertEquals("SIZE 128 true", answer(() -> s128.readUnsignedLong(twoTo127), v -> null));
+    }
+
+    /**
+     * An integral decimal is judged against the size by its count of integer digits first, and by its value where the
+     * count is the end's own: under an unsigned size of 8 bits {@code 2.55e2} is 255, and {@code 2.56e2} is past it.
+     */
+    @Test
+    void anIntegralDecimalOfTheEndsCountOfDigitsIsJudgedByItsValue() {
+        IntegerFormat u8 = IntegerFormat.builder().size(IntegerSize.unsigned(8)).allowIntegralDecimals(true).build();
+        IntegerFormat s8 = IntegerFormat.builder().size(IntegerSize.signed(8)).allowIntegralDecimals(true).build();
+        for (Function<String, Supplier<Object>> read : List.<Function<String, Supplier<Object>>>of(
+                t -> () -> u8.readLong(t), t -> () -> u8.readInt(t), t -> () -> u8.readBigInteger(t),
+                t -> () -> u8.readUnsignedLong(t), t -> () -> u8.readUnsignedInt(t))) {
+            assertEquals("value 255", answer(read.apply("2.55e2"), IntegerSizeTest::integerOrBits));
+            assertEquals("value 254", answer(read.apply("2.54e2"), IntegerSizeTest::integerOrBits));
+            assertEquals("value 255", answer(read.apply("25500e-2"), IntegerSizeTest::integerOrBits));
+            assertEquals("SIZE 8 false", answer(read.apply("2.56e2"), IntegerSizeTest::integerOrBits));
+            assertEquals("SIZE 8 false", answer(read.apply("1.000e3"), IntegerSizeTest::integerOrBits));
+        }
+        for (Function<String, Supplier<Object>> read : List.<Function<String, Supplier<Object>>>of(
+                t -> () -> s8.readLong(t), t -> () -> s8.readShort(t), t -> () -> s8.readBigInteger(t))) {
+            assertEquals("value -128", answer(read.apply("-1.28e2"), IntegerSizeTest::integer));
+            assertEquals("value 127", answer(read.apply("1.27e2"), IntegerSizeTest::integer));
+            assertEquals("SIZE 8 true", answer(read.apply("-1.29e2"), IntegerSizeTest::integer));
+            assertEquals("SIZE 8 true", answer(read.apply("1.28e2"), IntegerSizeTest::integer));
+        }
+        assertTrue(u8.isValid("2.55e2"));
+        assertFalse(u8.isValid("2.56e2"));
+    }
+
+    private static BigInteger integerOrBits(Object value) {
+        return value instanceof Integer i ? BigInteger.valueOf(Integer.toUnsignedLong(i))
+                : value instanceof Long l ? NumberParser.unsigned(l) : integer(value);
     }
 
     /** A refusal of the size is handed the size, its bits and its signedness, and the text, as every refusal is. */
@@ -594,6 +682,36 @@ class IntegerSizeTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().size(uint8)
                 .exclusiveMax(256).build()).getMessage().contains("exclusiveMax"));
         assertThrows(NullPointerException.class, () -> IntegerFormat.builder().size(null));
+    }
+
+    /**
+     * Bounds that leave a fraction and no integer make a format, with a size and without one, as the hub's rule makes a
+     * parser of them: every read and write refuses, by the bound the value breaks.
+     */
+    @Test
+    void boundsThatLeaveAFractionAndNoIntegerMakeAFormatThatAdmitsNothing() {
+        for (IntegerFormat.Builder builder : List.of(IntegerFormat.builder(),
+                IntegerFormat.builder().size(IntegerSize.unsigned(8)))) {
+            IntegerFormat format = builder.exclusiveMin(254).exclusiveMax(255).build();
+            for (Function<String, Supplier<Object>> read : List.<Function<String, Supplier<Object>>>of(
+                    t -> () -> format.readLong(t), t -> () -> format.readInt(t), t -> () -> format.readShort(t),
+                    t -> () -> format.readBigInteger(t), t -> () -> format.readUnsignedLong(t),
+                    t -> () -> format.readUnsignedInt(t), t -> () -> format.readString(t))) {
+                assertEquals("EXCLUSIVE_MIN -1", answer(read.apply("254"), v -> null));
+                assertEquals("EXCLUSIVE_MAX -1", answer(read.apply("255"), v -> null));
+            }
+            assertEquals("EXCLUSIVE_MIN -1", written(s -> format.write(s, 254)));
+            assertEquals("EXCLUSIVE_MAX -1", written(s -> format.write(s, 255L)));
+            assertEquals("EXCLUSIVE_MAX -1", written(s -> format.writeUnsigned(s, 255L)));
+            assertEquals("EXCLUSIVE_MIN -1", written(s -> format.write(s, BigInteger.valueOf(254))));
+            for (long value : new long[] {0, 254, 255, 256, -1}) {
+                assertFalse(format.isWritable(value));
+                assertFalse(format.isWritableUnsigned(value));
+                assertFalse(format.isValid(Long.toString(value)));
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().min(255).max(254).build());
+        assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().min(254).exclusiveMax(254).build());
     }
 
     /** The length's edges of the hub: an end's text first passes the default 128 code points at these sizes. */

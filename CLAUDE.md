@@ -254,13 +254,13 @@ Each is easy to break silently; the test that holds it is named.
   that a caller binds a field's type to its read and write without a name (`tie.TsonTieTest`,
   `FormatWriteTest.eachHostTypeHasOneReadAndOneWriteOfEachPlainShape`). The unsigned reads and writes of a `long` and
   an `int` share the signed ones' shapes, and are apart by `Unsigned` in their names alone, one of each shape too.
-- **An integer's size judges the value, as the constraint `SIZE`, on every read, check and write of every type**,
-  after the length, the form, the bounds on digits and `DECIMAL`, and before the type's range, the bounds and the step,
-  in the hub's order; a refusal from the digits alone is `SIZE` too, judged with nothing built or allocated. No size
-  moves a signed read's or write's answer, and `build()` refuses a size outside 1 to 3,401 bits, a bound outside it, and
-  bounds that leave no value inside it (`IntegerSizeTest`, `HubVectorsTest`; the hub's rule,
-  ltr8-io/ltr8-number#84). The library's exception carries the bits as `bound()` and the signedness as `signed()`,
-  and a format's refusal is handed the `IntegerSize`.
+- **An integer's size judges the value, as the constraint `SIZE`, on every read, check and write of every type**, after
+  the length, the form, the bounds on digits and `DECIMAL`, and before the type's range, the bounds and the step, in the
+  hub's order; a refusal from the digits alone is `SIZE` too, and a text past a `long` is judged from its digits with
+  nothing allocated. A size never reinterprets the bits of a signed read or write, and `build()` refuses a size outside
+  1 to 3,401 bits, a bound outside it, and bounds that leave no value inside it (`IntegerSizeTest`, `HubVectorsTest`;
+  the hub's rule, ltr8-io/ltr8-number#84). The library's exception carries the bits as `bound()` and the signedness as
+  `signed()`, and a format's refusal is handed the `IntegerSize`.
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, as the
   constraint `REFUSE_OVERFLOW`, after the text's form and before the bounds, and never a special value or a zero

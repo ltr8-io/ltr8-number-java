@@ -32,7 +32,7 @@ import java.util.OptionalLong;
  * {@link #writeUnsigned(StringBuilder, int)} write such bits as the unsigned value, and {@code write} of the same
  * {@code -1L} writes {@code -1}. The two of each shape are apart by their names alone: a caller that binds a read or a
  * write by its parameters and its answer meets both, and tells them apart by the name or by a wrapper of its own. The
- * size judges the value read, and no size changes what a signed read or write answers: under an unsigned size of 64
+ * size judges the value read, and never reinterprets the bits of a signed read or write: under an unsigned size of 64
  * bits {@code write(sink, -1L)} is refused {@code SIZE} and never writes {@code 18446744073709551615}.
  *
  * <p>A write appends the value's digits, and a {@code -} before a negative one, which every read of a type that holds
@@ -1449,18 +1449,11 @@ public final class IntegerFormat {
                 range.requireCoherent(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax),
                         decimal(multipleOf));
             }
-            BigInteger least = tighter(min, exclusiveMin == null ? null : exclusiveMin.add(BigInteger.ONE), 1);
-            BigInteger greatest = tighter(max, exclusiveMax == null ? null : exclusiveMax.subtract(BigInteger.ONE), -1);
-            if (least != null && greatest != null && least.compareTo(greatest) > 0) {
-                throw new IllegalArgumentException("the bounds leave no integer between them");
-            }
+            // Bounds that leave a fraction and no integer make a format, by the hub's rule for a parser, and every
+            // read under them refuses by the bounds.
             Bounds bounds = min == null && exclusiveMin == null && max == null && exclusiveMax == null
                     && multipleOf == null ? null : new Bounds(min, exclusiveMin, max, exclusiveMax, multipleOf);
             return new IntegerFormat(this, grammar.build(), bounds, range);
-        }
-
-        private static BigInteger tighter(BigInteger a, BigInteger b, int sign) {
-            return a == null ? b : b == null || a.compareTo(b) * sign >= 0 ? a : b;
         }
 
         private static BigDecimal decimal(BigInteger option) {
