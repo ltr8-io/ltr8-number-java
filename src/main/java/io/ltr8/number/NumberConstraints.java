@@ -277,7 +277,8 @@ final class NumberConstraints {
      * The first bound a float read of a binary64, {@code value}, breaks, or null: each bound rounded once to a
      * {@code double}, and compared as IEEE 754 compares, so that two zeros are equal. A NaN is never judged: a read
      * refuses it under a bound before it is compared. An infinity breaks every bound on its side but one that rounds
-     * to it, which an inclusive bound admits and an exclusive one refuses, and is within every other. The step is judged apart, on the text's exact value ({@link #step}).
+     * to it, which an inclusive bound admits and an exclusive one refuses, and is within every other. The step is
+     * judged apart, on the text's exact value ({@link #step}).
      */
     Constraint bounds(double value) {
         return bounds(value, lowerDouble, upperDouble);
