@@ -430,7 +430,10 @@ binary128's range, to about 1.19e4932, within decimal128's exponents, and not a 
 
 `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf` are each of the format's own type for them: a `long` or
 a `BigInteger` of an integer format, a `BigDecimal` of a decimal format, a `BigDecimal` or a `double` of a float
-format, which takes no step, and a `Rational` of a fraction's; a complex format has none. A read judges the value
+format, which takes no step, and a `Rational` of a fraction's; a complex format has none. So each builder takes a bound
+in its exact type, and in the one primitive of its family that Java has, a `long` for an integer and a `double` for a
+binary float; a `float` and an `int` widen to them exactly, and need no overload. A decimal and a fraction have no
+primitive, since a `double` holds no decimal fraction exactly, and take theirs alone. A read judges the value
 against the lower bounds, then the upper, then `multipleOf`, and refuses the first it breaks with a
 `NumberConstraintException` whose `constraint()` names it (`MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX`,
 `MULTIPLE_OF`), and whose `bound()` is -1; a caller's refusal is handed the bound itself. A text the read cannot take
