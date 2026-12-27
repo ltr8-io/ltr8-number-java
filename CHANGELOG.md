@@ -109,6 +109,9 @@ port; its patch is this port's own.
   The write rule is stated from the read's side, with its exception for a bound on the text's
   length, and two cases this library has beyond it, the bounds on digits and an infinity read from
   a finite text, are stated and held by a test of every text of the suite.
+- On the same branch, `NumberConstraintException.bound()` is a `long`, as every format's builder
+  takes a length and every refusal is handed one. A caller that stores it in an `int` no longer
+  compiles until it casts.
 
 ## 1.0.0 - 2026-12-17
 

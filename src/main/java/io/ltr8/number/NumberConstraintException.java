@@ -72,9 +72,9 @@ public final class NumberConstraintException extends NumberParserException {
     }
 
     private final Constraint constraint;
-    private final int bound;
+    private final long bound;
 
-    NumberConstraintException(Constraint constraint, int bound) {
+    NumberConstraintException(Constraint constraint, long bound) {
         this(constraint, bound, switch (constraint) {
             case MIN_LENGTH -> "the text is shorter than minLength, " + bound + " code points";
             case MAX_LENGTH -> "the text is longer than maxLength, " + bound + " code points, or the integer it names "
@@ -93,7 +93,7 @@ public final class NumberConstraintException extends NumberParserException {
     }
 
     /** {@code message} states how the text or its value breaks {@code constraint}, and nothing of either. */
-    NumberConstraintException(Constraint constraint, int bound, String message) {
+    NumberConstraintException(Constraint constraint, long bound, String message) {
         super(message);
         this.constraint = constraint;
         this.bound = bound;
@@ -109,9 +109,10 @@ public final class NumberConstraintException extends NumberParserException {
      * {@link Constraint#MIN_LENGTH} and its {@code maxLength} for {@link Constraint#MAX_LENGTH}, in code points or, of
      * an integer written out, in digits; a writer's {@code maxIntegerDigits} for {@link Constraint#MAX_INTEGER_DIGITS};
      * and -1 for any other constraint, which has none. A {@code maxLength} of 1,024,
-     * the most it may be set to, is one no option can move further.
+     * the most it may be set to, is one no option can move further. A {@code long}, as a format's builder takes a
+     * length and as every refusal is handed one.
      */
-    public int bound() {
+    public long bound() {
         return bound;
     }
 }

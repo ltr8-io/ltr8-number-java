@@ -50,7 +50,7 @@ class LengthBoundTest {
     }
 
     /** What refused a text, with its index or its figure where it has one. */
-    private static String constraint(Constraint constraint, int bound) {
+    private static String constraint(Constraint constraint, long bound) {
         return bound < 0 ? constraint.name() : constraint + " " + bound;
     }
 
