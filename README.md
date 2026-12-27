@@ -731,7 +731,9 @@ A rational is read as written, and not reduced: `2/4` has the numerator 2 and th
 `Rational.equals` has it equal to `1/2`. It is written as it is held, its numerator, a `/` and its denominator, so
 that a read gives back the same two. An integer with no denominator is no `rational`, and is refused, and so is a
 denominator of zero, as the grammar refuses them. Its bounds and step are judged exactly, by cross-multiplication: a
-value is a multiple of the step where the value divided by the step is an integer.
+value is a multiple of the step where the value divided by the step is an integer. They are judged on the numerator and
+the denominator read, and no `Rational` is made to judge them: where both parts and a bound's fit a `long`, their
+products are compared in 128 bits, and the step's remainder is a `long`'s where both products fit one.
 
 A complex number is read from `[sign] magnitude sign magnitude i` or `[sign] magnitude i`, `j` for `i` too; the second
 has a real part of zero. Each part is read as `DecimalFormat` reads a decimal, its scale kept, and is refused as the
@@ -943,26 +945,26 @@ beside it. Where an exception is raised it asserts the figure here as a ceiling,
 since a figure guards against a regression and a JDK that allocates less has made none. `./gradlew parseAllocation`
 runs it, and `test` runs it.
 
-`FormatParseAllocationTest` holds the formats to the same, in the same task. A read of a `Rational` allocates its
-value and nothing beyond, and a write of one whose parts a `long` holds allocates nothing, where the format judges no
-bound; a read of a `Complex` allocates what reading its two parts as decimals does. A read by a value function whose
-`of(long, long)` builds nothing allocates nothing, where the parts are within a `long` and the format judges no bound or
-step, and so does a write by two `long`s; a complex number's parts are handed as `long`s with `component(INTEGER)`
-alone. A check of a text refused allocates nothing, on every format, and so does a check admitted where
-the value is a `long`, a rational of two `long`s or a complex number of two under `component(INTEGER)`, and no bound
-needs a value of another type; a try read allocates its `Optional` beyond that. A `readString` of a whole `String`,
-and a `write` of one, allocate nothing more than the check does. A read of an integer, of any width, and
-a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
-`BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
-included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates
-nothing where the format's refusal answers an exception it holds, of no stack trace, but the text it is handed: a
-write of NaN, whose text is a constant, of a `double` a binary32 format refuses as `WIDTH`, which is handed none, and
-of two `long` parts past the length, which is handed none, allocate nothing; a write of an integer of a primitive type
-allocates its digits' `String`, and of two `long` parts its fraction's. A refused write of a `double` or a `float` past
-a bound makes its text first, as a read judges its length first, and allocates that and its `String`, and nothing
-beyond. What a write of a `double`, a
-`float` or a `BigDecimal` allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280
-for the `float` nearest it on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second.
+`FormatParseAllocationTest` holds the formats to the same, in the same task. A read of a `Rational` allocates its value
+and nothing beyond, and a write of one whose parts a `long` holds allocates nothing, judged as a write by two `long`s
+is; a read of a `Complex` allocates what reading its two parts as decimals does. A read by a value function whose
+`of(long, long)` builds nothing allocates nothing, where the parts are within a `long`, and so does a write by two
+`long`s, where the format judges no bound or step or where its bounds' parts, and the products of its step's and the
+value's, are within a `long` too; a complex number's parts are handed as `long`s with `component(INTEGER)` alone. A
+check of a text refused allocates nothing, on every format, and so does a check admitted where the value is a `long`, a
+rational of two `long`s or a complex number of two under `component(INTEGER)`, and no bound needs a value of another
+type; a try read allocates its `Optional` beyond that. A `readString` of a whole `String`, and a `write` of one,
+allocate nothing more than the check does. A read of an integer, of any width, and a write of a `byte`, a `short`, an
+`int` or a `long` into a sink of room enough allocate nothing; a write of a `BigInteger` allocates its digits' `String`
+and nothing beyond. A read of a `double` or a `float`, hex floats included, allocates exactly what the parser's read of
+the same spelling does. A refused read or write allocates nothing where the format's refusal answers an exception it
+holds, of no stack trace, but the text it is handed: a write of NaN, whose text is a constant, of a `double` a binary32
+format refuses as `WIDTH`, which is handed none, and of two `long` parts past the length, which is handed none, allocate
+nothing; a write of an integer of a primitive type allocates its digits' `String`, and of two `long` parts its
+fraction's. A refused write of a `double` or a `float` past a bound makes its text first, as a read judges its length
+first, and allocates that and its `String`, and nothing beyond. What a write of a `double`, a `float` or a `BigDecimal`
+allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280 for the `float` nearest it
+on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second.
 
 ## Speed
 

@@ -125,6 +125,9 @@ port; its patch is this port's own.
   appended had it not refused, made only to be handed; of a value no text of a float format
   spells, none. A write's `length` is handed no text. A write's `WIDTH` names the index -1, where
   it named 0. A caller's refusal of the earlier shape no longer compiles.
+- On the same branch, a `RationalFormat` judges its bounds and its step on the numerator and the
+  denominator read, and makes no `Rational` to judge them: a bounded `readValue` of two `long`
+  parts allocates nothing where the bounds' parts fit a `long`.
 
 ## 1.0.0 - 2026-12-17
 

@@ -230,6 +230,9 @@ class FormatParseAllocationTest {
     private static final RationalFormat RATIONALS = RationalFormat.builder().max(new Rational(BigInteger.TEN,
             BigInteger.ONE)).build();
     private static final RationalFormat FRACTIONS_ONLY = RationalFormat.builder().build();
+    private static final RationalFormat JUDGED = RationalFormat.builder().min(new Rational(BigInteger.valueOf(-1),
+            BigInteger.ONE)).exclusiveMax(new Rational(BigInteger.TEN, BigInteger.ONE)).multipleOf(new Rational(
+            BigInteger.ONE, BigInteger.valueOf(3))).build();
     private static final ComplexFormat COMPLEXES = ComplexFormat.builder().build();
     private static final String FRACTIONS = "[-2/3,1234567/7654321,3.5-2e1i]";
     private static final Rational TWO_THIRDS = new Rational(BigInteger.TWO.negate(), BigInteger.valueOf(3));
@@ -273,6 +276,9 @@ class FormatParseAllocationTest {
     @Test
     void aReadByAValueOfTwoLongsAndAWriteByPartsAllocateNothing() {
         AllocationProbe.Ledger ledger = new AllocationProbe.Ledger("RationalValue, ComplexValue, a write by parts");
+        // A bound and a step are judged on the parts read, and no Rational is made of them.
+        ledger.none("readRational \"-2/3\" ranged, bounded and stepped, by a value of two longs",
+                () -> sink = JUDGED.readValue(FRACTIONS, 1, 5, HELD_PARTS));
         ledger.none("readRational \"-2/3\" ranged, by a value of two longs",
                 () -> sink = FRACTIONS_ONLY.readValue(FRACTIONS, 1, 5, HELD_PARTS));
         ledger.none("readRational \"1234567/7654321\" ranged, by a value of two longs",
@@ -281,6 +287,11 @@ class FormatParseAllocationTest {
                 () -> sink = GAUSSIANS.readValue(GAUSSIAN, 1, 5, HELD_COMPLEX));
         ledger.none("readComplex of two longs' ends ranged, INTEGER, by a value of two longs",
                 () -> sink = GAUSSIANS.readValue(GAUSSIAN, 6, 47, HELD_COMPLEX));
+        // A bound and a step are judged on the parts given, and no Rational is made of them.
+        ledger.none("write -2/3 by two longs, bounded and stepped", () -> {
+            SINK.setLength(0);
+            JUDGED.write(SINK, -2L, 3L);
+        });
         ledger.none("write -2/3 by two longs", () -> {
             SINK.setLength(0);
             FRACTIONS_ONLY.write(SINK, -2L, 3L);

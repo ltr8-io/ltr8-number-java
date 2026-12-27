@@ -28,7 +28,8 @@ import java.util.OptionalLong;
  * denominator and a text of it is a {@code rational}.
  *
  * <p>The bounds and the step are {@link Rational}s, and are judged exactly, by cross-multiplication: a value is a
- * multiple of the step where the value divided by it is an integer.
+ * multiple of the step where the value divided by it is an integer. They are judged on the parts read or given, and no
+ * {@code Rational} is made to judge them; where the parts and a bound's fit a {@code long}, nothing is allocated.
  *
  * <p>A caller's own type is read by a {@link RationalValue} given at the read, which is handed the numerator and the
  * denominator the read admits, and written by its parts, two {@code long}s or two {@link BigInteger}s. The value
@@ -49,6 +50,16 @@ public final class RationalFormat {
     private final Rational max;
     private final Rational exclusiveMax;
     private final Rational multipleOf;
+    /** Whether any bound or the step is set: where none is, a read and a write judge nothing. */
+    private final boolean judged;
+    /**
+     * The numerator and the denominator of each bound, in the order of {@link #BOUNDS}, and of the step, as {@code long}s
+     * where both fit one, so that a value of two {@code long}s is judged with no object made; and a mark for each.
+     */
+    private final long[] longParts = new long[10];
+    private final boolean[] longBound = new boolean[5];
+    /** The four bounds, in the order of {@link #BOUNDS}, each null where it is not set. */
+    private final Rational[] bounds;
     /** The format's read refusal, bound to it, as the judging calls it. */
     private final Formats.Refusals reads;
     /** The format's write refusal, bound to it: of a text a write is given, the read's judging of it too. */
@@ -109,6 +120,19 @@ public final class RationalFormat {
         this.max = builder.max;
         this.exclusiveMax = builder.exclusiveMax;
         this.multipleOf = builder.multipleOf;
+        this.bounds = new Rational[] {min, exclusiveMin, max, exclusiveMax};
+        boolean any = false;
+        for (int i = 0; i < 5; i++) {
+            Rational bound = i < 4 ? bounds[i] : multipleOf;
+            any |= bound != null;
+            if (bound != null && bound.numerator().bitLength() < Long.SIZE
+                    && bound.denominator().bitLength() < Long.SIZE) {
+                longBound[i] = true;
+                longParts[2 * i] = bound.numerator().longValue();
+                longParts[2 * i + 1] = bound.denominator().longValue();
+            }
+        }
+        this.judged = any;
         this.reads = reads(builder.readRefusal);
         this.writes = writes(builder.writeRefusal);
     }
@@ -378,16 +402,15 @@ public final class RationalFormat {
         long d = Formats.negatedDigits(text, slash + 1, to);
         // A long holds both where each, negated, fits one, and a magnitude of 2^63 is a negative numerator.
         boolean longs = n <= 0 && d <= 0 && d != Long.MIN_VALUE && (negative || n != Long.MIN_VALUE);
-        boolean judged = min != null || exclusiveMin != null || max != null || exclusiveMax != null
-                || multipleOf != null;
-        if (longs && !judged && value != null) {
-            return value.of(negative ? n : -n, -d);
+        BigInteger numerator = null;
+        BigInteger denominator = null;
+        if (!longs) {
+            numerator = Formats.integer(text, s, slash, negative);
+            denominator = Formats.integer(text, slash + 1, to, false);
         }
-        BigInteger numerator = longs ? BigInteger.valueOf(negative ? n : -n) : Formats.integer(text, s, slash,
-                negative);
-        BigInteger denominator = longs ? BigInteger.valueOf(-d) : Formats.integer(text, slash + 1, to, false);
-        Rational read = judged || value == null ? new Rational(numerator, denominator) : null;
-        Constraint broken = judged ? judge(read) : null;
+        // The bounds and the step are judged on the parts read, so that a value function is handed parts no
+        // Rational was made of.
+        Constraint broken = !judged ? null : longs ? judge(negative ? n : -n, -d) : judge(numerator, denominator);
         if (broken != null) {
             if (refusal == null) {
                 return Formats.FAULT;
@@ -395,7 +418,8 @@ public final class RationalFormat {
             throw refusal.constraint(text, from, to, broken);
         }
         if (value == null) {
-            return read;
+            return longs ? new Rational(BigInteger.valueOf(negative ? n : -n), BigInteger.valueOf(-d))
+                    : new Rational(numerator, denominator);
         }
         return longs ? value.of(negative ? n : -n, -d) : value.of(numerator, denominator);
     }
@@ -409,7 +433,7 @@ public final class RationalFormat {
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, Rational value) {
-        write(Objects.requireNonNull(sink, "sink"), value.numerator(), value.denominator(), value, writes);
+        write(Objects.requireNonNull(sink, "sink"), value.numerator(), value.denominator(), writes);
     }
 
     /**
@@ -421,7 +445,7 @@ public final class RationalFormat {
      */
     public boolean isWritable(Rational value) {
         try {
-            write(null, value.numerator(), value.denominator(), value, Formats.QUIET);
+            write(null, value.numerator(), value.denominator(), Formats.QUIET);
             return true;
         } catch (Formats.Refused refused) {
             return false;
@@ -432,7 +456,7 @@ public final class RationalFormat {
     public boolean isWritable(BigInteger numerator, BigInteger denominator) {
         try {
             write(null, Objects.requireNonNull(numerator, "numerator"), Objects.requireNonNull(denominator,
-                    "denominator"), null, Formats.QUIET);
+                    "denominator"), Formats.QUIET);
             return true;
         } catch (Formats.Refused refused) {
             return false;
@@ -442,7 +466,7 @@ public final class RationalFormat {
     /** As {@link #isWritable(Rational)}, of two {@code long}s: where the format has no bound and no step, no allocation. */
     public boolean isWritable(long numerator, long denominator) {
         try {
-            write(null, numerator, denominator, null, Formats.QUIET);
+            write(null, numerator, denominator, Formats.QUIET);
             return true;
         } catch (Formats.Refused refused) {
             return false;
@@ -461,17 +485,15 @@ public final class RationalFormat {
      */
     public void write(StringBuilder sink, BigInteger numerator, BigInteger denominator) {
         write(Objects.requireNonNull(sink, "sink"), Objects.requireNonNull(numerator, "numerator"),
-                Objects.requireNonNull(denominator, "denominator"), null, writes);
+                Objects.requireNonNull(denominator, "denominator"), writes);
     }
 
     /**
-     * The write of two BigIntegers, which {@code held} holds where it is not null, through {@code refusal}, into
-     * {@code sink}, or into nothing where it is null.
+     * The write of two BigIntegers through {@code refusal}, into {@code sink}, or into nothing where it is null.
      */
-    private void write(StringBuilder sink, BigInteger numerator, BigInteger denominator, Rational held,
-            Formats.Refusals refusal) {
+    private void write(StringBuilder sink, BigInteger numerator, BigInteger denominator, Formats.Refusals refusal) {
         if (numerator.bitLength() < Long.SIZE && denominator.bitLength() < Long.SIZE) {
-            write(sink, numerator.longValue(), denominator.longValue(), held, refusal);
+            write(sink, numerator.longValue(), denominator.longValue(), refusal);
             return;
         }
         // Past 4 bits a digit of the bound, either part alone has more digits than the bound.
@@ -490,7 +512,7 @@ public final class RationalFormat {
             CharSequence text = refusal.spells() ? n + "/" + d : "";
             throw refusal.syntax(text, 0, text.length(), Reason.CHARACTER, n.length() + 1);
         }
-        Constraint broken = judge(held != null ? held : new Rational(numerator, denominator));
+        Constraint broken = judged ? judge(numerator, denominator) : null;
         if (broken != null) {
             throw Formats.constraint(refusal, refusal.spells() ? n + "/" + d : "", broken);
         }
@@ -518,12 +540,11 @@ public final class RationalFormat {
      * holds. Where the format has no bound and no step, it allocates nothing.
      */
     public void write(StringBuilder sink, long numerator, long denominator) {
-        write(Objects.requireNonNull(sink, "sink"), numerator, denominator, null, writes);
+        write(Objects.requireNonNull(sink, "sink"), numerator, denominator, writes);
     }
 
-    /** The write of two {@code long}s, which {@code held} holds where it is not null, as the write of two BigIntegers. */
-    private void write(StringBuilder sink, long numerator, long denominator, Rational held,
-            Formats.Refusals refusal) {
+    /** The write of two {@code long}s, as the write of two BigIntegers. */
+    private void write(StringBuilder sink, long numerator, long denominator, Formats.Refusals refusal) {
         int numeratorLength = Formats.characters(numerator);
         long count = numeratorLength + 1L + Formats.characters(denominator);
         int refused = Formats.length(grammar, count);
@@ -534,9 +555,8 @@ public final class RationalFormat {
             CharSequence text = refusal.spells() ? numerator + "/" + denominator : "";
             throw refusal.syntax(text, 0, text.length(), Reason.CHARACTER, numeratorLength + 1);
         }
-        if (min != null || exclusiveMin != null || max != null || exclusiveMax != null || multipleOf != null) {
-            Constraint broken = judge(held != null ? held : new Rational(BigInteger.valueOf(numerator),
-                    BigInteger.valueOf(denominator)));
+        if (judged) {
+            Constraint broken = judge(numerator, denominator);
             if (broken != null) {
                 throw Formats.constraint(refusal, refusal.spells() ? numerator + "/" + denominator : "", broken);
             }
@@ -546,26 +566,74 @@ public final class RationalFormat {
         }
     }
 
-    private Constraint judge(Rational value) {
-        if (min != null && value.compareTo(min) < 0) {
-            return Constraint.MIN;
+    /** The constraints the four bounds break, in the order of {@link #bounds}. */
+    private static final Constraint[] BOUNDS = {Constraint.MIN, Constraint.EXCLUSIVE_MIN, Constraint.MAX,
+            Constraint.EXCLUSIVE_MAX};
+
+    /** The bounds that {@code numerator}/{@code denominator}, the denominator positive, breaks, judged on its parts. */
+    private Constraint judge(long numerator, long denominator) {
+        for (int i = 0; i < BOUNDS.length; i++) {
+            if (bounds[i] != null && breaks(i, longBound[i] ? compare(numerator, denominator, longParts[2 * i],
+                    longParts[2 * i + 1]) : compare(BigInteger.valueOf(numerator), BigInteger.valueOf(denominator),
+                    bounds[i]))) {
+                return BOUNDS[i];
+            }
         }
-        if (exclusiveMin != null && value.compareTo(exclusiveMin) <= 0) {
-            return Constraint.EXCLUSIVE_MIN;
+        if (multipleOf == null) {
+            return null;
         }
-        if (max != null && value.compareTo(max) > 0) {
-            return Constraint.MAX;
+        if (longBound[4]) {
+            // a/b over c/d is a·d over b·c; where both products fit a long, the remainder is a long's.
+            long dividend = numerator * longParts[9];
+            long divisor = denominator * longParts[8];
+            if (Math.multiplyHigh(numerator, longParts[9]) == dividend >> 63
+                    && Math.multiplyHigh(denominator, longParts[8]) == divisor >> 63
+                    && !(dividend == Long.MIN_VALUE && divisor == -1)) {
+                return dividend % divisor == 0 ? null : Constraint.MULTIPLE_OF;
+            }
         }
-        if (exclusiveMax != null && value.compareTo(exclusiveMax) >= 0) {
-            return Constraint.EXCLUSIVE_MAX;
+        return isMultiple(BigInteger.valueOf(numerator), BigInteger.valueOf(denominator), multipleOf) ? null
+                : Constraint.MULTIPLE_OF;
+    }
+
+    /** As {@link #judge(long, long)}, of parts past a {@code long}. */
+    private Constraint judge(BigInteger numerator, BigInteger denominator) {
+        for (int i = 0; i < BOUNDS.length; i++) {
+            if (bounds[i] != null && breaks(i, compare(numerator, denominator, bounds[i]))) {
+                return BOUNDS[i];
+            }
         }
-        return multipleOf != null && !isMultiple(value, multipleOf) ? Constraint.MULTIPLE_OF : null;
+        return multipleOf != null && !isMultiple(numerator, denominator, multipleOf) ? Constraint.MULTIPLE_OF : null;
+    }
+
+    /** Whether a value that compares to the {@code i}th bound as {@code sign} does breaks it. */
+    private static boolean breaks(int i, int sign) {
+        return switch (i) {
+            case 0 -> sign < 0;
+            case 1 -> sign <= 0;
+            case 2 -> sign > 0;
+            default -> sign >= 0;
+        };
+    }
+
+    /**
+     * The sign of a/b − c/d, both denominators positive: of a·d − c·b, each product exact in 128 bits, its high words
+     * compared signed and its low words unsigned.
+     */
+    private static int compare(long a, long b, long c, long d) {
+        long high = Math.multiplyHigh(a, d);
+        long otherHigh = Math.multiplyHigh(c, b);
+        return high != otherHigh ? Long.compare(high, otherHigh) : Long.compareUnsigned(a * d, c * b);
+    }
+
+    private static int compare(BigInteger numerator, BigInteger denominator, Rational bound) {
+        return numerator.multiply(bound.denominator()).compareTo(bound.numerator().multiply(denominator));
     }
 
     /** Whether {@code value} / {@code step} is an integer: a/b over c/d is a·d over b·c, both denominators positive. */
-    private static boolean isMultiple(Rational value, Rational step) {
-        BigInteger dividend = value.numerator().multiply(step.denominator());
-        BigInteger divisor = value.denominator().multiply(step.numerator());
+    private static boolean isMultiple(BigInteger numerator, BigInteger denominator, Rational step) {
+        BigInteger dividend = numerator.multiply(step.denominator());
+        BigInteger divisor = denominator.multiply(step.numerator());
         return dividend.remainder(divisor).signum() == 0;
     }
 
@@ -801,11 +869,11 @@ public final class RationalFormat {
                 if (multipleOf != null) {
                     // The multiples k·step within the bounds: k from the least above lower to the greatest below upper.
                     BigInteger first = Formats.quotientFloor(lower, multipleOf).add(BigInteger.ONE);
-                    if (!lowerExclusive && isMultiple(lower, multipleOf)) {
+                    if (!lowerExclusive && isMultiple(lower.numerator(), lower.denominator(), multipleOf)) {
                         first = first.subtract(BigInteger.ONE);
                     }
                     BigInteger last = Formats.quotientFloor(upper, multipleOf);
-                    if (upperExclusive && isMultiple(upper, multipleOf)) {
+                    if (upperExclusive && isMultiple(upper.numerator(), upper.denominator(), multipleOf)) {
                         last = last.subtract(BigInteger.ONE);
                     }
                     if (first.compareTo(last) > 0) {

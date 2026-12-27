@@ -233,6 +233,91 @@ class RationalComplexFormatTest {
                 RATIONAL.readRational(wide));
     }
 
+    /**
+     * A bound and the step are judged on the parts read, without a Rational, and in 128 bits where both parts and the
+     * bound's fit a {@code long}: each verdict is the one {@link Rational#compareTo} and a division give, at the ends
+     * of a {@code long} and past them, through a read, a check and a write by parts.
+     */
+    @Test
+    void aRationalsBoundsAndStepAreJudgedOnItsPartsAsTheRationalIsCompared() {
+        long[] ends = {Long.MIN_VALUE, Long.MIN_VALUE + 1, -(1L << 32) - 1, -3, -1, 0, 1, 2, 3, 7, 1L << 32,
+                (1L << 62) + 1, Long.MAX_VALUE - 1, Long.MAX_VALUE};
+        List<BigInteger> parts = new ArrayList<>();
+        for (long end : ends) {
+            parts.add(BigInteger.valueOf(end));
+        }
+        parts.add(BigInteger.valueOf(Long.MIN_VALUE).subtract(BigInteger.ONE));
+        parts.add(BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE));
+        parts.add(BigInteger.TEN.pow(30).negate());
+        Random random = new Random(99);
+        for (int i = 0; i < 12; i++) {
+            parts.add(BigInteger.valueOf(random.nextLong()));
+        }
+        List<Rational> values = new ArrayList<>();
+        for (BigInteger n : parts) {
+            for (BigInteger d : parts) {
+                if (d.signum() > 0) {
+                    values.add(new Rational(n, d));
+                }
+            }
+        }
+        List<Rational> bounds = List.of(values.get(3), values.get(values.size() / 2), new Rational(BigInteger.valueOf(
+                Long.MAX_VALUE), BigInteger.valueOf(Long.MAX_VALUE - 1)), new Rational(BigInteger.TEN.pow(30),
+                BigInteger.valueOf(7)), new Rational(BigInteger.valueOf(-5), BigInteger.valueOf(1L << 40)));
+        List<Rational> steps = List.of(new Rational(BigInteger.ONE, BigInteger.valueOf(3)), new Rational(
+                BigInteger.valueOf(Long.MAX_VALUE), BigInteger.ONE), new Rational(BigInteger.valueOf(6),
+                BigInteger.TEN.pow(25)));
+        int judged = 0;
+        for (Rational bound : bounds) {
+            RationalFormat[] formats = {RationalFormat.builder().min(bound).build(),
+                    RationalFormat.builder().exclusiveMin(bound).build(), RationalFormat.builder().max(bound).build(),
+                    RationalFormat.builder().exclusiveMax(bound).build()};
+            for (Rational value : values) {
+                int sign = value.compareTo(bound);
+                boolean[] expected = {sign >= 0, sign > 0, sign <= 0, sign < 0};
+                for (int k = 0; k < 4; k++) {
+                    judged += verdict(formats[k], value, expected[k]);
+                }
+            }
+        }
+        for (Rational step : steps) {
+            RationalFormat format = RationalFormat.builder().multipleOf(step).build();
+            for (Rational value : values) {
+                BigInteger dividend = value.numerator().multiply(step.denominator());
+                BigInteger divisor = value.denominator().multiply(step.numerator());
+                judged += verdict(format, value, dividend.remainder(divisor).signum() == 0);
+            }
+        }
+        assertTrue(judged > 4_000, "judged " + judged);
+    }
+
+    private static int verdict(RationalFormat format, Rational value, boolean expected) {
+        String text = value.toString();
+        assertEquals(expected, format.isValid(text), format + " " + text);
+        assertEquals(expected, format.isWritable(value), "isWritable " + text);
+        assertEquals(expected, format.isWritable(value.numerator(), value.denominator()), "by parts " + text);
+        if (value.numerator().bitLength() < Long.SIZE && value.denominator().bitLength() < Long.SIZE) {
+            assertEquals(expected, format.isWritable(value.numerator().longValue(), value.denominator().longValue()),
+                    "by longs " + text);
+            long[] handed = new long[2];
+            Object read = format.tryReadValue(text, new RationalValue<long[]>() {
+                @Override
+                public long[] of(long numerator, long denominator) {
+                    handed[0] = numerator;
+                    handed[1] = denominator;
+                    return handed;
+                }
+
+                @Override
+                public long[] of(BigInteger numerator, BigInteger denominator) {
+                    throw new AssertionError("parts a long holds are handed as longs: " + text);
+                }
+            }).orElse(null);
+            assertEquals(expected, read != null, "readValue " + text);
+        }
+        return 1;
+    }
+
     @Test
     void aRationalIsRefusedAsTheGrammarRefusesIt() {
         assertEquals("syntax CHARACTER 2", read(RATIONAL, "1/0"));
