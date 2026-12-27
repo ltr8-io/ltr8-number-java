@@ -232,7 +232,7 @@ class RefusalHoldsNothingOfTheTextTest {
                 message(() -> JSON.parseBigDecimal("7e7777")));
         assertEquals("a value at index 0 past -9223372036854775808, the end of the range a long holds",
                 message(() -> JSON.parseLong("-77777777777777777777")));
-        assertEquals("the value rounds to an infinity, which refuseOverflow refuses",
+        assertEquals("the value rounds to an infinity, which the read does not answer",
                 message(() -> PARSER.parseDouble("9e999")));
         assertEquals("the value is less than min", message(() -> NumberParser.builder(NumberGrammar.JSON)
                 .min(new BigDecimal("100")).build().parseLong("77")));

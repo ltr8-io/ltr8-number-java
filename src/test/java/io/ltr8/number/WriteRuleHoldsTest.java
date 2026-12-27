@@ -330,6 +330,12 @@ class WriteRuleHoldsTest {
             assertEquals("-.inf", sink.toString());
             sink.setLength(0);
         }
+        for (String text : List.of("-0x1p1024", "0x1p1024", "1e999")) {
+            infinite.write(sink, text);
+            assertEquals(text, sink.toString(), "a write of a text the read admits appends it as given");
+            assertTrue(infinite.isWritable(text), text);
+            sink.setLength(0);
+        }
         assertEquals("", sink.toString());
     }
 

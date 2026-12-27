@@ -19,7 +19,11 @@ import java.util.OptionalLong;
  * of zero still refused. A text of a length the options refuse is refused first, then one that is no
  * {@code rational}, as the grammar refuses it, and then a value the bounds or the step refuse. An integer with no
  * denominator is no {@code rational}, and is refused. A read gives the fraction as written: {@code 2/4} is
- * {@code 2/4}, which {@link Rational#equals} has equal to {@code 1/2}.
+ * {@code 2/4}, which {@link Rational#equals} has equal to {@code 1/2}. A text that a {@code number} reads whole as a
+ * special value, {@code .nan}, {@code .inf} or {@code -.inf}, and {@code +.inf} with {@code allowPlusSign}, is
+ * refused through {@link ReadRefusal#syntax} as {@link Reason#NAN NAN} or {@link Reason#INFINITY INFINITY} at its
+ * first character, since the format reads none and has no switch for them; a special value as a part, {@code .inf/2},
+ * is the grammar's {@code CHARACTER} where it stops.
  *
  * <p>{@link #write} appends the numerator, a {@code -} before a negative one, a {@code /} and the denominator, as the
  * value holds them, so that a read gives back the same fields. It refuses where the read would refuse that text,
@@ -663,7 +667,8 @@ public final class RationalFormat {
 
         /**
          * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason} at
-         * {@code index}: no {@code rational}, a denominator of zero among them.
+         * {@code index}: no {@code rational}, a denominator of zero among them, and a special value whole, {@code NAN}
+         * or {@code INFINITY} at its first character.
          */
         RuntimeException syntax(CharSequence text, int from, int to, RationalFormat format, Reason reason, int index);
 
@@ -706,7 +711,8 @@ public final class RationalFormat {
         /**
          * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}: of
          * a write by parts, a denominator of zero or less, {@code 1/0} or {@code 1/-2}, the syntax {@code CHARACTER}
-         * at the denominator's first character.
+         * at the denominator's first character; of a text given, any the read refuses so, a special value whole as
+         * {@code NAN} or {@code INFINITY} at its first character among them.
          */
         RuntimeException syntax(CharSequence text, RationalFormat format, Reason reason, int index);
 

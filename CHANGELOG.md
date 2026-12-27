@@ -164,6 +164,11 @@ gains, loses and must change.
   A format that reads no infinity no longer reads one, so the write rule's exception of an infinity
   read from a finite text is closed. A caller that read an infinity from such a text sets
   `allowInfinity`.
+- Must change: a caller's `FloatFormat.ReadRefusal.constraint` that switches over the options it set
+  needs an arm for `REFUSE_OVERFLOW` even where `refuseOverflow` is off, since a format that reads no
+  infinity refuses an overflow so by default (ltr8-io/ltr8-number#89). The exception's message for it
+  is now "the value rounds to an infinity, which the read does not answer", where it named
+  `refuseOverflow`; a message is no part of what the library promises.
 - Must change: each format's `ReadRefusal.limit` is handed the index the library's
   `NumberLimitException` names, as a last parameter, `int index`: `IntegerFormat`'s, `DecimalFormat`'s,
   `FloatFormat`'s and `ComplexFormat`'s. It is the number's first character, its sign where it has

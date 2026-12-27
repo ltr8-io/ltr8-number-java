@@ -950,9 +950,12 @@ public final class FloatFormat {
                 double bound);
 
         /**
-         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, an option with
-         * no figure: {@link Constraint#REFUSE_OVERFLOW}, {@link Constraint#REFUSE_SUBNORMAL} or
-         * {@link Constraint#REFUSE_NEGATIVE_ZERO}, judged after the bounds.
+         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, a constraint
+         * with no figure. {@link Constraint#REFUSE_OVERFLOW}, a finite text that rounds to an infinity of the width,
+         * is judged after the form and before the bounds, where {@link Builder#allowInfinity} is off whatever
+         * {@link Builder#refuseOverflow} is, and where {@code refuseOverflow} is on: a caller that switches over the
+         * options it set meets it without setting one. {@link Constraint#REFUSE_SUBNORMAL} and
+         * {@link Constraint#REFUSE_NEGATIVE_ZERO} are judged after the bounds.
          */
         RuntimeException constraint(CharSequence text, int from, int to, FloatFormat format, Constraint constraint);
 

@@ -500,8 +500,9 @@ against the lower bounds, then the upper, then `multipleOf`, and refuses the fir
 `MULTIPLE_OF`), and whose `bound()` is -1; a caller's refusal is handed the bound itself. A text the read cannot take
 is refused for that first, with its `Reason`: `1.5` read as a `long` is `DECIMAL` whatever the bounds, and one whose
 length the options refuse is refused for that whatever they are, as is a `BigInteger` of more digits than
-`maxLength`, a value past a limit, and, with `refuseOverflow`, a float that rounds to an infinity, as
-`REFUSE_OVERFLOW`. A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
+`maxLength`, a value past a limit, and a float that rounds to an infinity where the read reads none or
+`refuseOverflow` is on, as `REFUSE_OVERFLOW`. A minor version may add a constraint; a caller that matches every
+constraint keeps a default arm.
 
 An integer's, a decimal's and a fraction's bounds judge the exact value the text writes, whatever its scale (`5.00`
 equals a bound of `5`), and a value is a multiple where the division is exact (`0.3` of `0.1`, `-7.5` of `2.5`). A
@@ -672,7 +673,7 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | `syntax` | a text the grammar does not read, a run of digits past a bound on digits, and a write whose text the read would refuse so | word where the text went wrong: the `Reason` and the index |
 | `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength` | report the count and the bound in force, each a `long` |
 | `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
-| `constraint` | of a float format alone, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report the option that refused |
+| `constraint` | of a float format alone, `REFUSE_OVERFLOW`, a finite text that rounds to an infinity where `allowInfinity` is off or `refuseOverflow` on, and `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report what refused: `REFUSE_OVERFLOW` comes without `refuseOverflow` set, wherever the format reads no infinity |
 | `size` | of an integer format alone, a value outside its `size`, on a read or a write | report the size, its bits and its signedness, an `IntegerSize` |
 | `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long`, and on a read the index, an `int` |
 | `unwritable` | of a float format's writes alone, a value no value of its width holds exactly, so that no text of the format spells it | report the `NumberTextException.Reason`, `WIDTH`; the width is the format's `width()` |

@@ -279,7 +279,7 @@ class FloatReadsTest {
         assertEquals(heldFloat, floats.parseBinary32("[-1e99]", 1, 6));
         assertEquals(heldFloat, floats.parseHexFloat32("[-0x1p999]", 1, 9));
         assertEquals(List.of("REFUSE_OVERFLOW -1 of 1 to 6", "REFUSE_OVERFLOW -1 of 1 to 9"), told);
-        assertEquals("the value rounds to an infinity, which refuseOverflow refuses",
+        assertEquals("the value rounds to an infinity, which the read does not answer",
                 assertThrows(NumberConstraintException.class, () -> REFUSING.parseDouble("1e999")).getMessage());
     }
 
