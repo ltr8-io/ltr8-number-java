@@ -557,6 +557,17 @@ public final class ComplexFormat {
     }
 
     /**
+     * Whether {@link #write(StringBuilder, String)} would write {@code text}: true exactly where the write would append
+     * it, and false where its refusal would be called. It is {@link #isValid(CharSequence)}, by the name a write's
+     * check has; it writes nothing and calls no refusal.
+     *
+     * @throws NullPointerException if {@code text} is null
+     */
+    public boolean isWritable(CharSequence text) {
+        return isValid(Objects.requireNonNull(text, "text"));
+    }
+
+    /**
      * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
      * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
      *

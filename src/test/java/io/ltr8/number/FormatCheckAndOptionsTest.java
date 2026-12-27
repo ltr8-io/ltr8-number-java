@@ -105,6 +105,54 @@ class FormatCheckAndOptionsTest {
         }
     }
 
+    /** A text of each family and its faults, which some format of each family admits and some refuses. */
+    private static final List<String> TEXTS = List.of("0", "-0", "+1", "007", "1_000", "0x1F", "+0x1F", "12x", "", "-",
+            "1.5", ".5", "1.", "1e3", "1E+3", "-1.25e-7", "1e7000", "0.1", "1e-40", "1e39", "0x1.8p3", ".nan", ".inf",
+            "-.inf", "101", "1001", "-129", "128", "32768", "9223372036854775808", "1".repeat(129), "2/4", "-1/3",
+            "1/0", "1/-2", "12/12", "3-4i", "0.5+1i", "4i", "-2j", "1e+7000+1i", "3+4", "1/5", "1e2/3");
+
+    private static boolean isWritable(Object format, CharSequence text) {
+        return switch (format) {
+            case IntegerFormat f -> f.isWritable(text);
+            case DecimalFormat f -> f.isWritable(text);
+            case FloatFormat f -> f.isWritable(text);
+            case RationalFormat f -> f.isWritable(text);
+            case ComplexFormat f -> f.isWritable(text);
+            default -> throw new AssertionError(format);
+        };
+    }
+
+    private static void write(Object format, StringBuilder sink, String text) {
+        switch (format) {
+            case IntegerFormat f -> f.write(sink, text);
+            case DecimalFormat f -> f.write(sink, text);
+            case FloatFormat f -> f.write(sink, text);
+            case RationalFormat f -> f.write(sink, text);
+            case ComplexFormat f -> f.write(sink, text);
+            default -> throw new AssertionError(format);
+        }
+    }
+
+    @Test
+    void aTextIsWritableExactlyWhereItsWriteWritesIt() {
+        List<Object> formats = new java.util.ArrayList<>();
+        FormatWriteTest.formats().forEach(f -> formats.add(f.format()));
+        RationalComplexFormatTest.formats().forEach(f -> formats.add(f.format()));
+        int admitted = 0;
+        int refused = 0;
+        for (Object format : formats) {
+            for (String text : TEXTS) {
+                boolean expected = writes(() -> write(format, new StringBuilder(), text));
+                assertEquals(expected, isWritable(format, text), () -> format + ": " + text);
+                assertEquals(expected, isWritable(format, new StringBuilder(text)), () -> format + ": " + text);
+                admitted += expected ? 1 : 0;
+                refused += expected ? 0 : 1;
+            }
+        }
+        assertTrue(admitted > 200 && refused > 200, admitted + " admitted, " + refused + " refused");
+        assertThrows(NullPointerException.class, () -> IntegerFormat.STANDARD.isWritable((CharSequence) null));
+    }
+
     @Test
     void aValueIsNotWritableForEachKindOfRefusal() {
         IntegerFormat bounded = IntegerFormat.builder().max(100).maxIntegerDigits(4).maxLength(6).build();
@@ -119,7 +167,7 @@ class FormatCheckAndOptionsTest {
         assertFalse(float32.isWritable(-0.0f));
         assertTrue(float32.isWritable(0.1f));
         assertFalse(DecimalFormat.STANDARD.isWritable(new BigDecimal("1E+7000")), "the limit EXPONENT");
-        assertThrows(NullPointerException.class, () -> DecimalFormat.STANDARD.isWritable(null));
+        assertThrows(NullPointerException.class, () -> DecimalFormat.STANDARD.isWritable((BigDecimal) null));
     }
 
     /** A write refusal that keeps the text it is handed, and words the rest as the library does. */

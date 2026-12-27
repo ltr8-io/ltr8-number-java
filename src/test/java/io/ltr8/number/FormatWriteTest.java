@@ -988,6 +988,7 @@ class FormatWriteTest {
         Set<String> checks = new java.util.HashSet<>(Set.of("String readString(CharSequence)",
                 "String readString(CharSequence, int, int)", "void write(StringBuilder, String)",
                 "boolean isValid(CharSequence)", "boolean isValid(CharSequence, int, int)",
+                "boolean isWritable(CharSequence)",
                 "Optional tryReadString(CharSequence)", "Optional tryReadString(CharSequence, int, int)"));
         for (String each : tries) {
             String[] answerAndName = each.split(" ");

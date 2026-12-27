@@ -128,6 +128,9 @@ port; its patch is this port's own.
 - On the same branch, a `RationalFormat` judges its bounds and its step on the numerator and the
   denominator read, and makes no `Rational` to judge them: a bounded `readValue` of two `long`
   parts allocates nothing where the bounds' parts fit a `long`.
+- On the same branch, every format has `isWritable(CharSequence)`, the check of its write of a
+  `String`, which answers as `isValid(CharSequence)` does. A call of `isWritable(null)`, of a
+  bare `null`, no longer compiles without a cast, on any format.
 
 ## 1.0.0 - 2026-12-17
 

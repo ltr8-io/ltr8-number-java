@@ -818,8 +818,10 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   value, nor for a `float` or a `double` where no bound on the text's length or its digits, and no refused exponent,
   could refuse its text. A `BigInteger` past a `long`, a `BigDecimal` and the parts of a `Complex` have their digits
   made, as the write makes them. A check of a host value is so made with no text: `percent.isWritable(101)` is false.
-  A caller who wants the reason, the figure and the index writes, and its refusal is handed them with the text. A
-  `String` needs no `isWritable`: `isValid(text)` is that check.
+  A caller who wants the reason, the figure and the index writes, and its refusal is handed them with the text.
+  `isWritable(CharSequence)` is the check of `write(sink, String)`, true exactly where that write appends the text: it
+  is `isValid(text)`, by the name a write's check has, so that every write has a check of the same name. The write of
+  a text has no range, and so neither has its check.
 
 Every format reads back the options in force, each by the builder's name with no argument. An option with a default
 answers the value in force, the default included: `allowPlusSign()` and the other switches, `width()` and
