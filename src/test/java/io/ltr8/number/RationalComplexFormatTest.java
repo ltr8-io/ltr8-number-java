@@ -171,8 +171,10 @@ class RationalComplexFormatTest {
             new Format("rational, 0 to 1", RationalFormat.builder().min(r(0, 1)).max(r(1, 1)).build(), false),
             new Format("rational, exclusive", RationalFormat.builder().exclusiveMin(r(-1, 2))
                     .exclusiveMax(half).build(), false),
-            new Format("rational, min and exclusiveMin", RationalFormat.builder().min(r(-1, 1)).exclusiveMin(r(-1, 3))
-                    .max(r(10, 1)).exclusiveMax(r(19, 2)).build(), false),
+            new Format("rational, min and exclusiveMax", RationalFormat.builder().min(r(-1, 1)).exclusiveMax(r(19, 2))
+                    .build(), false),
+            new Format("rational, exclusiveMin and max", RationalFormat.builder().exclusiveMin(r(-1, 3)).max(r(10, 1))
+                    .build(), false),
             new Format("rational, multipleOf 1/3", RationalFormat.builder().multipleOf(r(1, 3)).build(), false),
             new Format("rational, multipleOf 5/2", RationalFormat.builder().multipleOf(r(5, 2)).min(r(-100, 1))
                     .build(), false),
@@ -364,9 +366,12 @@ class RationalComplexFormatTest {
         assertEquals("constraint MULTIPLE_OF -1", read(thirds, "1/4"));
         assertEquals("value -7 over 3", read(thirds, "-7/3"));
         assertEquals("text 0/9", written(thirds, r(0, 9)));
-        RationalFormat both = RationalFormat.builder().min(r(0, 1)).exclusiveMin(r(1, 2)).build();
-        assertEquals("constraint MIN -1", read(both, "-1/2"));
-        assertEquals("constraint EXCLUSIVE_MIN -1", read(both, "2/4"));
+        assertEquals("min 0/1 and exclusiveMin 1/2 are both set, and a lower bound is one or the other",
+                assertThrows(IllegalArgumentException.class, () -> RationalFormat.builder().min(r(0, 1))
+                        .exclusiveMin(r(1, 2)).build()).getMessage());
+        assertEquals("max 1/1 and exclusiveMax 1/2 are both set, and an upper bound is one or the other",
+                assertThrows(IllegalArgumentException.class, () -> RationalFormat.builder().max(r(1, 1))
+                        .exclusiveMax(r(1, 2)).build()).getMessage());
         assertThrows(IllegalArgumentException.class, () -> RationalFormat.builder().multipleOf(r(0, 1)).build());
         assertThrows(IllegalArgumentException.class, () -> RationalFormat.builder().multipleOf(r(-1, 2)).build());
         assertThrows(IllegalArgumentException.class, () -> RationalFormat.builder().min(r(1, 2)).exclusiveMax(r(2, 4))

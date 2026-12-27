@@ -37,7 +37,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * {@link NumberGrammar}, {@link NumberParser} and {@link NumberForms#floatToken}: whole, as a {@code String} and as a
  * {@code CharBuffer}, and over a range of a larger text, raising and answering quietly. A refusal the hub's README
  * lists under {@code ## The limits} is held to be this port's {@link NumberLimitException}, and every limit and length
- * refusal to carry its figure.
+ * refusal to carry its figure. A case of a float read is given to the parser with its width
+ * ({@link NumberParser.Builder#floatWidth}), as a {@link FloatFormat} gives it, so that its bounds are judged at build
+ * as they round; the cases of the integer reads are asked of an {@link IntegerFormat} too, and those of the float reads
+ * of a {@link FloatFormat}, each where its builder takes the case's options.
  */
 class HubVectorsTest {
 
@@ -192,18 +195,18 @@ class HubVectorsTest {
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(29_046, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(29_246, Map.of("octets", 779));
 
     /**
      * The cases of {@code int64}, {@code uint64} and {@code integer} asked of an {@link IntegerFormat} too, whose
      * options its builder takes ({@link #formatReads}); of them, those that refuse their options, asked of the builder;
-     * and those it parts on by its own rule, which the README states: it builds one of {@code min} and
-     * {@code exclusive_min} both, each judged, and takes a bound as an integer, of 1,024 digits at most and of no
-     * exponent, where a parser takes {@code 1e8192} as a coefficient and an exponent, and refuses {@code 0e8193}.
+     * and those it parts on by its own rule, which the README states: it takes a bound as an integer, of 1,024 digits
+     * at most and of no exponent, where a parser takes {@code 1e8192} as a coefficient and an exponent, and refuses
+     * {@code 0e8193}.
      */
-    private static final int FORMAT_ASKED = 1_701;
-    private static final int FORMAT_REFUSED = 116;
-    private static final int FORMAT_PARTS = 28;
+    private static final int FORMAT_ASKED = 1_705;
+    private static final int FORMAT_REFUSED = 120;
+    private static final int FORMAT_PARTS = 24;
     private static int asked;
     private static int refusedOptions;
     private static int parts;
@@ -212,6 +215,12 @@ class HubVectorsTest {
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
         List<DynamicTest> tests = new ArrayList<>(HubSuite.tests("ltr8-number", FORMATS, HubVectorsTest::marks, LACKS,
                 COUNTS, HubVectorsTest::judge));
+        tests.add(DynamicTest.dynamicTest("the float cases asked of FloatFormat", () -> {
+            System.out.println("FloatFormat: " + floatAsked + " cases asked, " + floatRefused + " of them refusing their"
+                    + " options; not asked " + floatNotAsked);
+            assertEquals(List.of(FLOAT_ASKED, FLOAT_REFUSED, FLOAT_NOT_ASKED),
+                    List.of(floatAsked, floatRefused, floatNotAsked));
+        }));
         tests.add(DynamicTest.dynamicTest("the integer cases asked of IntegerFormat", () -> {
             System.out.println("IntegerFormat: " + asked + " cases asked, " + refusedOptions + " of them refusing their"
                     + " options, " + parts + " on which it parts by its own rule");
@@ -356,7 +365,13 @@ class HubVectorsTest {
         try {
             grammar = builder.build();
         } catch (IllegalArgumentException e) {
-            return refusesOptions ? List.of() : List.of("building the grammar was refused: " + e.getMessage());
+            if (!refusesOptions) {
+                return List.of("building the grammar was refused: " + e.getMessage());
+            }
+            if (FLOAT_WIDTHS.containsKey(c.format())) {
+                floatFormatReads(c, null, "", "", 0, 0, differences);
+            }
+            return differences;
         }
         if (refusesOptions && !TYPED_FORMATS.contains(c.format())) {
             return List.of("the grammar was built, and the case refuses its options");
@@ -394,6 +409,9 @@ class HubVectorsTest {
             }
             default -> {
                 typedReads(c, grammar, text, buffer, from, to, differences);
+                if (FLOAT_WIDTHS.containsKey(c.format())) {
+                    floatFormatReads(c, builder.allowSpecialValues(true).build(), text, buffer, from, to, differences);
+                }
                 if (c.format().startsWith("hex-float") && !refusesOptions) {
                     for (boolean answered : List.of(grammar.isHexFloat(text),
                             grammar.isHexFloat(CharBuffer.wrap(text)), grammar.isHexFloat(buffer, from, to))) {
@@ -554,7 +572,7 @@ class HubVectorsTest {
                                    List<String> differences) {
         NumberParser.Builder builder = NumberParser.builder(grammar)
                 .allowIntegralDecimals(on(c, "allow_integral_decimals"))
-                .refuseOverflow(on(c, "refuse_overflow"));
+                .refuseOverflow(on(c, "refuse_overflow")).floatWidth(FLOAT_WIDTHS.get(c.format()));
         bound(c, "min", builder::min);
         bound(c, "exclusive_min", builder::exclusiveMin);
         bound(c, "max", builder::max);
@@ -657,6 +675,158 @@ class HubVectorsTest {
         }
     }
 
+    /** The width of each read of a float, whose bounds a parser judges as rounded to it. */
+    private static final Map<String, FloatFormat.Width> FLOAT_WIDTHS = Map.of("binary64", FloatFormat.Width.BINARY64,
+            "hex-float", FloatFormat.Width.BINARY64, "binary32", FloatFormat.Width.BINARY32, "hex-float32",
+            FloatFormat.Width.BINARY32);
+
+    /** The options a {@link FloatFormat} has, of a case of a read of a float, each as the suite names it. */
+    private static final Set<String> FLOAT_FORMAT_OPTIONS = Set.of("allow_plus_sign", "allow_leading_point",
+            "allow_separators", "allow_special_values", "allow_leading_zeros", "refuse_exponent", "refuse_overflow",
+            "min_length", "max_length", "max_integer_digits", "max_decimal_integer_digits", "max_fraction_digits", "min",
+            "exclusive_min", "max", "exclusive_max");
+
+    /**
+     * The float cases asked of a {@link FloatFormat}; of them, those that refuse their options, asked of its builder;
+     * and those not asked of it, by why: a step, a size and a read of a radix prefix, which the format has no option for,
+     * and a text of {@code hex-float} or {@code hex-float32} that the format reads as a decimal number, since it opens
+     * with no {@code 0x} and is no special value whole.
+     */
+    private static final int FLOAT_ASKED = 3_694;
+    private static final int FLOAT_REFUSED = 367;
+    private static final Map<String, Integer> FLOAT_NOT_ASKED = Map.of("multiple_of", 381, "size", 178,
+            "allow_radix_prefixes", 740, "a hex read's text read as a number", 530);
+    private static int floatAsked;
+    private static int floatRefused;
+    private static final Map<String, Integer> floatNotAsked = new java.util.TreeMap<>();
+
+    /**
+     * A case of {@code binary64}, {@code binary32}, {@code hex-float} or {@code hex-float32} asked of a
+     * {@link FloatFormat} of its options and width. {@code binary64} and {@code binary32} are a format that reads no hex
+     * float, whose {@code allowNan} and {@code allowInfinity} are both the case's {@code allow_special_values}.
+     * {@code hex-float} and {@code hex-float32} are one that reads hex floats and no special value, as the suite's
+     * read holds none: its {@code allow_radix_prefixes} changes nothing, and its {@code allow_special_values} changes
+     * only the reason a special value whole is refused for. So the format is asked a text that opens with {@code 0x}
+     * after a sign, which it reads as a hex float, and a special value whole, which it refuses as {@code NAN} or
+     * {@code INFINITY} at its start, as the suite's read without the switch does; with the switch the suite names that
+     * refusal {@code SPECIAL_VALUE}, the same text refused at the same index by a read that holds no special value, and
+     * the format's answer is held to it so. A case that refuses its options is asked of the builder, which must refuse to
+     * build, and any other of the format's reads, whole and ranged, its try read, its check and {@code readString}.
+     */
+    private static void floatFormatReads(Case c, NumberGrammar special, String text, String buffer, int from, int to,
+                                         List<String> differences) {
+        Map<String, Object> options = c.options() == null ? Map.of() : c.options();
+        boolean hex = c.format().startsWith("hex-float");
+        boolean refusesOptions = c.refused() != null && c.refused().options();
+        String why = options.containsKey("multiple_of") ? "multiple_of" : options.containsKey("size") ? "size"
+                : !hex && on(c, "allow_radix_prefixes") ? "allow_radix_prefixes" : null;
+        if (why == null && hex && !refusesOptions && !text.matches("[+-]?0x.*")
+                && NumberScanner.special(text, 0, text.length(), special) != text.length()) {
+            why = "a hex read's text read as a number";
+        }
+        if (why != null) {
+            floatNotAsked.merge(why, 1, Integer::sum);
+            return;
+        }
+        for (String option : options.keySet()) {
+            if (!FLOAT_FORMAT_OPTIONS.contains(option) && !option.equals("allow_radix_prefixes")) {
+                differences.add("FloatFormat has no option " + option);
+                return;
+            }
+        }
+        boolean switched = on(c, "allow_special_values");
+        FloatFormat.Builder builder = FloatFormat.builder()
+                .width(FLOAT_WIDTHS.get(c.format())).allowHexFloats(hex)
+                .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
+                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .refuseExponent(on(c, "refuse_exponent")).refuseOverflow(on(c, "refuse_overflow"))
+                .allowNan(switched && !hex).allowInfinity(switched && !hex);
+        if (c.option("min_length") != null) {
+            builder.minLength(HubSuite.longValue(c.option("min_length")));
+        }
+        if (c.option("max_length") != null) {
+            builder.maxLength(HubSuite.longValue(c.option("max_length")));
+        }
+        if (c.option("max_integer_digits") != null) {
+            builder.maxIntegerDigits(HubSuite.longValue(c.option("max_integer_digits")));
+        }
+        if (c.option("max_decimal_integer_digits") != null) {
+            builder.maxDecimalIntegerDigits(HubSuite.longValue(c.option("max_decimal_integer_digits")));
+        }
+        if (c.option("max_fraction_digits") != null) {
+            builder.maxFractionDigits(HubSuite.longValue(c.option("max_fraction_digits")));
+        }
+        for (String bound : List.of("min", "exclusive_min", "max", "exclusive_max")) {
+            if (c.option(bound) != null) {
+                BigDecimal value = new BigDecimal((String) c.option(bound));
+                switch (bound) {
+                    case "min" -> builder.min(value);
+                    case "exclusive_min" -> builder.exclusiveMin(value);
+                    case "max" -> builder.max(value);
+                    default -> builder.exclusiveMax(value);
+                }
+            }
+        }
+        floatAsked++;
+        FloatFormat format;
+        try {
+            format = builder.build();
+        } catch (IllegalArgumentException e) {
+            if (!refusesOptions) {
+                differences.add("building the FloatFormat was refused: " + e.getMessage());
+            }
+            floatRefused++;
+            return;
+        }
+        if (refusesOptions) {
+            differences.add("the FloatFormat was built, and the case refuses its options");
+            return;
+        }
+        boolean named = hex && switched;
+        boolean single = FLOAT_WIDTHS.get(c.format()) == FloatFormat.Width.BINARY32;
+        List<Read> reads = single
+                ? List.of(new Read("FloatFormat.readFloat", named(named, () -> format.readFloat(text)), 0),
+                        new Read("FloatFormat.readFloat ranged", named(named, () -> format.readFloat(buffer, from, to)),
+                                from))
+                : List.of(new Read("FloatFormat.readDouble", named(named, () -> format.readDouble(text)), 0),
+                        new Read("FloatFormat.readDouble ranged",
+                                named(named, () -> format.readDouble(buffer, from, to)), from));
+        for (Read read : reads) {
+            judge(c, read, HubVectorsTest::typedValue, differences);
+        }
+        java.util.OptionalDouble quiet = single ? format.tryReadFloat(buffer, from, to)
+                : format.tryReadDouble(buffer, from, to);
+        boolean accepts = c.accepted() != null;
+        if (quiet.isPresent() != accepts) {
+            differences.add("FloatFormat's try read " + (quiet.isPresent() ? "accepted" : "refused") + ", expected "
+                    + answer(c));
+        } else if (accepts) {
+            Object value = single ? (Object) (float) quiet.getAsDouble() : (Object) quiet.getAsDouble();
+            same("FloatFormat's try read", typedValue(value), c.accepted(), differences);
+        }
+        same("FloatFormat.isValid", format.isValid(buffer, from, to), accepts, differences);
+        if (accepts) {
+            same("FloatFormat.readString", format.readString(buffer, from, to), text, differences);
+        }
+    }
+
+    /**
+     * {@code read}, whose refusal of a special value whole, {@code NAN} or {@code INFINITY}, is the suite's
+     * {@code SPECIAL_VALUE} where {@code named}: of a hex read the case gives {@code allow_special_values}.
+     */
+    private static Supplier<Object> named(boolean named, Supplier<Object> read) {
+        return () -> {
+            try {
+                return read.get();
+            } catch (NumberSyntaxException e) {
+                if (named && (e.reason() == Reason.NAN || e.reason() == Reason.INFINITY)) {
+                    throw new Answered(Reason.SPECIAL_VALUE, e.index(), -1);
+                }
+                throw e;
+            }
+        };
+    }
+
     /** The formats of the suite an {@link IntegerFormat} reads too. */
     private static final Set<String> INTEGER_FORMATS = Set.of("int64", "uint64", "integer");
 
@@ -680,9 +850,8 @@ class HubVectorsTest {
      * range ({@link #narrower}); and of the write and its check of a value accepted, whose text reads back to it
      * ({@link #writes}). A case the format answers otherwise than the parser by its own rule, which the README states,
      * is counted apart: a bound past 1,024 digits, which the format takes as a {@code BigInteger} and refuses, where the
-     * parser takes {@code 1e8192} as a coefficient and an exponent; a zero bound of an exponent past 8,192, which the
-     * parser refuses and a {@code BigInteger} cannot be given; and {@code min} with {@code exclusive_min}, or
-     * {@code max} with {@code exclusive_max}, which the format builds and judges each of, where no parser is built.
+     * parser takes {@code 1e8192} as a coefficient and an exponent; and a zero bound of an exponent past 8,192, which
+     * the parser refuses and a {@code BigInteger} cannot be given.
      */
     private static void formatReads(Case c, String text, String buffer, int from, int to, Function<Object, Object> view,
                                     List<String> differences) {
@@ -744,11 +913,6 @@ class HubVectorsTest {
             return;
         }
         if (refusesOptions) {
-            if (c.option("min") != null && c.option("exclusive_min") != null
-                    || c.option("max") != null && c.option("exclusive_max") != null) {
-                parts++;
-                return;
-            }
             differences.add("the IntegerFormat was built, and the case refuses its options");
             return;
         }

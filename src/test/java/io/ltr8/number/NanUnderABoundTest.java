@@ -215,7 +215,7 @@ class NanUnderABoundTest {
                             base.apply(FloatFormat.builder()).exclusiveMin(zero).build(),
                             base.apply(FloatFormat.builder()).max(10).build(),
                             base.apply(FloatFormat.builder()).exclusiveMax(ten).build(),
-                            base.apply(FloatFormat.builder()).min(-1).exclusiveMin(-2).max(10).exclusiveMax(11).build(),
+                            base.apply(FloatFormat.builder()).min(-1).exclusiveMax(11).build(),
                             base.apply(FloatFormat.builder()).build());
                     String name = width + " allowNan " + nan + " allowInfinity " + infinity;
                     for (FloatFormat format : formats) {
@@ -232,8 +232,8 @@ class NanUnderABoundTest {
                     assertEquals(Optional.of(ten), formats.get(3).exclusiveMax(), name);
                     FloatFormat all = formats.get(4);
                     assertEquals(Optional.of(new BigDecimal("-1.0")), all.min(), name);
-                    assertEquals(Optional.of(new BigDecimal("-2.0")), all.exclusiveMin(), name);
-                    assertEquals(Optional.of(new BigDecimal("10.0")), all.max(), name);
+                    assertEquals(Optional.empty(), all.exclusiveMin(), name);
+                    assertEquals(Optional.empty(), all.max(), name);
                     assertEquals(Optional.of(new BigDecimal("11.0")), all.exclusiveMax(), name);
                     FloatFormat none = formats.get(5);
                     assertEquals(Optional.empty(), none.min(), name);

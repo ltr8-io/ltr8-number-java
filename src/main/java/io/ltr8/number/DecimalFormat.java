@@ -571,8 +571,8 @@ public final class DecimalFormat {
 
     /**
      * The options of a {@link DecimalFormat}, each off or unset until given, and its refusals, each the library's until
-     * given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so may
-     * {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     * given; an option given twice is the second. {@code min} and {@code exclusiveMin} are one or the other, and so are
+     * {@code max} and {@code exclusiveMax}: {@link #build()} refuses both of either given.
      */
     public static final class Builder {
 
@@ -727,8 +727,9 @@ public final class DecimalFormat {
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
          *         ({@link NumberGrammar.Builder#build()}), where a bound or the step is past the size a
-         *         decimal read is held to, where {@code multipleOf} is not greater than zero, or where the
-         *         options admit no value
+         *         decimal read is held to, where {@code min} and {@code exclusiveMin} are both set, or {@code max}
+         *         and {@code exclusiveMax}, where {@code multipleOf} is not greater than zero, or where the options
+         *         admit no value
          */
         public DecimalFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)

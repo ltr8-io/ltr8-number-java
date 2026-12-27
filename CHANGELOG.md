@@ -180,6 +180,16 @@ gains, loses and must change.
   and write of the format then refuses by the bounds. The formats' first form on `main` threw an
   `IllegalArgumentException` for them, "the bounds leave no integer between them"; a caller that counted on that
   refusal now gets a format.
+- **A break**: `build()` refuses a `min` set with an `exclusiveMin`, and a `max` with an `exclusiveMax`, with an
+  `IllegalArgumentException`, in `IntegerFormat`, `DecimalFormat`, `FloatFormat` and `RationalFormat`, as 1.0.0's
+  `NumberParser` did and the hub's suite has it (ltr8-io/ltr8-number#94). The formats' first form on `main` judged
+  both. A caller that set both sets one bound for each side, the one that binds: of a `min` of -50 and an
+  `exclusiveMin` of -20, the `exclusiveMin`.
+- Must change: `FloatFormat.build()` refuses a `BigDecimal` bound of more than 1,024 digits, or of an exponent, its
+  `scale()` negated, outside -8,192 to 8,192, as 1.0.0's `NumberParser` did and the hub's suite has it
+  (ltr8-io/ltr8-number#94). It is judged on the decimal given, before it is rounded, so `0e8193` and `-1.0e-8192` are
+  refused, though each would round to a zero; the formats' first form on `main` built them. A `double` bound is within
+  it always.
 
 ## 1.0.0 - 2026-12-17
 

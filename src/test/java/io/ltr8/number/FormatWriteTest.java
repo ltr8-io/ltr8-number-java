@@ -354,8 +354,10 @@ class FormatWriteTest {
         formats.add(Format.of("integer, 0 to 100", IntegerFormat.builder().min(0).max(100).build()));
         formats.add(Format.of("integer, -1 to 100 exclusive", IntegerFormat.builder().exclusiveMin(-1)
                 .exclusiveMax(100).build()));
-        formats.add(Format.of("integer, min and exclusiveMin", IntegerFormat.builder().min(-50).exclusiveMin(-20)
-                .max(1_000).exclusiveMax(500).build()));
+        formats.add(Format.of("integer, min and exclusiveMax", IntegerFormat.builder().min(-50).exclusiveMax(500)
+                .build()));
+        formats.add(Format.of("integer, exclusiveMin and max", IntegerFormat.builder().exclusiveMin(-20).max(1_000)
+                .build()));
         formats.add(Format.of("integer, multipleOf 3", IntegerFormat.builder().multipleOf(3).min(-1000).build()));
         formats.add(Format.of("integer, vast bounds", IntegerFormat.builder().min(BigInteger.TEN.pow(400).negate())
                 .max(BigInteger.TEN.pow(400)).multipleOf(BigInteger.TEN.pow(30)).build()));
@@ -380,9 +382,10 @@ class FormatWriteTest {
                 .max(new BigDecimal(100)).build(), false));
         formats.add(Format.of("decimal, -1 to 0.1 exclusive", DecimalFormat.builder()
                 .exclusiveMin(BigDecimal.ONE.negate()).exclusiveMax(new BigDecimal("0.1")).build(), false));
-        formats.add(Format.of("decimal, min and exclusiveMin", DecimalFormat.builder().min(BigDecimal.ONE.negate())
-                .exclusiveMin(new BigDecimal("-0.5")).max(BigDecimal.TEN).exclusiveMax(new BigDecimal("9.5")).build(),
-                false));
+        formats.add(Format.of("decimal, min and exclusiveMax", DecimalFormat.builder().min(BigDecimal.ONE.negate())
+                .exclusiveMax(new BigDecimal("9.5")).build(), false));
+        formats.add(Format.of("decimal, exclusiveMin and max", DecimalFormat.builder()
+                .exclusiveMin(new BigDecimal("-0.5")).max(BigDecimal.TEN).build(), false));
         formats.add(Format.of("decimal, multipleOf 0.25", DecimalFormat.builder().multipleOf(new BigDecimal("0.25"))
                 .build(), false));
         formats.add(Format.of("decimal, multipleOf 3", DecimalFormat.builder().multipleOf(BigDecimal.valueOf(3))
@@ -417,8 +420,10 @@ class FormatWriteTest {
                 .max(100).build(), false));
         formats.add(Format.of("float, -1 to 0.1 exclusive", FloatFormat.builder().allowNan(true).allowInfinity(true)
                 .exclusiveMin(-1).exclusiveMax(0.1).build(), false));
-        formats.add(Format.of("float, min and exclusiveMin", FloatFormat.builder().min(-1).exclusiveMin(-0.5).max(10)
-                .exclusiveMax(9.5).build(), false));
+        formats.add(Format.of("float, min and exclusiveMax", FloatFormat.builder().min(-1).exclusiveMax(9.5).build(),
+                false));
+        formats.add(Format.of("float, exclusiveMin and max", FloatFormat.builder().exclusiveMin(-0.5).max(10).build(),
+                false));
         formats.add(Format.of("float, refuseOverflow", FloatFormat.builder().refuseOverflow(true).build(), false));
         formats.add(Format.of("float, refuseSubnormal", FloatFormat.builder().refuseSubnormal(true).build(), false));
         formats.add(Format.of("float, refuseNegativeZero", FloatFormat.builder().refuseNegativeZero(true).build(),
@@ -442,8 +447,9 @@ class FormatWriteTest {
         formats.add(Format.of("float32, exclusive bounds no float holds", FloatFormat.builder().width(b32)
                 .exclusiveMin(new BigDecimal("-1e-40")).max(new BigDecimal("123.456")).build(), false));
         formats.add(Format.of("float64, bounds no double holds", FloatFormat.builder().allowNan(true)
-                .allowInfinity(true).min(new BigDecimal("-0.1")).exclusiveMax(new BigDecimal("1e300"))
-                .exclusiveMin(new BigDecimal("-0.30000000000000000001")).build(), false));
+                .allowInfinity(true).min(new BigDecimal("-0.1")).exclusiveMax(new BigDecimal("1e300")).build(), false));
+        formats.add(Format.of("float64, an exclusive bound no double holds", FloatFormat.builder().allowNan(true)
+                .allowInfinity(true).exclusiveMin(new BigDecimal("-0.30000000000000000001")).build(), false));
         return formats;
     }
 
@@ -721,12 +727,13 @@ class FormatWriteTest {
 
     @Test
     void exclusiveBoundsAreKeptApartFromInclusiveOnes() {
-        IntegerFormat integers = IntegerFormat.builder().min(0).exclusiveMin(5).max(100).exclusiveMax(50).build();
+        IntegerFormat integers = IntegerFormat.builder().min(0).exclusiveMax(50).build();
         assertEquals("constraint MIN -1", read(integers, 0, "-1"));
-        assertEquals("constraint EXCLUSIVE_MIN -1", read(integers, 0, "5"));
         assertEquals("constraint EXCLUSIVE_MAX -1", read(integers, 0, "50"));
-        assertEquals("constraint MAX -1", written(integers, 101));
         assertEquals("text 49", written(integers, 49L));
+        IntegerFormat above = IntegerFormat.builder().exclusiveMin(5).max(100).build();
+        assertEquals("constraint EXCLUSIVE_MIN -1", read(above, 0, "5"));
+        assertEquals("constraint MAX -1", written(above, 101));
         DecimalFormat decimals = DecimalFormat.builder().exclusiveMin(BigDecimal.ZERO).max(BigDecimal.ONE).build();
         assertEquals("constraint EXCLUSIVE_MIN -1", read(decimals, BigDecimal.ONE, "0.0"));
         assertEquals("text 1.0", written(decimals, new BigDecimal("1.0")));
@@ -745,6 +752,16 @@ class FormatWriteTest {
         assertThrows(IllegalArgumentException.class, () -> DecimalFormat.builder().exclusiveMin(BigDecimal.ONE)
                 .max(BigDecimal.ONE).build());
         assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().min(1).exclusiveMax(1).build());
+        // A side's bound is one or the other: the suite makes no parser of both, and no format is made of them.
+        for (Runnable both : List.<Runnable>of(() -> IntegerFormat.builder().min(0).exclusiveMin(5).build(),
+                () -> IntegerFormat.builder().max(100).exclusiveMax(50).build(),
+                () -> DecimalFormat.builder().min(BigDecimal.ZERO).exclusiveMin(BigDecimal.ONE).build(),
+                () -> DecimalFormat.builder().max(BigDecimal.TEN).exclusiveMax(BigDecimal.ONE).build(),
+                () -> FloatFormat.builder().min(0).exclusiveMin(1).build(),
+                () -> FloatFormat.builder().max(new BigDecimal("10")).exclusiveMax(1).build())) {
+            assertTrue(assertThrows(IllegalArgumentException.class, both::run).getMessage().contains(
+                    "are both set, and a"), "one side's two bounds");
+        }
         // A bound no decimal holds is refused at build(), as every option is, and not when given.
         for (double special : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
             for (java.util.function.UnaryOperator<FloatFormat.Builder> bound : List.<java.util.function.UnaryOperator<

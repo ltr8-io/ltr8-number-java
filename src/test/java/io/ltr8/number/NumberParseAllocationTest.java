@@ -176,11 +176,9 @@ class NumberParseAllocationTest {
                 () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_808);
         ledger.sameAs("parseDouble, bounds", () -> doubleSink = BOUNDED.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
-        BigDecimal bound = new BigDecimal(DECIMAL);
-        ledger.sameAs("parseDouble, at a bound's double", () -> doubleSink = AT_A_BOUND.parseDouble(DECIMAL), () -> {
-            doubleSink = Double.parseDouble(DECIMAL);
-            longSink = exact(DECIMAL, 0).compareTo(bound);
-        });
+        // A float's bound is rounded once at build, so a read on its double compares two doubles and makes no decimal.
+        ledger.sameAs("parseDouble, at a bound's double", () -> doubleSink = AT_A_BOUND.parseDouble(DECIMAL),
+                () -> doubleSink = Double.parseDouble(DECIMAL));
         ledger.sameAs("parseDouble, multipleOf 1e-7", () -> doubleSink = FRACTION_STEPPED.parseDouble(DECIMAL), () -> {
             doubleSink = Double.parseDouble(DECIMAL);
             sink = exact(DECIMAL, 0).unscaledValue().multiply(BigInteger.TEN.pow(0)).remainder(BigInteger.ONE);

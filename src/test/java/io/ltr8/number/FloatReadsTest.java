@@ -19,8 +19,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The reads to a {@code double} and to a {@code float}: the nearest one, an infinity where that is the nearest, and
- * {@link NumberParser.Builder#refuseOverflow}. The two of a {@code hex-float} are held to an oracle of its exact value
- * here, under bounds and a step, as {@link NumberConstraintsTest} holds the reads of a {@code number}.
+ * {@link NumberParser.Builder#refuseOverflow}. The two of a {@code hex-float} are held to an oracle here, under bounds
+ * and a step, as {@link NumberConstraintsTest} holds the reads of a {@code number}: the value read against each bound
+ * rounded once to its type, and the step against the exact value.
  */
 class FloatReadsTest {
 
@@ -307,23 +308,29 @@ class FloatReadsTest {
         }
     }
 
-    /** Each read of {@code text}, whose exact value is {@code exact}, answers as {@link BigDecimal} arithmetic does. */
+    /**
+     * Each read of {@code text}, whose exact value is {@code exact}, answers as the oracle does: its value of each width,
+     * by the JDK's {@link BigDecimal} rounding, judged by {@link Options#broken(double, boolean, BigDecimal)}. Answers
+     * what the read of binary64 breaks, or null.
+     */
     private static Constraint assertJudges(Options options, NumberParser parser, String text, BigDecimal exact) {
-        Constraint broken = options.broken(exact);
         boolean negative = text.startsWith("-");
-        double wide = exact.abs().doubleValue();
-        float single = exact.abs().floatValue();
+        double wide = negative ? -exact.abs().doubleValue() : exact.abs().doubleValue();
+        float single = negative ? -exact.abs().floatValue() : exact.abs().floatValue();
+        Constraint broken = options.broken(wide, false, exact);
+        Constraint brokenSingle = options.broken(single, true, exact);
         String context = text + " under " + options + ", overflow refused " + parser.refuseOverflow();
         assertEquals(parser.refuseOverflow() && Double.isInfinite(wide) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
-                : String.valueOf(negative ? -wide : wide), verdict(parser::parseHexFloat, text), context);
-        assertEquals(parser.refuseOverflow() && Float.isInfinite(single) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
-                : String.valueOf(negative ? -single : single), verdict(parser::parseHexFloat32, text), context);
+                : String.valueOf(wide), verdict(parser::parseHexFloat, text), context);
+        assertEquals(parser.refuseOverflow() && Float.isInfinite(single) ? "REFUSE_OVERFLOW"
+                : brokenSingle != null ? brokenSingle.name() : String.valueOf(single),
+                verdict(parser::parseHexFloat32, text), context);
         // The suite's hex float, which reads no infinity, refuses one before it judges a bound.
         NumberParser finite = Parsers.builderOf(parser).build();
         assertEquals(Double.isInfinite(wide) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
-                : String.valueOf(negative ? -wide : wide), verdict(finite::parseHexFloat, text), context);
-        assertEquals(Float.isInfinite(single) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
-                : String.valueOf(negative ? -single : single), verdict(finite::parseHexFloat32, text), context);
+                : String.valueOf(wide), verdict(finite::parseHexFloat, text), context);
+        assertEquals(Float.isInfinite(single) ? "REFUSE_OVERFLOW" : brokenSingle != null ? brokenSingle.name()
+                : String.valueOf(single), verdict(finite::parseHexFloat32, text), context);
         return broken;
     }
 
@@ -342,7 +349,7 @@ class FloatReadsTest {
     }
 
     @Test
-    void aHexFloatIsJudgedOnItsExactValue() {
+    void aHexFloatIsJudgedAsTheFloatItRoundsTo() {
         Random random = new Random(20261214L);
         List<Options> all = new ArrayList<>(NumberConstraintsTest.OPTIONS);
         all.add(Options.of(null, "-1", null, "1", null));
@@ -389,13 +396,20 @@ class FloatReadsTest {
             }
             int a = admitted;
             int r = refused;
-            assertTrue(a > 10 && r > 10, () -> options + " admitted " + a + " and broke " + r);
+            // A bound that rounds to an infinity admits every value on its side, or none past it.
+            boolean infinite = java.util.stream.Stream.of(options.min(), options.exclusiveMin(), options.max(),
+                    options.exclusiveMax()).anyMatch(b -> b != null && Double.isInfinite(b.doubleValue()));
+            assertTrue(infinite ? a + r == 8_000 : a > 10 && r > 10, () -> options + " admitted " + a + " and broke "
+                    + r);
         }
     }
 
-    /** Beside a bound by one part in 2^200, so that the two round to one float of either type. */
+    /**
+     * Beside a bound by one part in 2^200, so that the two round to one float of either type: an inclusive bound admits
+     * each, and an exclusive one refuses each.
+     */
     @Test
-    void aHexFloatRoundingToABoundsFloatIsJudgedOnItsExactValue() {
+    void aHexFloatRoundingToABoundsFloatIsJudgedAsThatFloat() {
         Random random = new Random(20261214L);
         for (int i = 0; i < 2_000; i++) {
             BigInteger digits = BigInteger.valueOf(1 + random.nextInt(1 << 24));
@@ -423,8 +437,9 @@ class FloatReadsTest {
     }
 
     /**
-     * An exponent of any size, under bounds of every size: a value past them all is judged without its own power of two,
-     * and a step still divides one of as many twos as it needs.
+     * An exponent of any size, under bounds of every size: a value is judged as the float it rounds to, a zero or an
+     * infinity, against each bound rounded, which may be either too, and a step still divides one of as many twos as it
+     * needs, without its own power of two multiplied out.
      */
     @Test
     void aHexFloatsExponentIsNotMultipliedOutToJudgeIt() {
@@ -433,13 +448,17 @@ class FloatReadsTest {
             for (String exponent : exponents) {
                 String vast = "0x1p" + exponent;
                 String slight = "0x1p-" + exponent;
-                assertHex(bounds().exclusiveMin(BigDecimal.ZERO), slight, "0.0");
-                assertHex(bounds().exclusiveMax(BigDecimal.ZERO), "-" + slight, "-0.0");
-                assertHex(bounds().max(BigDecimal.ZERO), slight, "MAX");
-                assertHex(bounds().min(BigDecimal.ZERO), "-" + slight, "MIN");
-                assertHex(bounds().max(new BigDecimal("1e400")), vast, "MAX");
+                assertHex(bounds().exclusiveMin(BigDecimal.ZERO), slight, "EXCLUSIVE_MIN");
+                assertHex(bounds().exclusiveMax(BigDecimal.ZERO), "-" + slight, "EXCLUSIVE_MAX");
+                assertHex(bounds().max(BigDecimal.ZERO), slight, "0.0");
+                assertHex(bounds().min(BigDecimal.ZERO), "-" + slight, "-0.0");
+                // A bound past the floats rounds to the infinity, as the text does: a parser of a float's width is
+                // not made of it.
+                assertHex(bounds().max(new BigDecimal("1e400")), vast, "Infinity");
+                assertHex(bounds().exclusiveMax(new BigDecimal("1e400")), vast, "EXCLUSIVE_MAX");
                 assertHex(bounds().min(new BigDecimal("1e400")), vast, "Infinity");
-                assertHex(bounds().min(new BigDecimal("-1e400")), "-" + vast, "MIN");
+                assertHex(bounds().min(new BigDecimal("-1e400")), "-" + vast, "-Infinity");
+                assertHex(bounds().exclusiveMin(new BigDecimal("-1e400")), "-" + vast, "EXCLUSIVE_MIN");
                 assertHex(bounds().multipleOf(new BigDecimal(BigInteger.TWO.pow(3_000))), vast, "Infinity");
                 assertHex(bounds().multipleOf(new BigDecimal("1e-8192")), vast, "Infinity");
                 assertHex(bounds().multipleOf(new BigDecimal("3")), vast, "MULTIPLE_OF");
@@ -450,9 +469,11 @@ class FloatReadsTest {
             for (String exponent : exponents.subList(2, exponents.size())) {
                 BigDecimal greatest = new BigDecimal("9".repeat(1_024) + "e8192");
                 BigDecimal least = new BigDecimal("1e-8192");
-                assertHex(bounds().max(greatest), "0x1p" + exponent, "MAX");
+                assertHex(bounds().max(greatest), "0x1p" + exponent, "Infinity");
+                assertHex(bounds().exclusiveMax(greatest), "0x1p" + exponent, "EXCLUSIVE_MAX");
                 assertHex(bounds().min(greatest), "0x1p" + exponent, "Infinity");
-                assertHex(bounds().min(least), "0x1p-" + exponent, "MIN");
+                assertHex(bounds().min(least), "0x1p-" + exponent, "0.0");
+                assertHex(bounds().exclusiveMin(least), "0x1p-" + exponent, "EXCLUSIVE_MIN");
                 assertHex(bounds().max(least), "0x1p-" + exponent, "0.0");
                 assertHex(bounds().multipleOf(least), "0x1p-" + exponent, "MULTIPLE_OF");
                 assertHex(bounds().multipleOf(new BigDecimal("1e8192")), "0x" + fives(1_000) + "p" + exponent,
@@ -529,15 +550,19 @@ class FloatReadsTest {
         assertHex(bounds().multipleOf(twos.multiply(BigDecimal.valueOf(3))), "0x1p5000", "MULTIPLE_OF");
     }
 
-    /** Through a {@code double}, the bound's own {@code float} would be 1, and the text's is the one above. */
+    /**
+     * Through a {@code double}, the bound's own {@code float} would be 1, its double lying halfway between 1 and the
+     * {@code float} above, and a tie going to the even one; once from its exact value, it is the one above.
+     */
     @Test
     void aBoundIsRoundedToAFloatOnce() {
         BigDecimal bound = new BigDecimal("1.0000000596046447753906251");
-        for (String[] text : new String[][] {{"1.00000005960464477539062505", "MIN", "1.0000001"},
-                {"1.00000005960464477539062515", "1.0000001", "MAX"}}) {
-            assertEquals(text[1], verdict(bounds().min(bound).build()::parseBinary32, text[0]));
-            assertEquals(text[2], verdict(bounds().max(bound).build()::parseBinary32, text[0]));
+        for (String text : List.of("1.00000005960464477539062505", "1.00000005960464477539062515", "1.00000006")) {
+            assertEquals("1.0000001", verdict(bounds().min(bound).build()::parseBinary32, text));
+            assertEquals("1.0000001", verdict(bounds().max(bound).build()::parseBinary32, text));
+            assertEquals("EXCLUSIVE_MIN", verdict(bounds().exclusiveMin(bound).build()::parseBinary32, text));
         }
+        assertEquals("1.0", verdict(bounds().exclusiveMax(bound).build()::parseBinary32, "1"));
     }
 
     /** 60 digits after the point: every one of them moves it, whether it is a zero or the value's last digit. */
@@ -552,7 +577,9 @@ class FloatReadsTest {
         BigDecimal even = new BigDecimal(BigInteger.TWO.pow(240));
         NumberParser.Builder within = bounds().min(even).max(even.add(BigDecimal.ONE)).multipleOf(BigDecimal.ONE);
         assertEquals(0x1p240, within.build().parseHexFloat(odd));
-        assertEquals("MAX", verdict(bounds().max(even).build()::parseHexFloat, odd));
+        // 2^240 + 1 is the double 2^240, which its bound admits; the step judges the exact value, which is odd.
+        assertEquals(0x1p240, bounds().max(even).build().parseHexFloat(odd));
+        assertEquals("EXCLUSIVE_MAX", verdict(bounds().exclusiveMax(even).build()::parseHexFloat, odd));
         assertEquals("MULTIPLE_OF", verdict(bounds().multipleOf(BigDecimal.TWO).build()::parseHexFloat, odd));
     }
 
@@ -566,21 +593,30 @@ class FloatReadsTest {
         }
     }
 
-    /** The README's sentence of a {@code max}, which takes the option's place only below the point halfway. */
+    /**
+     * A {@code max} at or past the point halfway to the next power of two rounds to the infinity, as a text there does:
+     * it bounds no float, and a parser of a float's width makes none of it; one below rounds to the greatest finite
+     * float, which every finite text past it, read as the infinity, breaks.
+     */
     @Test
-    void aMaxAtOrPastThePointHalfwayStillAdmitsAnInfinity() {
+    void aMaxAtOrPastThePointHalfwayIsTheInfinity() {
         BigDecimal halfway = new BigDecimal(HALFWAY_FLOAT);
         NumberParser at = bounds().max(halfway).build();
         assertEquals(Float.POSITIVE_INFINITY, at.parseBinary32(HALFWAY_FLOAT));
+        assertEquals(Float.POSITIVE_INFINITY, at.parseBinary32(".inf"));
+        assertThrows(IllegalArgumentException.class, () -> bounds().max(halfway)
+                .floatWidth(FloatFormat.Width.BINARY32).build());
         assertEquals("MAX", verdict(bounds().max(halfway.subtract(BigDecimal.ONE)).build()::parseBinary32, HALFWAY_FLOAT));
         assertEquals("MAX", verdict(bounds().max(new BigDecimal("3.4028235e38")).build()::parseBinary32, "3.4028236e38"));
         NumberParser wide = bounds().max(new BigDecimal("1e400")).build();
         assertEquals(Double.POSITIVE_INFINITY, wide.parseDouble("1e350"));
         assertEquals(Float.POSITIVE_INFINITY, wide.parseBinary32("1e350"));
         assertEquals(Double.POSITIVE_INFINITY, wide.parseHexFloat("0x1p1200"));
-        assertEquals("MAX", verdict(wide::parseDouble, "1e401"));
-        assertEquals("MAX", verdict(wide::parseDouble, ".inf"));
-        assertEquals("MAX", verdict(wide::parseBinary32, ".inf"));
+        assertEquals(Double.POSITIVE_INFINITY, wide.parseDouble(".inf"));
+        assertEquals("EXCLUSIVE_MAX", verdict(bounds().exclusiveMax(new BigDecimal("1e400")).build()::parseDouble,
+                ".inf"));
+        assertThrows(IllegalArgumentException.class, () -> bounds().max(new BigDecimal("1e400"))
+                .floatWidth(FloatFormat.Width.BINARY64).build());
         assertEquals("REFUSE_OVERFLOW", verdict(NumberParser.builder(TestGrammars.ALL_ON).refuseOverflow(true)
                 .max(new BigDecimal("1e400")).build()::parseDouble, "1e350"));
     }
