@@ -272,15 +272,23 @@ class NumberParserTest {
         };
     }
 
-    /** A {@code double} keeps the sign written on a zero, which the exact value has lost. */
+    /**
+     * A {@code double} keeps the sign written on a zero, which the exact value has lost. A finite text that rounds to an
+     * infinity is refused where the option is on, or where the grammar reads no {@code .inf}: a read that reads no
+     * infinity answers none.
+     */
     private static Outcome dbl(NumberParser parser, double magnitude, boolean negative) {
-        return Double.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.OVERFLOW
+        return Double.isInfinite(magnitude) && overflowRefused(parser) ? Outcome.OVERFLOW
                 : Outcome.of(negative ? -magnitude : magnitude);
     }
 
     private static Outcome flt(NumberParser parser, float magnitude, boolean negative) {
-        return Float.isInfinite(magnitude) && parser.refuseOverflow() ? Outcome.OVERFLOW
+        return Float.isInfinite(magnitude) && overflowRefused(parser) ? Outcome.OVERFLOW
                 : Outcome.of(negative ? -magnitude : magnitude);
+    }
+
+    private static boolean overflowRefused(NumberParser parser) {
+        return parser.refuseOverflow() || !parser.grammar().infinity;
     }
 
     private static int firstOf(String text, String characters) {

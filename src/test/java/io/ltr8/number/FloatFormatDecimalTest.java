@@ -87,19 +87,20 @@ class FloatFormatDecimalTest {
     }
 
     /**
-     * A finite text whose value at the width is an infinity, where {@code refuseOverflow} is off, is read by the format
-     * as that infinity, and no {@code BigDecimal} holds it: {@code SPECIAL_VALUE} at the number's start, as a special
-     * value's text the format reads. A special value the format does not read is {@code NAN} or {@code INFINITY} at
-     * the number's start, and an overflow refused is {@code REFUSE_OVERFLOW}, as for any read.
+     * A finite text whose value at the width is an infinity, where {@code allowInfinity} is on and
+     * {@code refuseOverflow} off, is read by the format as that infinity, and no {@code BigDecimal} holds it:
+     * {@code SPECIAL_VALUE} at the number's start, as a special value's text the format reads. Without
+     * {@code allowInfinity} it is refused {@code REFUSE_OVERFLOW}, as a format that reads no infinity answers none. A
+     * special value the format does not read is {@code NAN} or {@code INFINITY} at the number's start, as for any read.
      */
     @Test
     void aValueAtTheWidthThatNoDecimalHoldsIsASpecialValueWhateverItsText() {
         String[] texts = {"1e999", "-1e999", ".nan", ".inf", "-.inf"};
         Object[][] cases = {
-            {FloatFormat.STANDARD, "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1", "syntax NAN 1",
+            {FloatFormat.STANDARD, "constraint REFUSE_OVERFLOW -1", "constraint REFUSE_OVERFLOW -1", "syntax NAN 1",
                 "syntax INFINITY 1", "syntax INFINITY 1"},
-            {FloatFormat.builder().allowNan(true).build(), "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1",
-                "syntax SPECIAL_VALUE 1", "syntax INFINITY 1", "syntax INFINITY 1"},
+            {FloatFormat.builder().allowNan(true).build(), "constraint REFUSE_OVERFLOW -1",
+                "constraint REFUSE_OVERFLOW -1", "syntax SPECIAL_VALUE 1", "syntax INFINITY 1", "syntax INFINITY 1"},
             {FloatFormat.builder().allowInfinity(true).build(), "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1",
                 "syntax NAN 1", "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1"},
             {FloatFormat.builder().allowNan(true).allowInfinity(true).build(), "syntax SPECIAL_VALUE 1",
@@ -117,10 +118,13 @@ class FloatFormatDecimalTest {
             }
         }
         // Under binary32 the width's range ends sooner: 1e39 is an infinity of it.
-        assertEquals("syntax SPECIAL_VALUE 1", decimal(BINARY32, "1e39"));
+        assertEquals("constraint REFUSE_OVERFLOW -1", decimal(BINARY32, "1e39"));
+        assertEquals("syntax SPECIAL_VALUE 1", decimal(FloatFormat.builder().width(FloatFormat.Width.BINARY32)
+                .allowInfinity(true).build(), "1e39"));
         assertTrue(decimal(BINARY64, "1e39").startsWith("read "));
-        // The check is of the format's own type, which holds the infinity.
-        assertTrue(FloatFormat.STANDARD.isValid("1e999"));
+        // The check is of the format's own type, which holds the infinity where the format reads one.
+        assertFalse(FloatFormat.STANDARD.isValid("1e999"));
+        assertTrue(FloatFormat.builder().allowInfinity(true).build().isValid("1e999"));
     }
 
     @Test

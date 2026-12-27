@@ -392,7 +392,7 @@ class WriteRefusalHandedTheTextTest {
                 IntegerFormat.ReadRefusal.class, List.of(
                         "bound(" + text + "IntegerFormat, Constraint, BigInteger)",
                         "length(" + text + "IntegerFormat, Constraint, long, long)",
-                        "limit(" + text + "IntegerFormat, Limit, long)",
+                        "limit(" + text + "IntegerFormat, Limit, long, int)",
                         "size(" + text + "IntegerFormat, IntegerSize)",
                         "syntax(" + text + "IntegerFormat, Reason, int)"),
                 IntegerFormat.WriteRefusal.class, List.of(
@@ -403,7 +403,7 @@ class WriteRefusalHandedTheTextTest {
                 DecimalFormat.ReadRefusal.class, List.of(
                         "bound(" + text + "DecimalFormat, Constraint, BigDecimal)",
                         "length(" + text + "DecimalFormat, Constraint, long, long)",
-                        "limit(" + text + "DecimalFormat, Limit, long)",
+                        "limit(" + text + "DecimalFormat, Limit, long, int)",
                         "syntax(" + text + "DecimalFormat, Reason, int)"),
                 DecimalFormat.WriteRefusal.class, List.of(
                         "bound(CharSequence, DecimalFormat, Constraint, BigDecimal)",
@@ -414,7 +414,7 @@ class WriteRefusalHandedTheTextTest {
                         "bound(" + text + "FloatFormat, Constraint, double)",
                         "constraint(" + text + "FloatFormat, Constraint)",
                         "length(" + text + "FloatFormat, Constraint, long, long)",
-                        "limit(" + text + "FloatFormat, Limit, long)",
+                        "limit(" + text + "FloatFormat, Limit, long, int)",
                         "syntax(" + text + "FloatFormat, Reason, int)"),
                 FloatFormat.WriteRefusal.class, List.of(
                         "bound(CharSequence, FloatFormat, Constraint, double)",
@@ -432,7 +432,7 @@ class WriteRefusalHandedTheTextTest {
                         "syntax(CharSequence, RationalFormat, Reason, int)"),
                 ComplexFormat.ReadRefusal.class, List.of(
                         "length(" + text + "ComplexFormat, Constraint, long, long)",
-                        "limit(" + text + "ComplexFormat, Limit, long)",
+                        "limit(" + text + "ComplexFormat, Limit, long, int)",
                         "syntax(" + text + "ComplexFormat, Reason, int)"),
                 ComplexFormat.WriteRefusal.class, List.of(
                         "length(ComplexFormat, Constraint, long, long)",

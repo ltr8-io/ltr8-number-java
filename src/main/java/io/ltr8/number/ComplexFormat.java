@@ -23,6 +23,10 @@ import java.util.OptionalLong;
  * and the imaginary part of a real part alone, {@code 42} or {@code -3.14}, which has no unit. Each part is read as
  * {@link DecimalFormat} reads a decimal: a zero's scale is 0 to 6,176, and a part whose first digit's power of ten is
  * outside decimal128's is refused as the limit {@link NumberLimitException.Limit#EXPONENT}, the whole number with it.
+ * A text that a {@code number} reads whole as a special value, {@code .nan}, {@code .inf} or {@code -.inf}, and
+ * {@code +.inf} with {@code allowPlusSign}, is refused through {@link ReadRefusal#syntax} as {@link Reason#NAN NAN}
+ * or {@link Reason#INFINITY INFINITY} at its first character, since the format reads none and has no switch for them;
+ * a special value as a part, {@code .inf+1i}, is the grammar's {@code CHARACTER} where it stops.
  *
  * <p>{@link #write} appends the real part, the imaginary part's sign, {@code +} or {@code -}, its magnitude, and
  * {@code i}, each part laid out as {@link DecimalFormat} lays out a decimal, its scale kept, and a zero's held as that
@@ -86,8 +90,8 @@ public final class ComplexFormat {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit,
-                long bound) {
-            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, index);
         }
     };
 
@@ -175,7 +179,7 @@ public final class ComplexFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(text, from, to, ComplexFormat.this, limit, bound);
+                return refusal.limit(text, from, to, ComplexFormat.this, limit, bound, index);
             }
         };
     }
@@ -661,7 +665,8 @@ public final class ComplexFormat {
         /**
          * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason} at
          * {@code index}: no {@code complex}, and of {@link Component#INTEGER}, a part with a point or an exponent, the
-         * syntax {@code DECIMAL} at it.
+         * syntax {@code DECIMAL} at it. A special value whole is {@code NAN} or {@code INFINITY} at its first
+         * character.
          */
         RuntimeException syntax(CharSequence text, int from, int to, ComplexFormat format, Reason reason, int index);
 
@@ -676,9 +681,10 @@ public final class ComplexFormat {
         /**
          * The exception for {@code [from, to)} of {@code text}, a part of which has its first digit's power of ten past
          * decimal128's, the limit {@link Limit#EXPONENT}, which no option moves: {@code bound} is the end it is past.
-         * The library's exception names no index.
+         * {@code index} is -1: the suite states no position for the limit, and the library's exception names none.
          */
-        RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit, long bound);
+        RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit, long bound,
+                int index);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static ReadRefusal throwing() {
@@ -700,7 +706,9 @@ public final class ComplexFormat {
 
         /**
          * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}: of
-         * a value, a part of a positive scale to {@link Component#INTEGER}, the syntax {@code DECIMAL} at its point.
+         * a value, a part of a positive scale to {@link Component#INTEGER}, the syntax {@code DECIMAL} at its point;
+         * of a text given, any the read refuses so, a special value whole as {@code NAN} or {@code INFINITY} at its
+         * first character among them.
          */
         RuntimeException syntax(CharSequence text, ComplexFormat format, Reason reason, int index);
 

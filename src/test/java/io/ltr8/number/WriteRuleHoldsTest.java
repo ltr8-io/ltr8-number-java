@@ -220,12 +220,12 @@ class WriteRuleHoldsTest {
     }
 
     /**
-     * Where the write rule is not met, by kind. {@code LENGTH} is the rule's one exception. {@code DIGITS} and
-     * {@code INFINITY} are this library's counter-examples, reported and not fixed here: a bound on the digits of a
-     * run judges the spelling a write chooses as a length bound does, and a finite text past the width's range reads
-     * as an infinity that a format allowing none refuses to write, for the reason it refuses {@code .inf}.
+     * Where the write rule is not met, by kind. {@code LENGTH} is the rule's one exception. {@code DIGITS} is this
+     * library's counter-example, reported and not fixed here: a bound on the digits of a run judges the spelling a
+     * write chooses as a length bound does. A finite text past the width's range is no longer one: a format that reads
+     * no infinity refuses it, of ltr8-io/ltr8-number#89, and a format that reads one writes it.
      */
-    enum Unmet { LENGTH, DIGITS, INFINITY }
+    enum Unmet { LENGTH, DIGITS }
 
     @Test
     void aValueTheReadAnswersIsWrittenAndReadBackButWhereABoundOnTheSpellingJudgesIt() throws IOException {
@@ -274,7 +274,7 @@ class WriteRuleHoldsTest {
     }
 
     @Test
-    void eachKindUnmetIsOfTheSpellingAWriteChoosesOrOfAnInfinityReadFromAFiniteText() {
+    void eachKindUnmetIsOfTheSpellingAWriteChooses() {
         StringBuilder sink = new StringBuilder();
         IntegerFormat leastThree = IntegerFormat.builder().allowLeadingZeros(true).minLength(3).build();
         assertEquals(Constraint.MIN_LENGTH, assertThrows(NumberConstraintException.class,
@@ -287,13 +287,56 @@ class WriteRuleHoldsTest {
         assertEquals(1e19, sixDigits.readDouble("1e19"));
         assertEquals(NumberSyntaxException.Reason.CHARACTER, assertThrows(NumberSyntaxException.class,
                 () -> sixDigits.write(sink, 1e19)).reason(), "written plain, 20 integer digits");
-        assertEquals(Double.POSITIVE_INFINITY, FloatFormat.STANDARD.readDouble("1e999"));
-        assertEquals(NumberSyntaxException.Reason.INFINITY, assertThrows(NumberSyntaxException.class,
-                () -> FloatFormat.STANDARD.write(sink, Double.POSITIVE_INFINITY)).reason(), "no infinity is allowed");
         assertEquals("", sink.toString());
         assertEquals("007", leastThree.readString("007"), "readString and write(String) go both ways");
         leastThree.write(sink, "007");
         assertEquals("007", sink.toString());
+    }
+
+    /**
+     * A finite text past the width's range is read where the format reads an infinity, and written back, and refused
+     * where it reads none, by the read and by the write of the text alike, as the write of the infinity is refused.
+     */
+    @Test
+    void aFiniteTextPastTheWidthIsReadOnlyWhereItsInfinityIsWritten() {
+        StringBuilder sink = new StringBuilder();
+        FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).build();
+        List<FloatFormat.Builder> builders = List.of(FloatFormat.builder(),
+                FloatFormat.builder().width(FloatFormat.Width.BINARY32), FloatFormat.builder().allowNan(true));
+        for (FloatFormat.Builder builder : builders) {
+            FloatFormat format = builder.build();
+            FloatFormat hex = builder.allowHexFloats(true).build();
+            for (String text : List.of("1e999", "-1e999", "0x1p1024")) {
+                FloatFormat reading = text.startsWith("0x") ? hex : format;
+                assertEquals(Constraint.REFUSE_OVERFLOW, assertThrows(NumberConstraintException.class,
+                        () -> reading.readDouble(text)).constraint(), text);
+                assertEquals(Constraint.REFUSE_OVERFLOW, assertThrows(NumberConstraintException.class,
+                        () -> reading.readString(text)).constraint(), text);
+                assertEquals(Constraint.REFUSE_OVERFLOW, assertThrows(NumberConstraintException.class,
+                        () -> reading.write(sink, text)).constraint(), text);
+                assertFalse(reading.isValid(text), text);
+                assertFalse(reading.isWritable(text), text);
+            }
+            assertEquals(NumberSyntaxException.Reason.INFINITY, assertThrows(NumberSyntaxException.class,
+                    () -> format.write(sink, Double.NEGATIVE_INFINITY)).reason(), "no infinity is allowed");
+        }
+        assertEquals(Constraint.REFUSE_OVERFLOW, assertThrows(NumberConstraintException.class,
+                () -> binary32.readFloat("1e39")).constraint());
+        FloatFormat infinite = FloatFormat.builder().allowInfinity(true).allowHexFloats(true).build();
+        for (String text : List.of("-1e999", "-0x1p1024")) {
+            double value = infinite.readDouble(text);
+            assertEquals(Double.NEGATIVE_INFINITY, value, text);
+            infinite.write(sink, value);
+            assertEquals("-.inf", sink.toString());
+            sink.setLength(0);
+        }
+        for (String text : List.of("-0x1p1024", "0x1p1024", "1e999")) {
+            infinite.write(sink, text);
+            assertEquals(text, sink.toString(), "a write of a text the read admits appends it as given");
+            assertTrue(infinite.isWritable(text), text);
+            sink.setLength(0);
+        }
+        assertEquals("", sink.toString());
     }
 
     /**
@@ -392,11 +435,6 @@ class WriteRuleHoldsTest {
         if (refused instanceof NumberConstraintException c
                 && (c.constraint() == Constraint.MIN_LENGTH || c.constraint() == Constraint.MAX_LENGTH)) {
             return Unmet.LENGTH;
-        }
-        if (refused instanceof NumberSyntaxException s && s.reason() == NumberSyntaxException.Reason.INFINITY
-                && s.index() == 0 && (value instanceof Double d && d.isInfinite()
-                        || value instanceof Float f && f.isInfinite())) {
-            return Unmet.INFINITY;
         }
         if (refused instanceof NumberSyntaxException s && s.reason() == NumberSyntaxException.Reason.CHARACTER
                 && pair.digitBound()) {

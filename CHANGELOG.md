@@ -37,8 +37,21 @@ port; its patch is this port's own.
   `INFINITY` at 0 where 1.0.0 gave `CHARACTER` at 1, or at 2 under `allowLeadingPoint`. `parse`
   gives them after the length. `scan` refuses at the range's start where a scan that read special
   values would end after one: `.nan,` is `~0`. A near miss, `-.nan`, `+.inf` without
-  `allowPlusSign`, `.NaN`, and every rational, complex number and hex float are refused as in 1.0.0.
-  A `switch` over `Reason` with no `default` must name the two.
+  `allowPlusSign`, and `.NaN` are refused as in 1.0.0. A rational, a complex number and a hex float
+  name a special value too, below. A `switch` over `Reason` with no `default` must name the two.
+- **A break**: a rational, a complex number and a hex float name a special value whole, as `number`
+  does, where 1.0.0 and the formats' first form refused it `CHARACTER` at their production's stop
+  (ltr8-io/ltr8-number#90). A text that `number` would read whole as a special value with
+  `allowSpecialValues` on, every other option as it is, is refused `NAN` or `INFINITY` at its first
+  character where the switch is off, and `SPECIAL_VALUE` there where it is on. So `.nan` is `NAN` at
+  0 to `parseComplex`, `-.inf` is `INFINITY` at 0 to `parseRational`, where it was `CHARACTER` at 1,
+  and `.inf` is `SPECIAL_VALUE` at 0 to a parser's hex float under `allowSpecialValues`. It holds
+  for `NumberGrammar.parseRational` and `parseComplex`, and for every read, check and write of a
+  text of `RationalFormat` and `ComplexFormat`, which have no switch for the special values and
+  answer as with it off. A special value as a part, `.inf+1i`, `1+.nani` or `.inf/2`, a near miss,
+  and every other text are refused as before, and `scan`, `IntegerFormat`, `DecimalFormat` and
+  `FloatFormat` answer as before: a float format reads `.inf` by its `number` under
+  `allowHexFloats` too, and refuses it `INFINITY` at 0 without `allowInfinity`.
 - A complex number may be a real part alone, `42` or `-3.14`, which 1.0.0 refused `END` at its end
   (ltr8-io/ltr8-number#83). `parseComplex`, `tryParseComplex` and `isComplex` read it under the
   switches `parse` reads an integer or a decimal under, and no based integer, hex float, special
@@ -96,10 +109,9 @@ gains, loses and must change.
 - Gained: a format refuses a special value it does not read for what it is, `NAN` or `INFINITY` at the number's start,
   on a read and on a write, and `isWritable` is false: a refused write of NaN is handed `.nan`, and of an infinity
   `.inf` or `-.inf`, at 0. A float format with `allowNan` alone refuses `.inf` as `INFINITY`, and with `allowInfinity`
-  alone `.nan` as `NAN`; an infinity read from a finite text, which a format that allows none refuses to write, is
-  refused `INFINITY` at 0. `FloatFormat.readBigDecimal` refuses a NaN or an infinity the format reads, and a finite
-  text read as an infinity of the width, `1e999` where `refuseOverflow` is off, as the syntax `SPECIAL_VALUE` at the
-  number's start.
+  alone `.nan` as `NAN`. `FloatFormat.readBigDecimal` refuses a NaN or an infinity the format reads, and a finite text
+  read as an infinity of the width, `1e999` under `allowInfinity` where `refuseOverflow` is off, as the syntax
+  `SPECIAL_VALUE` at the number's start.
 - Gained: `ComplexFormat` reads a real part alone as a `Complex` of a zero imaginary part, of scale 0, and writes a
   zero imaginary part as `+0`, so `42+0i` reads back as the value `42` reads as. A real part alone within three code
   points of `maxLength` is therefore not written, by the length bound's exception to the write rule.
@@ -138,6 +150,31 @@ gains, loses and must change.
 - Must change: a caller that binds `IntegerFormat`'s reads and writes by their parameters and answer alone now meets
   two of each shape for a `long` and an `int`, `readLong` and `readUnsignedLong`, `write(StringBuilder, long)` and
   `writeUnsigned(StringBuilder, long)`, and tells them apart by the name.
+- **A break**: a float format that reads no infinity refuses a finite text that rounds to one
+  (ltr8-io/ltr8-number#89). Without `allowInfinity`, `1e999`, `-1e999` and, under `BINARY32`, `1e39`
+  are refused as the constraint `REFUSE_OVERFLOW`, whatever `refuseOverflow` is, where 1.0.0's
+  `parseDouble` and `parseBinary32` and the formats' first form read them as an infinity. So is a
+  hex float under `allowHexFloats`, `0x1p1024`, where 1.0.0's `parseHexFloat` and `parseHexFloat32`
+  read it as an infinity. With `allowInfinity` the text is the infinity of its sign, and
+  `refuseOverflow` refuses it as before. The overflow is judged after the form and before the
+  bounds, so `1e999` under a `max` of 10 is `REFUSE_OVERFLOW` without `allowInfinity`, where it was
+  `MAX`. Every read, check and write of a text follows: `readFloat` and `readDouble` refuse it,
+  `readBigDecimal` gives `REFUSE_OVERFLOW` where it gave `SPECIAL_VALUE`, `isValid` and `isWritable`
+  are false, the try reads are empty, and `readString` and `write(StringBuilder, String)` refuse it.
+  A format that reads no infinity no longer reads one, so the write rule's exception of an infinity
+  read from a finite text is closed. A caller that read an infinity from such a text sets
+  `allowInfinity`.
+- Must change: a caller's `FloatFormat.ReadRefusal.constraint` that switches over the options it set
+  needs an arm for `REFUSE_OVERFLOW` even where `refuseOverflow` is off, since a format that reads no
+  infinity refuses an overflow so by default (ltr8-io/ltr8-number#89). The exception's message for it
+  is now "the value rounds to an infinity, which the read does not answer", where it named
+  `refuseOverflow`; a message is no part of what the library promises.
+- Must change: each format's `ReadRefusal.limit` is handed the index the library's
+  `NumberLimitException` names, as a last parameter, `int index`: `IntegerFormat`'s, `DecimalFormat`'s,
+  `FloatFormat`'s and `ComplexFormat`'s. It is the number's first character, its sign where it has
+  one, for `RANGE` and `WIDTH`, whose fault is of the whole value, and -1 for `EXPONENT`, for which
+  the hub's cases state none. A caller's own refusal no longer compiles until it takes the index. The
+  exception's `index()` answers as before, and no write's `limit` changes.
 - Must change: `IntegerFormat.build()` builds bounds that leave a fraction and no integer, `exclusiveMin(254)` with
   `exclusiveMax(255)`, with a size or without one, as 1.0.0's `NumberParser` did and the hub's rule has it; every read
   and write of the format then refuses by the bounds. The formats' first form on `main` threw an

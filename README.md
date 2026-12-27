@@ -294,8 +294,14 @@ would read the text whole as a special value: `.nan` is `NAN` at 0, and `-.inf` 
 `allowLeadingPoint` too. A text that only begins like one or goes on past it (`.nanx`, `.infinit`), one the switch
 would refuse too (`-.nan`, and `+.inf` without `allowPlusSign`), and one of another case (`.NaN`) are refused
 `CHARACTER` or `END` as before. The length is judged first, and every read of a format gives the two reasons before
-its bounds and `refuseOverflow`. A rational, a complex number and a hex float hold no special value, and refuse
-`.inf` as `CHARACTER`.
+its bounds and `refuseOverflow`.
+
+A rational, a complex number and a hex float hold no special value under any switch, and name one whole as `number`
+does: `NAN` or `INFINITY` where the switch is off, and `SPECIAL_VALUE` where it is on, at the same index. So `.nan` is
+`NAN` at 0 to `parseComplex`, `-.inf` `INFINITY` at 0 to `parseRational`, and `.inf` `SPECIAL_VALUE` at 0 to a
+parser's hex float with `allowSpecialValues`. A rational format and a complex format have no switch for the special
+values, and answer as with it off. A special value as a part, `.inf+1i`, `1+.nani` or `.inf/2`, is no special value
+whole, and is refused at its production's own index, as is a text that only begins like one.
 
 A grammar's entry points refuse with `CHARACTER`, `END`, `NAN` and `INFINITY`; `DECIMAL` and `SPECIAL_VALUE` are of a
 typed read, which refuses a value its options exclude with a `NumberConstraintException` instead, and a value past a
@@ -398,11 +404,15 @@ A limit is a bound no option moves: the value is past what the read's target hol
 another way, or reads it with another read. Each is refused with a `NumberLimitException`, whose `limit()` names it and
 whose `bound()` is the end of its range the value is past.
 
-| `limit()` | Read | What it holds | `bound()` | `index()` |
+| `limit()` | Read | What it holds | `bound()` | `index()`, and the `index` a read's refusal is handed |
 |---|---|---|---|---|
 | `EXPONENT` | a decimal format's `readBigDecimal` and its writes, a complex format's parts, and `NumberForms.toBigDecimal` | the power of ten of a non-zero value's leading digit, as IEEE 754 decimal128 holds it: -6,176 to 6,144 | -6,176 or 6,144 | -1 |
 | `RANGE` | an integer format's `readLong`, `readInt`, `readShort`, `readByte`, `readUnsignedLong` and `readUnsignedInt` | the value, as the type holds it: -2^63 to 2^63 - 1 for a `long`, 0 to 2^64 - 1 for an unsigned `long` | the end of the type's range it is past, `127` for a `byte`; 0 below an unsigned type, -1 above an unsigned `long`, the bits of 2^64 - 1, and 4294967295 above an unsigned `int` | the number's first character |
 | `WIDTH` | a float format's `readFloat` under `BINARY64` | the value, as a `float` holds it exactly | 32 | the number's first character |
+
+Where the grammar gives no exact position, the index is the start of the part at fault: the value is past the range
+as a whole, and no one character of it is. The hub's cases state the index of `RANGE`, the number's first character,
+and none for the exponent, which is -1. A read's `ReadRefusal.limit` is handed the same index as the exception names.
 
 A minor version may add a limit; a caller that matches every limit keeps a default arm.
 
@@ -411,7 +421,7 @@ A minor version may add a limit; a caller that matches every limit keeps a defau
 ```java
 IntegerFormat ids = IntegerFormat.builder().allowIntegralDecimals(true).min(0).build();
 long id = ids.readLong("1234567890123");                         // a NumberParserException if not
-FloatFormat floats = FloatFormat.builder().refuseOverflow(true).build();        // 1e999 is refused
+FloatFormat floats = FloatFormat.builder().allowInfinity(true).build();         // 1e999 is an infinity
 double d = floats.readDouble(buffer, from, to);                  // a range of a larger CharSequence
 BigDecimal price = DecimalFormat.STANDARD.readBigDecimal("19.90"); // scale 2
 ```
@@ -427,7 +437,7 @@ grammar's `hex-float` where the text opens with `0x` after its sign, and its `nu
 | an integer format's `readLong`, `readInt`, `readShort`, `readByte` | the integer, a radix's included | the limit `RANGE` past the type's range; `DECIMAL` for any decimal, or, with `allowIntegralDecimals`, one whose value is not an integer |
 | an integer format's `readBigInteger` | the integer, a radix's included | `DECIMAL` as above; the constraint `MAX_LENGTH` for a decimal whose integer has more digits than the grammar's bound (above) |
 | a decimal format's `readBigDecimal` | the value with its scale as written (`1.50` is scale 2, `1e3` scale -3), but that a zero's is 0 to 6,176 (`0.00` is scale 2, `0e3` scale 0, `0e-9999` scale 6,176) | the limit `EXPONENT` for a decimal whose exponent is outside decimal128's (above) |
-| a float format's `readDouble`, `readFloat` | the value of the format's width nearest the text's; a special value as what it says, where it is admitted; `-0` and `-0.0` as `-0.0` | the constraint `REFUSE_OVERFLOW`, with `refuseOverflow`, where a finite value rounds to an infinity; the limit `WIDTH` for a `float` under `BINARY64` that does not hold the value |
+| a float format's `readDouble`, `readFloat` | the value of the format's width nearest the text's; a special value as what it says, where it is admitted; `-0` and `-0.0` as `-0.0` | the constraint `REFUSE_OVERFLOW` where a finite value rounds to an infinity, without `allowInfinity` or with `refuseOverflow`; the limit `WIDTH` for a `float` under `BINARY64` that does not hold the value |
 
 With `allowIntegralDecimals`, `1.0`, `1e3` and `100e-2` read as integers, and `1.5` and `1e-1` are still refused; the
 value is judged on its digits with the point moved by the exponent, so a zero with any exponent is `0`. An integer
@@ -451,13 +461,23 @@ A read to a `double` or a `float` answers the nearest one to the text's exact va
 `float` is never read through a `double`, which rounds `1.0000000596046447753906251` and the hex float
 `0x1.000001000000001p0` twice and to the wrong `float`.
 
-**The nearest may be an infinity or a zero**, of the text's sign: `1e999` reads as a `double`'s infinity, and `1e40` as
-a `float`'s; `1e-400` reads as `0.0` and `-1e-400` as `-0.0`.
+**The nearest may be an infinity or a zero**, of the text's sign: `1e999` rounds to a `double`'s infinity, and `1e40`
+to a `float`'s; `1e-400` reads as `0.0` and `-1e-400` as `-0.0`. A value rounds to an infinity from the point halfway
+between the greatest finite one and the next power of two: 2^1024 - 2^970 for a `double`, and 2^128 - 2^103 for a
+`float`.
 
-**`refuseOverflow` refuses a finite text that rounds to an infinity**, as the constraint `REFUSE_OVERFLOW`, and it is
-off until given. A value does from the point halfway between the greatest finite one and the next power of two:
-2^1024 - 2^970 for a `double`, and 2^128 - 2^103 for a `float`. It is judged after the text's form and before the
-bounds. A special value is no overflow, and no option refuses a text that rounds to a zero.
+**A read that reads no infinity answers none.** A finite text that rounds to an infinity is refused as the constraint
+`REFUSE_OVERFLOW` by a read that does not read `.inf`: a float format without `allowInfinity`, and a parser's read of
+a grammar without the special values. So `FloatFormat.STANDARD` refuses `1e999` and `-1e999`, as it refuses `.inf`.
+A parser's read of a hex float reads no infinity under any switch, as the hub's `hex-float` does, and refuses such a
+text always. A float format's read takes a hex float beside a `number`, under `allowHexFloats`, and reads an
+infinity from either where `allowInfinity` admits one: there `0x1p1024` is an infinity. The rule is the hub's, of
+ltr8-io/ltr8-number#89.
+
+**`refuseOverflow` refuses the overflow where the read would read it**, so that a caller who admits the infinities
+still tells `.inf` from `1e999` rounded. It is off until given. The overflow is judged after the text's form and
+before the bounds: under a `max` of 10, `1e999` is `REFUSE_OVERFLOW` without `allowInfinity`, and `MAX` with it. A
+special value is no overflow, and no option refuses a text that rounds to a zero.
 
 **No wider float is read.** The library reads to a binary64 and to a binary32, and to no other format of IEEE 754. A
 binary128 and a binary256, `float128` and `float256`, are not supported. That is a decision on what the library is
@@ -480,8 +500,9 @@ against the lower bounds, then the upper, then `multipleOf`, and refuses the fir
 `MULTIPLE_OF`), and whose `bound()` is -1; a caller's refusal is handed the bound itself. A text the read cannot take
 is refused for that first, with its `Reason`: `1.5` read as a `long` is `DECIMAL` whatever the bounds, and one whose
 length the options refuse is refused for that whatever they are, as is a `BigInteger` of more digits than
-`maxLength`, a value past a limit, and, with `refuseOverflow`, a float that rounds to an infinity, as
-`REFUSE_OVERFLOW`. A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
+`maxLength`, a value past a limit, and a float that rounds to an infinity where the read reads none or
+`refuseOverflow` is on, as `REFUSE_OVERFLOW`. A minor version may add a constraint; a caller that matches every
+constraint keeps a default arm.
 
 An integer's, a decimal's and a fraction's bounds judge the exact value the text writes, whatever its scale (`5.00`
 equals a bound of `5`), and a value is a multiple where the division is exact (`0.3` of `0.1`, `-7.5` of `2.5`). A
@@ -583,15 +604,15 @@ A float format reads and writes a `BigDecimal` too, for a caller that holds a fl
 `0.1000000000000000055511151231257827021181583404541015625`, of scale 0 where the value is integral; NaN and the
 infinities the format reads, which no `BigDecimal` holds, are refused as the syntax `SPECIAL_VALUE` at the number's
 start, the reason for a special value read to a target that holds none. So is a finite text past the width's range,
-`1e999`, which the format reads as an infinity where `refuseOverflow` is off. A special value the format does not read
-is refused as any read refuses it, as `NAN` or `INFINITY` at the number's start, and an overflow refused as
-`REFUSE_OVERFLOW`. `write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width holds it exactly,
-judged by its value and not its scale, as that value is written, so `0.50` is `0.5`; any other is refused as unwritable,
-`NumberTextException`'s `WIDTH`, and its refusal is handed nothing of the value, since no text of the format spells it.
-`tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds, without a refusal of the type:
-under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float` only where it holds the value;
-under `BINARY32`, all three read; a write takes a `double` and a `float` under `BINARY64`, and a `float` under
-`BINARY32`, and any other only where the width holds it exactly.
+`1e999`, which the format reads as an infinity where `allowInfinity` is on and `refuseOverflow` off, and refuses as
+`REFUSE_OVERFLOW` otherwise. A special value the format does not read is refused as any read refuses it, as `NAN` or
+`INFINITY` at the number's start. `write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width
+holds it exactly, judged by its value and not its scale, as that value is written, so `0.50` is `0.5`; any other is
+refused as unwritable, `NumberTextException`'s `WIDTH`, and its refusal is handed nothing of the value, since no text
+of the format spells it. `tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds,
+without a refusal of the type: under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float`
+only where it holds the value; under `BINARY32`, all three read; a write takes a `double` and a `float` under
+`BINARY64`, and a `float` under `BINARY32`, and any other only where the width holds it exactly.
 
 `refuseSubnormal` and `refuseNegativeZero`, each off until given, refuse a subnormal and a negative zero, as the
 constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value of the width, after the bounds and so
@@ -626,17 +647,18 @@ value. Nothing is rounded. A refused write appends nothing.
 
 From the read's side the rule is that a value a format's read answers is a value its write writes, and the text
 written reads back to it. A bound on the text's length is the one exception the family's rule makes: the bound judges
-the text, and a write chooses one spelling, which may be shorter than `minLength` or longer than `maxLength` though the
-text read was within them. So `007` under `allowLeadingZeros` and a `minLength` of 3 reads as 7, whose text `7` is
+the text, and a write chooses one spelling, which may be shorter than `minLength` or longer than `maxLength` though
+the text read was within them. So `007` under `allowLeadingZeros` and a `minLength` of 3 reads as 7, whose text `7` is
 refused as `MIN_LENGTH`, and `0x` and 120 hex digits, within the default 128, names an integer of 145 decimal digits,
-refused as `MAX_LENGTH`. This library has two more, which are not the family's rule and are open: a bound on a run of
+refused as `MAX_LENGTH`. This library has one more, which is not the family's rule and is open: a bound on a run of
 digits judges the spelling the same way, so `1e19` reads under a float's `maxIntegerDigits` of 6 and its text
-`10000000000000000000` is refused as the syntax `CHARACTER`; and a finite text past the width's range, `1e999`, reads
-as an infinity where `refuseOverflow` is off, which a format that allows no infinity refuses to write, as `INFINITY` at
-0, the refusal of `.inf`. A real alone read as a complex number, `42`, is written `42+0i`, three code points more, so
-one within three of `maxLength` is the length bound's exception too. `readString` with `write(String)` always goes
-both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
-own under 29 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
+`10000000000000000000` is refused as the syntax `CHARACTER`. A finite text past the width's range, `1e999`, is no
+longer one: a format that allows no infinity refuses it as `REFUSE_OVERFLOW`, by the read and by the write of the
+text, and a format that allows one reads the infinity and writes it, `.inf`. A real alone read as a complex number,
+`42`, is written `42+0i`, three code points more, so one within three of `maxLength` is the length bound's exception
+too. `readString` with `write(String)` always goes both ways. `WriteRuleHoldsTest` reads every text of the hub's suite
+and texts of its own under 29 formats, writes each value read and reads the text back, and holds these two to exactly
+their cases.
 
 Each format has a `ReadRefusal` and a `WriteRefusal` of its own, nested in it, `IntegerFormat.ReadRefusal` and the
 rest, and its builder takes one of each. They answer the exception a refused read or write throws, so that the caller
@@ -651,9 +673,9 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | `syntax` | a text the grammar does not read, a run of digits past a bound on digits, and a write whose text the read would refuse so | word where the text went wrong: the `Reason` and the index |
 | `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength` | report the count and the bound in force, each a `long` |
 | `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
-| `constraint` | of a float format alone, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report the option that refused |
+| `constraint` | of a float format alone, `REFUSE_OVERFLOW`, a finite text that rounds to an infinity where `allowInfinity` is off or `refuseOverflow` on, and `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report what refused: `REFUSE_OVERFLOW` comes without `refuseOverflow` set, wherever the format reads no infinity |
 | `size` | of an integer format alone, a value outside its `size`, on a read or a write | report the size, its bits and its signedness, an `IntegerSize` |
-| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long` |
+| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long`, and on a read the index, an `int` |
 | `unwritable` | of a float format's writes alone, a value no value of its width holds exactly, so that no text of the format spells it | report the `NumberTextException.Reason`, `WIDTH`; the width is the format's `width()` |
 
 | Format | `ReadRefusal` | `WriteRefusal` | The bound's type |
@@ -665,8 +687,10 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | `ComplexFormat` | `syntax`, `length`, `limit` (`EXPONENT`) | `syntax`, `length`, `limit` (`EXPONENT`) | none: it has no bound |
 
 A float's bound is handed as the format judges by it, rounded once to its width, a `BINARY32` widened, as `roundedMin()`
-answers it; the bound as it was given is the format's `min()`. A read's `limit` names no index: a `RANGE` and a `WIDTH`
-are of the whole number, whose start is `from`, and an `EXPONENT` has none, and the library's exception names the same.
+answers it; the bound as it was given is the format's `min()`. A read's `limit` is handed the index the library's
+exception names: `from`, the number's first character, for a `RANGE` and a `WIDTH`, which are of the whole number, and
+-1 for an `EXPONENT`, which has none ([The limits](#the-limits)). A write's `limit` is handed none: it is reached by an
+`EXPONENT` alone.
 
 A read's refusal is handed the text the read was given, the very sequence and not a copy, with the range `[from, to)`,
 so that a caller may know its call by it; every index counts from the start of the text and not from `from`. A write's

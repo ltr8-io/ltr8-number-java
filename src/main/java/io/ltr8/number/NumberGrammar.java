@@ -65,8 +65,14 @@ import java.util.Optional;
  * format's read of it. {@code .nan} and {@code -.inf} are each refused at 0, under
  * {@code allowLeadingPoint} too. A text that only begins like one or goes on past it ({@code .nanx}), one the switch
  * would refuse too ({@code -.nan}, and {@code +.inf} without {@code allowPlusSign}), and one of another case
- * ({@code .NaN}) are refused as any other text. A length the options refuse is refused first, and the reasons are of
- * {@code number} alone: a {@code rational}, a {@code complex} or a {@code hex-float} holds no special value.
+ * ({@code .NaN}) are refused as any other text. A length the options refuse is refused first.
+ *
+ * <p>A {@code rational}, a {@code complex} and a {@code hex-float} hold no special value under any switch, and name one
+ * as {@code number} does. A text that is, whole, a special value that {@code number} would read with
+ * {@code allowSpecialValues} on, every other option as it is, is refused {@code NAN} or {@code INFINITY} where the
+ * switch is off, and {@link Reason#SPECIAL_VALUE} where it is on, at the same index: so {@code .nan} is {@code NAN} at
+ * 0 to {@link #parseComplex}, and {@code SPECIAL_VALUE} at 0 with the switch. A special value as a part,
+ * {@code .inf+1i}, {@code 1+.nani} or {@code .inf/2}, is no special value whole, and is refused as any other text.
  *
  * <p><b>The bounds on digits</b> change no production. {@link Builder#maxIntegerDigits},
  * {@link Builder#maxDecimalIntegerDigits} and {@link Builder#maxFractionDigits} each count the {@code DIGIT}s of one
@@ -118,12 +124,13 @@ public final class NumberGrammar {
     static final int TOO_MANY_DIGITS = -4;
 
     /**
-     * What {@code number} is refused for where it is a special value the grammar does not read, at the range's start
-     * ({@link Reason#NAN}, {@link Reason#INFINITY}): every reader of a refusal maps it by {@link #reason} and
-     * {@link #index}.
+     * What a text is refused for where it is, whole, a special value the grammar does not read, at the range's start
+     * ({@link Reason#NAN}, {@link Reason#INFINITY}), or one it reads, to a production that holds none
+     * ({@link Reason#SPECIAL_VALUE}): every reader of a refusal maps it by {@link #reason} and {@link #index}.
      */
     static final int NAN_REFUSED = -5;
     static final int INFINITY_REFUSED = -6;
+    static final int SPECIAL_VALUE_REFUSED = -7;
 
     /**
      * RFC 8259 §6's {@code number}, in a text of {@value #DEFAULT_MAX_LENGTH} code points or fewer: every switch off
@@ -373,7 +380,7 @@ public final class NumberGrammar {
 
     /**
      * The index {@code rule} refuses {@code [begin, end)} at, or {@link #TOO_SHORT} or {@link #TOO_LONG}, or
-     * {@link #NAN_REFUSED} or {@link #INFINITY_REFUSED}, or {@link NumberScanner#MATCH}.
+     * {@link #NAN_REFUSED}, {@link #INFINITY_REFUSED} or {@link #SPECIAL_VALUE_REFUSED}, or {@link NumberScanner#MATCH}.
      */
     int refusal(Rule rule, CharSequence text, int begin, int end) {
         Objects.checkFromToIndex(begin, end, length(text));
@@ -387,8 +394,10 @@ public final class NumberGrammar {
             case COMPLEX -> NumberScanner.complex(text, begin, end, this);
             case HEX_FLOAT -> NumberScanner.hexFloat(text, begin, end, this);
         };
-        if (result < 0 && rule == Rule.NUMBER && NumberScanner.special(text, begin, end, this) == end) {
-            return NumberScanner.isNan(text, begin) ? NAN_REFUSED : INFINITY_REFUSED;
+        if (result < 0 && NumberScanner.special(text, begin, end, this) == end) {
+            boolean nan = NumberScanner.isNan(text, begin);
+            // Only a production that holds no special value refuses one the switches read.
+            return (nan ? this.nan : infinity) ? SPECIAL_VALUE_REFUSED : nan ? NAN_REFUSED : INFINITY_REFUSED;
         }
         return NumberScanner.refusal(result, end);
     }
@@ -398,7 +407,11 @@ public final class NumberGrammar {
      * syntax refusal, and not one of the text's length.
      */
     static boolean isSyntax(int refused, int begin) {
-        return refused >= begin || refused == NAN_REFUSED || refused == INFINITY_REFUSED;
+        return refused >= begin || isSpecial(refused);
+    }
+
+    private static boolean isSpecial(int refused) {
+        return refused == NAN_REFUSED || refused == INFINITY_REFUSED || refused == SPECIAL_VALUE_REFUSED;
     }
 
     /** The reason of {@code refused}, a syntax refusal of {@link #refusal} of a range that ends at {@code end}. */
@@ -406,13 +419,14 @@ public final class NumberGrammar {
         return switch (refused) {
             case NAN_REFUSED -> Reason.NAN;
             case INFINITY_REFUSED -> Reason.INFINITY;
+            case SPECIAL_VALUE_REFUSED -> Reason.SPECIAL_VALUE;
             default -> refused == end ? Reason.END : Reason.CHARACTER;
         };
     }
 
     /** The index of {@code refused}, a syntax refusal of {@link #refusal} of a range from {@code begin}. */
     static int index(int refused, int begin) {
-        return refused == NAN_REFUSED || refused == INFINITY_REFUSED ? begin : refused;
+        return isSpecial(refused) ? begin : refused;
     }
 
     /** {@link #TOO_SHORT} or {@link #TOO_LONG} where an option refuses the length, else {@link NumberScanner#MATCH}. */

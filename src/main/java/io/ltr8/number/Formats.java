@@ -90,11 +90,6 @@ final class Formats {
         }
     };
 
-    /** The index the library's {@link NumberLimitException} names for {@code limit} at {@code from}: -1 for none. */
-    static int limitIndex(Limit limit, int from) {
-        return limit == Limit.EXPONENT ? -1 : from;
-    }
-
     private Formats() {
     }
 

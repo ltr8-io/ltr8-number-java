@@ -415,6 +415,9 @@ class TsonTieTest {
                 () -> { double unused = (double) tie.read().invokeExact((CharSequence) ".inf"); });
         assertThrows(NumberSyntaxException.class,
                 () -> { tie.write().invokeExact(new StringBuilder(), Double.POSITIVE_INFINITY); });
+        // A type that admits no infinity reads none from a finite text past the greatest double either.
+        assertEquals(Constraint.REFUSE_OVERFLOW, assertThrows(NumberConstraintException.class,
+                () -> { double unused = (double) tie.read().invokeExact((CharSequence) "-1e999"); }).constraint());
     }
 
     @Test
@@ -497,8 +500,8 @@ class TsonTieTest {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format,
-                    NumberLimitException.Limit limit, long bound) {
-                return new Diagnostic("number.limit." + limit + " " + bound);
+                    NumberLimitException.Limit limit, long bound, int index) {
+                return new Diagnostic("number.limit." + limit + " " + bound + " at " + index);
             }
         };
         IntegerFormat.WriteRefusal writes = new IntegerFormat.WriteRefusal() {
@@ -529,8 +532,10 @@ class TsonTieTest {
         Tie tie = tie(percent, byte.class);
         assertEquals("number.syntax.CHARACTER at 1", assertThrows(Diagnostic.class,
                 () -> { byte unused = (byte) tie.slice().invokeExact((CharSequence) "[1x]", 1, 3); }).getMessage());
-        assertEquals("number.limit.RANGE 127", assertThrows(Diagnostic.class,
+        assertEquals("number.limit.RANGE 127 at 0", assertThrows(Diagnostic.class,
                 () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "128"); }).getMessage());
+        assertEquals("number.limit.RANGE -128 at 2", assertThrows(Diagnostic.class,
+                () -> { byte unused = (byte) tie.slice().invokeExact((CharSequence) "[[-129]", 2, 6); }).getMessage());
         assertEquals("number.facet.MAX 100", assertThrows(Diagnostic.class,
                 () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "101"); }).getMessage());
         assertEquals("write.facet.MIN 0", assertThrows(Diagnostic.class,

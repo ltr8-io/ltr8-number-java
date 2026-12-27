@@ -34,8 +34,9 @@ public final class NumberConstraintException extends NumberParserException {
         MAX_LENGTH,
 
         /**
-         * {@link FloatFormat.Builder#refuseOverflow} is on, and a finite value rounds to an infinity of the format's
-         * width.
+         * A finite value rounds to an infinity of the width, where the read reads no infinity or
+         * {@link FloatFormat.Builder#refuseOverflow} is on. A read that reads no infinity answers none, so a caller
+         * meets this constraint without setting the option.
          */
         REFUSE_OVERFLOW,
 
@@ -86,7 +87,7 @@ public final class NumberConstraintException extends NumberParserException {
             case MIN_LENGTH -> "the text is shorter than minLength, " + bound + " code points";
             case MAX_LENGTH -> "the text is longer than maxLength, " + bound + " code points, or the integer it names "
                     + "has more digits than that when written out";
-            case REFUSE_OVERFLOW -> "the value rounds to an infinity, which refuseOverflow refuses";
+            case REFUSE_OVERFLOW -> "the value rounds to an infinity, which the read does not answer";
             case MIN -> "the value is less than min";
             case EXCLUSIVE_MIN -> "the value is not greater than exclusiveMin";
             case MAX -> "the value is greater than max";

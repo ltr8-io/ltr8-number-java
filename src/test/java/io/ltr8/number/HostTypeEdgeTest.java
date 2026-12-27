@@ -341,8 +341,10 @@ class HostTypeEdgeTest {
             for (Constraint constraint : bounds) {
                 for (BigDecimal figure : figures) {
                     double rounded = b32 ? figure.floatValue() : figure.doubleValue();
-                    // The exact text of the greatest double has 309 digits, past the default maxLength.
-                    FloatFormat.Builder builder = FloatFormat.builder().width(width).maxLength(1024);
+                    // The exact text of the greatest double has 309 digits, past the default maxLength. A text past
+                    // the width is an infinity where the format reads one, and is refused before the bounds otherwise.
+                    FloatFormat.Builder builder = FloatFormat.builder().width(width).maxLength(1024)
+                            .allowInfinity(true);
                     switch (constraint) {
                         case MIN -> builder.min(figure);
                         case EXCLUSIVE_MIN -> builder.exclusiveMin(figure);

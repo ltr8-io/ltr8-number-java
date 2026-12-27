@@ -27,6 +27,11 @@ class FloatReadsTest {
     private static final NumberParser STRICT = NumberParser.builder(NumberGrammar.JSON).build();
     private static final NumberParser ALL_ON = NumberParser.builder(TestGrammars.ALL_ON).build();
     private static final NumberParser REFUSING = NumberParser.builder(TestGrammars.ALL_ON).refuseOverflow(true).build();
+    /** A parser whose hex floats read an infinity, as {@link FloatFormat}'s do where it admits one. */
+    private static final NumberParser INFINITE = NumberParser.builder(TestGrammars.ALL_ON).hexInfinity(true).build();
+    /** {@link TestGrammars#ALL_ON} but for the special values: its reads read no infinity. */
+    private static final NumberParser FINITE = NumberParser.builder(NumberGrammar.builder().allowPlusSign(true)
+            .allowLeadingPoint(true).allowSeparators(true).allowRadixPrefixes(true).maxLength(1_024).build()).build();
 
     private static String refusal(Runnable read) {
         return switch (assertThrows(NumberParserException.class, read::run)) {
@@ -47,8 +52,10 @@ class FloatReadsTest {
         assertEquals(12.0, STRICT.parseHexFloat("0x1.8p3"));
         assertEquals(-0.0, STRICT.parseHexFloat("-0x1p-1075"));
         assertEquals(Double.MIN_VALUE, STRICT.parseHexFloat("0x1.0000000000001p-1075"));
-        assertEquals(Double.POSITIVE_INFINITY, STRICT.parseHexFloat("0x1.fffffffffffff8p1023"));
-        assertEquals(Double.POSITIVE_INFINITY, STRICT.parseHexFloat("0x1p99999999999999999999999"));
+        assertEquals(Double.POSITIVE_INFINITY, INFINITE.parseHexFloat("0x1.fffffffffffff8p1023"));
+        assertEquals(Double.POSITIVE_INFINITY, INFINITE.parseHexFloat("0x1p99999999999999999999999"));
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> STRICT.parseHexFloat("0x1.fffffffffffff8p1023")));
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> ALL_ON.parseHexFloat("0x1p99999999999999999999999")));
         assertEquals(0.0, STRICT.parseHexFloat("0x1p-99999999999999999999999"));
         assertEquals(32.0, ALL_ON.parseHexFloat("+0x1_0p1"));
     }
@@ -103,6 +110,40 @@ class FloatReadsTest {
         assertEquals("CHARACTER 2", refusal(() -> STRICT.parseBinary32("[1f]", 1, 3)));
     }
 
+    /**
+     * A hex float holds no special value under any switch, and names one whole, of ltr8-io/ltr8-number#90: {@code NAN}
+     * or {@code INFINITY} at its first character without the switch and {@code SPECIAL_VALUE} with it, before the
+     * overflow and the bounds. A special value as a part is refused at the hex float's own index.
+     */
+    @Test
+    void aHexFloatNamesASpecialValueWholeThatItHoldsNone() {
+        NumberParser bounded = NumberParser.builder(TestGrammars.ALL_ON).min(BigDecimal.ZERO).refuseOverflow(true)
+                .hexInfinity(true).build();
+        for (Function<String, Object> read : List.<Function<String, Object>>of(STRICT::parseHexFloat,
+                STRICT::parseHexFloat32)) {
+            assertEquals("NAN 0", refusal(() -> read.apply(".nan")));
+            assertEquals("INFINITY 0", refusal(() -> read.apply(".infinity")));
+            assertEquals("INFINITY 0", refusal(() -> read.apply("-.inf")));
+            assertEquals("CHARACTER 0", refusal(() -> read.apply("+.inf")));
+            assertEquals("CHARACTER 1", refusal(() -> read.apply("-.nan")));
+            assertEquals("CHARACTER 0", refusal(() -> read.apply(".infx")));
+            assertEquals("CHARACTER 3", refusal(() -> read.apply("0x.inf")));
+            assertEquals("CHARACTER 4", refusal(() -> read.apply("0x1p.inf")));
+        }
+        for (Function<String, Object> read : List.<Function<String, Object>>of(ALL_ON::parseHexFloat,
+                ALL_ON::parseHexFloat32, INFINITE::parseHexFloat, bounded::parseHexFloat, bounded::parseHexFloat32)) {
+            assertEquals("SPECIAL_VALUE 0", refusal(() -> read.apply(".nan")));
+            assertEquals("SPECIAL_VALUE 0", refusal(() -> read.apply("+.inf")));
+            assertEquals("SPECIAL_VALUE 0", refusal(() -> read.apply("-.infinity")));
+            assertEquals("CHARACTER 1", refusal(() -> read.apply("-.nan")), "a hex float's sign, then its 0x");
+        }
+        assertEquals("SPECIAL_VALUE 3", refusal(() -> ALL_ON.parseHexFloat("[x .inf", 3, 7)));
+        assertEquals("NAN 1", refusal(() -> STRICT.parseHexFloat32("[.nan]", 1, 5)));
+        assertEquals("MAX_LENGTH 3", refusal(() -> NumberParser.builder(NumberGrammar.builder().maxLength(3).build())
+                .build().parseHexFloat(".inf")));
+        assertEquals(false, STRICT.grammar().isHexFloat(".inf"));
+    }
+
     /** A {@code hex-float} is refused where {@code number} stops, by the read to either type. */
     @Test
     void aReadOfANumberTakesNoHexFloat() {
@@ -143,8 +184,9 @@ class FloatReadsTest {
     @Test
     void aTextIsAnInfinityFromThePointHalfwayOnAndRefusedThereWhereTheOptionIsOn() {
         for (Edge edge : EDGES) {
-            Function<String, Number> plain = edge.read().apply(ALL_ON);
-            Function<String, Number> refusing = edge.read().apply(REFUSING);
+            Function<String, Number> plain = edge.read().apply(INFINITE);
+            Function<String, Number> refusing = edge.read().apply(Parsers.builderOf(INFINITE).refuseOverflow(true)
+                    .build());
             boolean single = plain.apply(edge.below()) instanceof Float;
             double greatest = single ? Float.MAX_VALUE : Double.MAX_VALUE;
             for (String sign : List.of("", "-", "+")) {
@@ -155,6 +197,48 @@ class FloatReadsTest {
                 assertEquals("REFUSE_OVERFLOW -1", refusal(() -> refusing.apply(sign + edge.at())), edge.at());
             }
         }
+    }
+
+    /**
+     * A read that reads no infinity answers none, of ltr8-io/ltr8-number#89: a number's read of a grammar without
+     * {@code .inf}, and a hex float's under every switch but the one {@link FloatFormat} gives it, refuse the text from
+     * the point halfway on, the option unset, and read the one below it.
+     */
+    @Test
+    void aReadThatReadsNoInfinityRefusesATextThatRoundsToOne() {
+        for (Edge edge : EDGES) {
+            boolean hex = edge.below().contains("p");
+            for (NumberParser parser : hex ? List.of(FINITE, ALL_ON, REFUSING) : List.of(FINITE)) {
+                Function<String, Number> read = edge.read().apply(parser);
+                boolean single = read.apply(edge.below()) instanceof Float;
+                double greatest = single ? Float.MAX_VALUE : Double.MAX_VALUE;
+                for (String sign : List.of("", "-", "+")) {
+                    int by = sign.equals("-") ? -1 : 1;
+                    assertEquals(by * greatest, read.apply(sign + edge.below()).doubleValue(), edge.below());
+                    assertEquals("REFUSE_OVERFLOW -1", refusal(() -> read.apply(sign + edge.at())), edge.at());
+                }
+            }
+        }
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> STRICT.parseDouble("1e999")));
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> STRICT.parseDouble("-1e999")));
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> STRICT.parseBinary32("1e40")));
+        assertEquals(1e308, STRICT.parseDouble("1e308"));
+        assertEquals("INFINITY 0", refusal(() -> STRICT.parseDouble(".inf")));
+        assertEquals(Double.POSITIVE_INFINITY, ALL_ON.parseDouble("1e999"));
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> REFUSING.parseDouble("1e999")));
+    }
+
+    /** {@code .inf} alone is read apart from {@code .nan}: the infinities decide whether an overflow is read. */
+    @Test
+    void theInfinitiesAloneDecideWhetherAnOverflowIsRead() {
+        NumberParser nan = NumberParser.builder(NumberGrammar.builder().specialValues(true, false).build())
+                .hexInfinity(true).build();
+        NumberParser infinity = NumberParser.builder(NumberGrammar.builder().specialValues(false, true).build())
+                .hexInfinity(true).build();
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> nan.parseDouble("1e999")));
+        assertEquals("REFUSE_OVERFLOW -1", refusal(() -> nan.parseHexFloat32("0x1p128")));
+        assertEquals(Double.NEGATIVE_INFINITY, infinity.parseDouble("-1e999"));
+        assertEquals(Float.POSITIVE_INFINITY, infinity.parseHexFloat32("0x1p128"));
     }
 
     @Test
@@ -195,7 +279,7 @@ class FloatReadsTest {
         assertEquals(heldFloat, floats.parseBinary32("[-1e99]", 1, 6));
         assertEquals(heldFloat, floats.parseHexFloat32("[-0x1p999]", 1, 9));
         assertEquals(List.of("REFUSE_OVERFLOW -1 of 1 to 6", "REFUSE_OVERFLOW -1 of 1 to 9"), told);
-        assertEquals("the value rounds to an infinity, which refuseOverflow refuses",
+        assertEquals("the value rounds to an infinity, which the read does not answer",
                 assertThrows(NumberConstraintException.class, () -> REFUSING.parseDouble("1e999")).getMessage());
     }
 
@@ -234,6 +318,12 @@ class FloatReadsTest {
                 : String.valueOf(negative ? -wide : wide), verdict(parser::parseHexFloat, text), context);
         assertEquals(parser.refuseOverflow() && Float.isInfinite(single) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
                 : String.valueOf(negative ? -single : single), verdict(parser::parseHexFloat32, text), context);
+        // The suite's hex float, which reads no infinity, refuses one before it judges a bound.
+        NumberParser finite = Parsers.builderOf(parser).build();
+        assertEquals(Double.isInfinite(wide) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
+                : String.valueOf(negative ? -wide : wide), verdict(finite::parseHexFloat, text), context);
+        assertEquals(Float.isInfinite(single) ? "REFUSE_OVERFLOW" : broken != null ? broken.name()
+                : String.valueOf(negative ? -single : single), verdict(finite::parseHexFloat32, text), context);
         return broken;
     }
 
@@ -385,8 +475,9 @@ class FloatReadsTest {
         assertHex(bounds().multipleOf(new BigDecimal("1e400")), "0x" + fives(400) + "p399", "MULTIPLE_OF");
     }
 
+    /** A hex float's bounds are reached past the greatest float only where it reads an infinity, as FloatFormat's. */
     private static NumberParser.Builder bounds() {
-        return NumberParser.builder(TestGrammars.ALL_ON);
+        return NumberParser.builder(TestGrammars.ALL_ON).hexInfinity(true);
     }
 
     private static void assertHex(NumberParser.Builder builder, String text, String expected) {
@@ -400,7 +491,9 @@ class FloatReadsTest {
     void anOverflowComesAfterTheFormAndBeforeTheBounds() {
         NumberGrammar six = NumberGrammar.builder().maxLength(6).build();
         NumberParser.Builder builder = NumberParser.builder(six).max(BigDecimal.TEN).multipleOf(BigDecimal.TWO);
-        NumberParser plain = builder.build();
+        NumberParser finite = builder.build();
+        NumberParser plain = NumberParser.builder(NumberGrammar.builder().maxLength(6).allowSpecialValues(true).build())
+                .max(BigDecimal.TEN).multipleOf(BigDecimal.TWO).build();
         NumberParser refusing = builder.refuseOverflow(true).build();
         for (Function<NumberParser, Function<String, Object>> read
                 : List.<Function<NumberParser, Function<String, Object>>>of(p -> p::parseHexFloat,
@@ -414,6 +507,13 @@ class FloatReadsTest {
         assertEquals("MAX", verdict(refusing::parseDouble, "1e99"));
         assertEquals("REFUSE_OVERFLOW", verdict(refusing::parseDouble, "1e999"));
         assertEquals("MAX", verdict(plain::parseDouble, "1e999"));
+        assertEquals("REFUSE_OVERFLOW", verdict(finite::parseDouble, "1e999"));
+        assertEquals("REFUSE_OVERFLOW", verdict(finite::parseBinary32, "1e99"));
+        NumberParser hex = NumberParser.builder(NumberGrammar.builder().maxLength(8).allowSpecialValues(true).build())
+                .max(BigDecimal.TEN).build();
+        assertEquals("REFUSE_OVERFLOW", verdict(hex::parseHexFloat, "0x1p1100"));
+        assertEquals("REFUSE_OVERFLOW", verdict(hex::parseHexFloat32, "-0x1p128"));
+        assertEquals("MAX", verdict(hex::parseHexFloat, "0x1p9"));
         assertEquals("MULTIPLE_OF", verdict(plain::parseDouble, "-1"));
         assertEquals("-Infinity", verdict(plain::parseDouble, "-1e999"));
     }
@@ -474,7 +574,7 @@ class FloatReadsTest {
         assertEquals(Float.POSITIVE_INFINITY, at.parseBinary32(HALFWAY_FLOAT));
         assertEquals("MAX", verdict(bounds().max(halfway.subtract(BigDecimal.ONE)).build()::parseBinary32, HALFWAY_FLOAT));
         assertEquals("MAX", verdict(bounds().max(new BigDecimal("3.4028235e38")).build()::parseBinary32, "3.4028236e38"));
-        NumberParser wide = NumberParser.builder(TestGrammars.ALL_ON).max(new BigDecimal("1e400")).build();
+        NumberParser wide = bounds().max(new BigDecimal("1e400")).build();
         assertEquals(Double.POSITIVE_INFINITY, wide.parseDouble("1e350"));
         assertEquals(Float.POSITIVE_INFINITY, wide.parseBinary32("1e350"));
         assertEquals(Double.POSITIVE_INFINITY, wide.parseHexFloat("0x1p1200"));

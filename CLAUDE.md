@@ -193,14 +193,16 @@ Each is easy to break silently; the test that holds it is named.
   states, and
   `FormatCheckAndOptionsTest.underIntegralDecimalsTheLongReadsHoldMaxLengthToTheTextAndTheBigIntegerReadToTheDigits`
   the parting.
-- **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must
-  change, a constraint where an option moves it, and a limit where none does (ltr8-io-standards'
-  `docs/limits.md`). The sealed `NumberParserException` permits exactly the three. The limits read
-  from the hub's suite are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its
-  range it is past (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, whose
-  `PORT_LIMITS` maps those two, and every case of `HubVectorsTest`, by its kind and figure).
-  `Limit.WIDTH`, given by `readFloat` of a `BINARY64` float format where no `float` holds the value
-  exactly, is the port's own and on no hub list.
+- **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must change, a
+  constraint where an option moves it, and a limit where none does (ltr8-io-standards' `docs/limits.md`). The
+  sealed `NumberParserException` permits exactly the three. The limits read from the hub's suite are the hub's
+  list, `EXPONENT` and `RANGE`, each carrying the end of its range it is past (`NumberParserExceptionTest`,
+  `HubVectorsTest.theLimitsAreTheHubsList`, whose `PORT_LIMITS` maps those two, and every case of `HubVectorsTest`,
+  by its kind and figure). `Limit.WIDTH`, given by `readFloat` of a `BINARY64` float format where no `float` holds
+  the value exactly, is the port's own and on no hub list. A limit's index is the number's first character for
+  `RANGE` and `WIDTH`, and -1 for `EXPONENT`, for which the hub's cases state none, and a read's
+  `ReadRefusal.limit` is handed the index the library's exception names (`ReadRefusalHandedTheTextTest`,
+  `FormatWriteTest`).
 - **A decimal's size is its exponent, not its digits written out.** `DecimalFormat.readBigDecimal`, through the
   parser's `parseBigDecimal`, and `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to
   decimal128's, subnormals included, -6,176 to 6,144, judged from the text before a value is made, after the length
@@ -243,9 +245,9 @@ Each is easy to break silently; the test that holds it is named.
   format).
 - **A write appends a text that the same format's read of the value's type reads back to the same value, and refuses
   where that read would refuse the text**, with the same kind and figure; a refused write leaves the sink as it was.
-  The exceptions, a bound on the text's length or on a run of digits and an infinity read from a finite text, are the
-  README's and held to exactly their cases (`FormatWriteTest.everyWriteAnswersWhatAReadOfItsTextAnswers`,
-  `WriteRuleHoldsTest`, over every text of the suite).
+  The exceptions, a bound on the text's length or on a run of digits, are the README's and held to exactly their
+  cases (`FormatWriteTest.everyWriteAnswersWhatAReadOfItsTextAnswers`, `WriteRuleHoldsTest`, over every text of the
+  suite).
 - **Every read, quiet read, check and write of a format gives the one verdict on a value**, `readString`, `isValid`,
   `tryRead`, `isWritable` and `write(StringBuilder, String)` among them, at the edges of every host type too, a bound or
   a step past it included (`FormatTextAndCheckTest.eachFormatsStringReadCheckAndTryReadsAgreeWithItsRead`,
@@ -262,15 +264,23 @@ Each is easy to break silently; the test that holds it is named.
   the hub's rule, ltr8-io/ltr8-number#84). The library's exception carries the bits as `bound()` and the signedness as
   `signed()`, and a format's refusal is handed the `IntegerSize`.
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
-  a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, as the
-  constraint `REFUSE_OVERFLOW`, after the text's form and before the bounds, and never a special value or a zero
-  (`FloatReadsTest`).
+  a `double`, and an infinity where that is the nearest and the read reads one. A read that reads no infinity answers
+  none: a finite text that rounds to one is refused as the constraint `REFUSE_OVERFLOW` by a read of a grammar
+  without `.inf` and by the parser's hex float always, whatever `refuseOverflow` is, and `refuseOverflow` refuses it
+  where the read would read it; after the text's form and before the bounds, and never a special value or a zero
+  (`FloatReadsTest`, `FloatOverflowTest` for a `FloatFormat`, whose hex float reads an infinity where `allowInfinity`
+  admits one; the hub's rule, ltr8-io/ltr8-number#89).
 - **A NaN is compared with no bound.** Where a `FloatFormat` has a bound, or the parser a bound or a step, `.nan` is
   refused as the syntax `NAN` at the number's start, after the length and before `refuseOverflow` and the bounds, by
   every read, check and write, and a write of NaN is refused `NAN` at 0, handed `.nan`. No `bound` refusal is handed a
   NaN, and `refuseSubnormal` and `refuseNegativeZero` are no bounds (`NanUnderABoundTest`, `NumberConstraintsTest`;
   the hub's rule, ltr8-io/ltr8-number#85).
 - **A read of a `number` takes no hex float**, and a hex float is read by its own two reads (`FloatReadsTest`).
+- **A production that holds no special value names one whole**: a `rational`, a `complex` and a `hex-float` refuse a
+  text that `number` would read whole as a special value with the switch on as `NAN` or `INFINITY` at its first
+  character where the switch is off, and `SPECIAL_VALUE` where it is on, and every other text at the production's own
+  index (`NumberScannerEquivalenceTest` for the 128 grammars, `FloatReadsTest`, `RationalComplexFormatTest`; the hub's
+  rule, ltr8-io/ltr8-number#90). `scan` does not change.
 - **The parser's constraint judges the exact value the text writes**, whatever the read's target, so its reads of one
   text agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
   `FloatReadsTest` for a hex float). A `FloatFormat` judges instead a value of its width, each bound rounded once to

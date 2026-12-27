@@ -115,7 +115,7 @@ class NanUnderABoundTest {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit,
-                    long bound) {
+                    long bound, int index) {
                 handed.add("limit " + text);
                 return new IllegalStateException();
             }
@@ -315,8 +315,8 @@ class NanUnderABoundTest {
     void theOtherFormatsAnswerANaNUnderABoundAsTheyDoWithNone() {
         assertEquals("NAN 0", refused(() -> IntegerFormat.builder().max(10).build().readLong(".nan")));
         assertEquals("NAN 0", refused(() -> DecimalFormat.builder().max(BigDecimal.TEN).build().readBigDecimal(".nan")));
-        assertEquals("CHARACTER 0", refused(() -> RationalFormat.builder().max(RationalComplexFormatTest.r(1, 1)).build()
+        assertEquals("NAN 0", refused(() -> RationalFormat.builder().max(RationalComplexFormatTest.r(1, 1)).build()
                 .readRational(".nan")));
-        assertEquals("CHARACTER 0", refused(() -> ComplexFormat.STANDARD.readComplex(".nan")));
+        assertEquals("NAN 0", refused(() -> ComplexFormat.STANDARD.readComplex(".nan")));
     }
 }

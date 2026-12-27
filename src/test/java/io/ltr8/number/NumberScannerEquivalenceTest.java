@@ -136,6 +136,18 @@ class NumberScannerEquivalenceTest {
             return Refusal.at(expectedIndex(number(), text), text);
         }
 
+        /**
+         * Where and why a refused {@code text} is refused by a production that holds no special value, its own refusal
+         * at {@code index} apart: a special value whole is named at 0, {@code SPECIAL_VALUE} where the switch reads it
+         * and {@code NAN} or {@code INFINITY} where it leaves it out, as of ltr8-io/ltr8-number#90.
+         */
+        Refusal noSpecialRefusal(String text, int index) {
+            if (special(text)) {
+                return new Refusal(NumberSyntaxException.Reason.SPECIAL_VALUE, 0);
+            }
+            return specials != null && specials.special(text) ? numberRefusal(text) : Refusal.at(index, text);
+        }
+
         // ── The oracle: the patterns read to forms ──────────────────────
 
         Optional<NumberForm> parse(String text) {
@@ -338,10 +350,11 @@ class NumberScannerEquivalenceTest {
         assertReads(number, text, placements, patterns::numberRefusal, "tryParse" + under,
                 grammar::tryParse,
                 (t, b, e) -> Optional.of(grammar.parse(t, b, e)));
-        assertReads(rational, text, placements, t -> Refusal.at(patterns.rationalRefusal(t), t),
+        assertReads(rational, text, placements, t -> patterns.noSpecialRefusal(t, patterns.rationalRefusal(t)),
                 "tryParseRational" + under,
                 grammar::tryParseRational, (t, b, e) -> Optional.of(grammar.parseRational(t, b, e)));
-        assertReads(complex, text, placements, t -> Refusal.at(expectedIndex(patterns.complexes(), t), t),
+        assertReads(complex, text, placements,
+                t -> patterns.noSpecialRefusal(t, expectedIndex(patterns.complexes(), t)),
                 "tryParseComplex" + under,
                 grammar::tryParseComplex, (t, b, e) -> Optional.of(grammar.parseComplex(t, b, e)));
         int scanned = patterns.scan(text);

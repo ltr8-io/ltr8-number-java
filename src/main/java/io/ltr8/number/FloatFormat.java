@@ -19,9 +19,12 @@ import java.util.OptionalDouble;
  * {@link Builder#allowNan}, {@code .inf} and {@code .infinity}, signed or not, with {@link Builder#allowInfinity}; and
  * a {@code hex-float} with {@link Builder#allowHexFloats}, where the text opens with {@code 0x} after its sign. It
  * rounds once from the text's exact value to the nearest value of the format's type, ties to even, a binary32 never
- * through a {@code double}; {@link Builder#refuseOverflow} refuses a finite text
- * that rounds to an infinity of that type. Each bound is rounded once to the type too, from the value given, and the
- * value read is judged against it as a value of the type: under binary32, {@code 0.1} is within a {@code max} of
+ * through a {@code double}. A finite text that rounds to an infinity of that type, decimal or hex, is refused as
+ * {@link Constraint#REFUSE_OVERFLOW} where {@link Builder#allowInfinity} is off, since a format that reads no infinity
+ * answers none, and where {@link Builder#refuseOverflow} is on; with {@code allowInfinity} alone it reads as the
+ * infinity of its sign. It is judged after the form and before the bounds. Each bound is rounded once to the type
+ * too, from the value given, and the value read is judged against it as a value of the type: under binary32,
+ * {@code 0.1} is within a {@code max} of
  * {@code 0.1}, since both are the {@code float} nearest 0.1, and {@code 0.0999999999} is not below an
  * {@code exclusiveMax} of {@code 0.1}, since it rounds to that same {@code float}. A NaN is compared with no bound:
  * where any bound is set, {@code .nan} is refused for what it is, the syntax {@link Reason#NAN NAN} at the number's
@@ -137,8 +140,8 @@ public final class FloatFormat {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit,
-                long bound) {
-            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, index);
         }
     };
 
@@ -198,11 +201,11 @@ public final class FloatFormat {
         this.negativeZeroRefused = builder.negativeZeroRefused;
         this.reads = reads(builder.readRefusal);
         this.writes = writes(builder.writeRefusal);
-        this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+        this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused).hexInfinity(true)
                 .doubleRefusal(Formats.reading(reads)).floatRefusal(Formats.reading(reads)).build();
-        this.checks = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+        this.checks = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused).hexInfinity(true)
                 .doubleRefusal(Formats.checking()).floatRefusal(Formats.checking()).build();
-        this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
+        this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused).hexInfinity(true)
                 .doubleRefusal(Formats.reading(writes)).floatRefusal(Formats.reading(writes)).build();
         // No text of a finite value is longer than 25 code points, unless written plain, nor shorter than one.
         this.textJudged = grammar.exponentRefused || grammar.digitBounds || grammar.minLength > 1
@@ -234,7 +237,7 @@ public final class FloatFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(text, from, to, FloatFormat.this, limit, bound);
+                return refusal.limit(text, from, to, FloatFormat.this, limit, bound, index);
             }
         };
     }
@@ -532,9 +535,9 @@ public final class FloatFormat {
      * is NaN or an infinity the format reads, which no {@code BigDecimal} holds: the syntax
      * {@link NumberSyntaxException.Reason#SPECIAL_VALUE SPECIAL_VALUE} at {@code from}, the number's start. That
      * includes a finite text past the width's range, {@code 1e999}, which reads as an infinity where
-     * {@code refuseOverflow} is off, whatever {@code allowInfinity} is. A special value the format does not read is
-     * refused as it is for any read, {@code NAN} or {@code INFINITY} at the number's start, and an overflow refused as
-     * {@code REFUSE_OVERFLOW}.
+     * {@code allowInfinity} is on and {@code refuseOverflow} off, and is otherwise refused as {@code REFUSE_OVERFLOW}.
+     * A special value the format does not read is refused as it is for any read, {@code NAN} or {@code INFINITY} at
+     * the number's start.
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public BigDecimal readBigDecimal(CharSequence text, int from, int to) {
@@ -947,18 +950,23 @@ public final class FloatFormat {
                 double bound);
 
         /**
-         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, an option with
-         * no figure: {@link Constraint#REFUSE_OVERFLOW}, {@link Constraint#REFUSE_SUBNORMAL} or
-         * {@link Constraint#REFUSE_NEGATIVE_ZERO}, judged after the bounds.
+         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, a constraint
+         * with no figure. {@link Constraint#REFUSE_OVERFLOW}, a finite text that rounds to an infinity of the width,
+         * is judged after the form and before the bounds, where {@link Builder#allowInfinity} is off whatever
+         * {@link Builder#refuseOverflow} is, and where {@code refuseOverflow} is on: a caller that switches over the
+         * options it set meets it without setting one. {@link Constraint#REFUSE_SUBNORMAL} and
+         * {@link Constraint#REFUSE_NEGATIVE_ZERO} are judged after the bounds.
          */
         RuntimeException constraint(CharSequence text, int from, int to, FloatFormat format, Constraint constraint);
 
         /**
          * The exception for {@code [from, to)} of {@code text}, whose value a {@code float} read of a binary64 format
-         * does not hold exactly, the limit {@link Limit#WIDTH}, which no option moves: {@code bound} is 32. The
-         * library's exception names {@code from} as its index.
+         * does not hold exactly, the limit {@link Limit#WIDTH}, which no option moves: {@code bound} is 32.
+         * {@code index} is {@code from}, the number's first character: the fault is of the whole value, and the
+         * library's exception names it as {@link NumberLimitException#index()}.
          */
-        RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit, long bound);
+        RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit, long bound,
+                int index);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static ReadRefusal throwing() {
@@ -1157,8 +1165,9 @@ public final class FloatFormat {
 
         /**
          * Refuses a finite text that rounds to an infinity of the format's width, as the constraint
-         * {@link Constraint#REFUSE_OVERFLOW}; off, it reads as that infinity. It changes no write: no finite value's
-         * text overflows.
+         * {@link Constraint#REFUSE_OVERFLOW}, where {@link #allowInfinity} would read it; off, it reads as that infinity
+         * there. Without {@code allowInfinity} such a text is refused so whatever this is: a format that reads no
+         * infinity answers none. It changes no write: no finite value's text overflows.
          */
         public Builder refuseOverflow(boolean refuse) {
             overflowRefused = refuse;

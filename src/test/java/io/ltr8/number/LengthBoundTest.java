@@ -632,7 +632,8 @@ class LengthBoundTest {
     /** A hex float of 1,024 characters at the exponents a double's end at, and at an {@code int}'s, by its exact value. */
     @Test
     void theLongestHexFloatsAreReadExactly() {
-        NumberParser parser = integral(TestGrammars.ALL_ON);
+        // A hex float past the greatest float is an infinity only where the read reads one, as FloatFormat's may.
+        NumberParser parser = Parsers.builderOf(integral(TestGrammars.ALL_ON)).hexInfinity(true).build();
         for (int i = 0; i < 400; i++) {
             int whole = RANDOM.nextInt(1_000);
             String point = digits(whole + 1, 16) + "." + digits(1_004 - whole, 16);
