@@ -114,8 +114,8 @@ public final class IntegerFormat {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit,
-                long bound) {
-            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, index);
         }
     };
 
@@ -208,7 +208,7 @@ public final class IntegerFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(text, from, to, IntegerFormat.this, limit, bound);
+                return refusal.limit(text, from, to, IntegerFormat.this, limit, bound, index);
             }
         };
     }
@@ -1188,10 +1188,12 @@ public final class IntegerFormat {
          * The exception for {@code [from, to)} of {@code text}, whose value is past the range of the type read, the
          * limit {@link Limit#RANGE}, which no option moves: {@code bound} is the end of that range it is past,
          * {@link Integer#MAX_VALUE} for an {@code int}, 0 for an unsigned type's lower end, 4,294,967,295 for an
-         * unsigned {@code int}'s upper, and -1, the bits of 2<sup>64</sup> - 1, for an unsigned {@code long}'s. The
-         * library's exception names {@code from} as its index.
+         * unsigned {@code int}'s upper, and -1, the bits of 2<sup>64</sup> - 1, for an unsigned {@code long}'s.
+         * {@code index} is {@code from}, the number's first character, its sign where it has one: the fault is of the
+         * whole value, and the library's exception names it as {@link NumberLimitException#index()}.
          */
-        RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit, long bound);
+        RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit, long bound,
+                int index);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static ReadRefusal throwing() {

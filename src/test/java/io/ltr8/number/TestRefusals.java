@@ -52,8 +52,8 @@ final class TestRefusals {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit,
-                long bound) {
-            return limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return limit(text, from, to, limit, bound, index);
         }
 
         @Override
@@ -76,8 +76,8 @@ final class TestRefusals {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, DecimalFormat format, Limit limit,
-                long bound) {
-            return limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return limit(text, from, to, limit, bound, index);
         }
 
         @Override
@@ -106,8 +106,8 @@ final class TestRefusals {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit,
-                long bound) {
-            return limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return limit(text, from, to, limit, bound, index);
         }
 
         @Override
@@ -143,8 +143,8 @@ final class TestRefusals {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit,
-                long bound) {
-            return limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return limit(text, from, to, limit, bound, index);
         }
     }
 

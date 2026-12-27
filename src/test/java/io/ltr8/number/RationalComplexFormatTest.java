@@ -472,13 +472,62 @@ class RationalComplexFormatTest {
         assertFalse(INTEGERS.isWritable("1.5"), "and judged as its component reads it");
     }
 
+    /**
+     * Neither format holds a special value, and each names one whole as {@code number} does, of
+     * ltr8-io/ltr8-number#90: {@code NAN} or {@code INFINITY} at its first character. Neither has the switch, so each
+     * answers as the hub's cases do with it off. A special value as a part, or one the grammar would refuse with the
+     * switch on too, is refused at its own production's index.
+     */
+    @Test
+    void aSpecialValueWholeIsNamedByBothFormats() {
+        for (Object format : List.of(RATIONAL, COMPLEX)) {
+            assertEquals("syntax NAN 0", read(format, ".nan"));
+            assertEquals("syntax INFINITY 0", read(format, ".inf"));
+            assertEquals("syntax INFINITY 0", read(format, ".infinity"));
+            assertEquals("syntax INFINITY 0", read(format, "-.inf"));
+            assertEquals("syntax CHARACTER 0", read(format, "+.inf"), "the plus is refused first");
+            assertEquals("syntax CHARACTER 1", read(format, "-.nan"), ".nan takes no sign");
+            assertEquals("syntax CHARACTER 0", read(format, ".NaN"));
+            assertEquals("syntax CHARACTER 0", read(format, ".nanx"));
+            assertEquals("syntax CHARACTER 0", read(format, ".inf "));
+            assertEquals("constraint MAX_LENGTH 3", read(format instanceof RationalFormat
+                    ? RationalFormat.builder().maxLength(3).build() : ComplexFormat.builder().maxLength(3).build(),
+                    ".nan"), "the length is judged first");
+        }
+        assertEquals("syntax CHARACTER 0", read(RATIONAL, ".inf/2"));
+        assertEquals("syntax CHARACTER 2", read(RATIONAL, "1/.inf"));
+        assertEquals("syntax CHARACTER 0", read(COMPLEX, ".inf+1i"));
+        assertEquals("syntax CHARACTER 2", read(COMPLEX, "1+.nani"));
+        RationalFormat plus = RationalFormat.builder().allowPlusSign(true).build();
+        assertEquals("syntax INFINITY 0", read(plus, "+.inf"));
+        ComplexFormat point = ComplexFormat.builder().allowLeadingPoint(true).build();
+        assertEquals("syntax INFINITY 0", read(point, ".inf"), "and not CHARACTER at 1");
+        assertEquals("syntax INFINITY 0", read(point, "-.inf"));
+        ComplexFormat separators = ComplexFormat.builder().allowSeparators(true).build();
+        assertEquals("syntax CHARACTER 0", read(separators, ".i_nf"));
+        // Over a range, at the range's start; and the check and the write of a text agree.
+        NumberSyntaxException ranged = assertThrows(NumberSyntaxException.class,
+                () -> COMPLEX.readComplex("[-.inf]", 1, 6));
+        assertEquals(List.of(NumberSyntaxException.Reason.INFINITY, 1), List.of(ranged.reason(), ranged.index()));
+        assertEquals(List.of(NumberSyntaxException.Reason.NAN, 1), List.of(
+                assertThrows(NumberSyntaxException.class, () -> RATIONAL.readRational("[.nan]", 1, 5)).reason(),
+                assertThrows(NumberSyntaxException.class, () -> RATIONAL.readRational("[.nan]", 1, 5)).index()));
+        assertFalse(RATIONAL.isValid(".nan"));
+        assertFalse(COMPLEX.isWritable(".inf"));
+        NumberSyntaxException written = assertThrows(NumberSyntaxException.class,
+                () -> COMPLEX.write(new StringBuilder(), ".infinity"));
+        assertEquals(List.of(NumberSyntaxException.Reason.INFINITY, 0), List.of(written.reason(), written.index()));
+        written = assertThrows(NumberSyntaxException.class, () -> RATIONAL.write(new StringBuilder(), "-.inf"));
+        assertEquals(List.of(NumberSyntaxException.Reason.INFINITY, 0), List.of(written.reason(), written.index()));
+    }
+
     @Test
     void aComplexNumberIsRefusedAsTheGrammarAndItsComponentRefuseIt() {
         assertEquals("syntax END 3", read(COMPLEX, "3+4"));
         assertEquals("syntax END 2", read(COMPLEX, "3+"));
         assertEquals("syntax END 2", read(COMPLEX, "1."), "a real alone is a magnitude whole");
         assertEquals("syntax CHARACTER 2", read(COMPLEX, "42,"));
-        assertEquals("syntax CHARACTER 0", read(COMPLEX, ".inf"), "a special value is no complex");
+        assertEquals("syntax INFINITY 0", read(COMPLEX, ".inf"), "a special value is no complex, and is named");
         assertEquals("syntax CHARACTER 1", read(COMPLEX, "0x1F"));
         assertEquals("syntax CHARACTER 1", read(COMPLEX, "1/2"));
         assertEquals("syntax DECIMAL 1", read(INTEGERS, "1.5"), "a real alone is read as its component reads it");

@@ -69,9 +69,13 @@ class NumberConstraintsTest {
             return text == null ? null : new BigDecimal(text);
         }
 
-        /** Both of the parser's other options are {@code on}, or neither: no read asks both. */
+        /**
+         * Both of the parser's other options are {@code on}, or neither: no read asks both. Its hex floats read an
+         * infinity where the grammar does, as {@link FloatFormat}'s, so that a bound past the greatest float is reached.
+         */
         NumberParser parser(NumberGrammar grammar, boolean on) {
-            NumberParser.Builder builder = NumberParser.builder(grammar).allowIntegralDecimals(on).refuseOverflow(on);
+            NumberParser.Builder builder = NumberParser.builder(grammar).allowIntegralDecimals(on).refuseOverflow(on)
+                    .hexInfinity(true);
             if (min != null) {
                 builder.min(min);
             }

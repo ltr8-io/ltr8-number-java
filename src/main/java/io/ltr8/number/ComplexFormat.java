@@ -86,8 +86,8 @@ public final class ComplexFormat {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit,
-                long bound) {
-            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+                long bound, int index) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, index);
         }
     };
 
@@ -175,7 +175,7 @@ public final class ComplexFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(text, from, to, ComplexFormat.this, limit, bound);
+                return refusal.limit(text, from, to, ComplexFormat.this, limit, bound, index);
             }
         };
     }
@@ -676,9 +676,10 @@ public final class ComplexFormat {
         /**
          * The exception for {@code [from, to)} of {@code text}, a part of which has its first digit's power of ten past
          * decimal128's, the limit {@link Limit#EXPONENT}, which no option moves: {@code bound} is the end it is past.
-         * The library's exception names no index.
+         * {@code index} is -1: the suite states no position for the limit, and the library's exception names none.
          */
-        RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit, long bound);
+        RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit, long bound,
+                int index);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static ReadRefusal throwing() {

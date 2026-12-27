@@ -164,7 +164,9 @@ class LeadingZerosAndExponentTest {
 
     @Test
     void aFloatRoundsTheSameWithZerosBeforeIt() {
-        NumberGrammar wide = NumberGrammar.builder().allowLeadingZeros(true).maxLength(1_024).build();
+        // The special values, so that a text past the greatest float reads as the host reads it, an infinity.
+        NumberGrammar wide = NumberGrammar.builder().allowLeadingZeros(true).allowSpecialValues(true).maxLength(1_024)
+                .build();
         NumberParser parser = NumberParser.builder(wide).build();
         for (String text : List.of("1.0000000596046447753906251", "1.00000005960464477539062499", "4.9e-324",
                 "2.4703282292062327e-324", "1.7976931348623157e308", "3.4028235677973366e38", "1e-46", "0.1")) {

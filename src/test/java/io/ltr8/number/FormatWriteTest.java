@@ -1039,7 +1039,13 @@ class FormatWriteTest {
         assertEquals(NumberTextException.Reason.WIDTH, ((NumberTextException) FloatFormat.WriteRefusal.throwing()
                 .unwritable(FloatFormat.STANDARD, NumberTextException.Reason.WIDTH)).reason());
         assertEquals("limit RANGE 127 3", refusal((NumberParserException) IntegerFormat.ReadRefusal.throwing()
-                .limit("[[[128", 3, 6, INTEGER, NumberLimitException.Limit.RANGE, 127)), "a range names its start");
+                .limit("[[[128", 3, 6, INTEGER, NumberLimitException.Limit.RANGE, 127, 3)), "a range names its start");
+        assertEquals("limit EXPONENT 6144 -1", refusal((NumberParserException) DecimalFormat.ReadRefusal.throwing()
+                .limit("1e9999", 0, 6, DecimalFormat.STANDARD, NumberLimitException.Limit.EXPONENT, 6144, -1)));
+        assertEquals("limit RANGE 127 4", refusal((NumberParserException) IntegerFormat.ReadRefusal.throwing()
+                .limit("[[[128", 3, 6, INTEGER, NumberLimitException.Limit.RANGE, 127, 4)), "the index handed is kept");
+        assertEquals("limit WIDTH 32 3", refusal((NumberParserException) FloatFormat.ReadRefusal.throwing()
+                .limit("[[[0.1", 3, 6, FLOAT, NumberLimitException.Limit.WIDTH, 32, 3)), "a width names its start");
         IntegerFormat four = IntegerFormat.builder().maxLength(4).build();
         assertEquals("constraint MAX_LENGTH 4", refusal((NumberParserException) IntegerFormat.WriteRefusal.throwing()
                 .length(four, Constraint.MAX_LENGTH, 5, 4)), "the bound is the format's");

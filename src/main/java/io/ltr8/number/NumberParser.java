@@ -25,8 +25,11 @@ import java.util.Optional;
  *
  * <p><b>A read to a {@code double} or a {@code float} answers the nearest one</b>, ties to even, rounded once from the
  * text's exact value. The nearest may be an infinity, as of {@code 1e999}, or a zero, as of {@code 1e-400}, each of the
- * text's sign. {@link Builder#refuseOverflow} refuses a finite text that rounds to an infinity, as
- * {@link NumberConstraintException.Constraint#REFUSE_OVERFLOW}, and no option refuses one that rounds to a zero.
+ * text's sign. A read that reads no infinity answers none: a finite text that rounds to one is refused as
+ * {@link NumberConstraintException.Constraint#REFUSE_OVERFLOW} by a {@code double} or {@code float} read of a grammar
+ * that reads no {@code .inf}, and by a {@code hex-float} read always, whose grammar holds no special value. Where the
+ * read reads an infinity it answers one, unless {@link Builder#refuseOverflow} refuses it. No option refuses a text that
+ * rounds to a zero.
  *
  * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others
  * are given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} refuses
@@ -74,6 +77,7 @@ final class NumberParser {
     private final NumberGrammar grammar;
     private final boolean integralDecimals;
     private final boolean overflowRefused;
+    private final boolean hexInfinity;
     /** Each null where unset. */
     private final BigDecimal min;
     private final BigDecimal exclusiveMin;
@@ -94,6 +98,7 @@ final class NumberParser {
         this.grammar = builder.grammar;
         this.integralDecimals = builder.integralDecimals;
         this.overflowRefused = builder.overflowRefused;
+        this.hexInfinity = builder.hexInfinity;
         this.min = builder.min;
         this.exclusiveMin = builder.exclusiveMin;
         this.max = builder.max;
@@ -123,6 +128,11 @@ final class NumberParser {
 
     public boolean refuseOverflow() {
         return overflowRefused;
+    }
+
+    /** Whether a finite text that rounds to an infinity is refused, by a read that reads one where {@code read}. */
+    private boolean overflowRefused(boolean read) {
+        return overflowRefused || !read;
     }
 
     public Optional<BigDecimal> min() {
@@ -316,7 +326,7 @@ final class NumberParser {
      *
      * @throws NumberSyntaxException if it is no number of the grammar
      * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity
-     *         and {@link Builder#refuseOverflow} is on
+     *         where the grammar reads no {@code .inf} or {@link Builder#refuseOverflow} is on
      */
     public double parseDouble(CharSequence text) {
         return parseDouble(text, 0, length(text));
@@ -352,7 +362,7 @@ final class NumberParser {
         if (special && constraints != null && Double.isNaN(value)) {
             return refusal.syntax(text, begin, end, Reason.NAN, begin);
         }
-        if (overflowRefused && !special && Double.isInfinite(value)) {
+        if (overflowRefused(grammar.infinity) && !special && Double.isInfinite(value)) {
             return refusal.constraint(text, begin, end, Constraint.REFUSE_OVERFLOW, -1);
         }
         if (constraints == null) {
@@ -370,7 +380,7 @@ final class NumberParser {
      *
      * @throws NumberSyntaxException if it is no number of the grammar
      * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity
-     *         and {@link Builder#refuseOverflow} is on
+     *         where the grammar reads no {@code .inf} or {@link Builder#refuseOverflow} is on
      */
     public float parseBinary32(CharSequence text) {
         return parseBinary32(text, 0, length(text));
@@ -406,7 +416,7 @@ final class NumberParser {
         if (special && constraints != null && Float.isNaN(value)) {
             return refusal.syntax(text, begin, end, Reason.NAN, begin);
         }
-        if (overflowRefused && !special && Float.isInfinite(value)) {
+        if (overflowRefused(grammar.infinity) && !special && Float.isInfinite(value)) {
             return refusal.constraint(text, begin, end, Constraint.REFUSE_OVERFLOW, -1);
         }
         if (constraints == null) {
@@ -418,13 +428,14 @@ final class NumberParser {
     }
 
     /**
-     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a
-     * zero, and otherwise what {@link Builder#doubleRefusal} answers, which by default throws. A minus sign is kept on
-     * a zero. {@link #parseDouble} reads no {@code hex-float}.
+     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be a zero, and otherwise
+     * what {@link Builder#doubleRefusal} answers, which by default throws. A minus sign is kept on a zero.
+     * {@link #parseDouble} reads no {@code hex-float}. A special value whole is refused for what it is, as
+     * {@link NumberGrammar#isHexFloat} says.
      *
      * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar
-     * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity
-     *         and {@link Builder#refuseOverflow} is on
+     * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity,
+     *         which a {@code hex-float} read reads no more than {@code .inf}
      */
     public double parseHexFloat(CharSequence text) {
         return parseHexFloat(text, 0, length(text));
@@ -443,7 +454,7 @@ final class NumberParser {
         }
         // The JDK's reading is laxer than the grammar (a suffix, a space, an upper-case prefix): it is given no other text.
         double value = Double.parseDouble(string(text, begin, end));
-        if (overflowRefused && Double.isInfinite(value)) {
+        if (overflowRefused(hexInfinity && grammar.infinity) && Double.isInfinite(value)) {
             return refusal.constraint(text, begin, end, Constraint.REFUSE_OVERFLOW, -1);
         }
         if (constraints == null) {
@@ -454,13 +465,13 @@ final class NumberParser {
     }
 
     /**
-     * The {@code float} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero:
-     * rounded once, and never through a {@code double}; and otherwise what {@link Builder#floatRefusal} answers, which
-     * by default throws. A minus sign is kept on a zero. {@link #parseBinary32} reads no {@code hex-float}.
+     * The {@code float} nearest the value the {@code hex-float} {@code text} names, which may be a zero: rounded once,
+     * and never through a {@code double}; and otherwise what {@link Builder#floatRefusal} answers, which by default
+     * throws. A minus sign is kept on a zero. {@link #parseBinary32} reads no {@code hex-float}.
      *
      * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar
-     * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity
-     *         and {@link Builder#refuseOverflow} is on
+     * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity,
+     *         which a {@code hex-float} read reads no more than {@code .inf}
      */
     public float parseHexFloat32(CharSequence text) {
         return parseHexFloat32(text, 0, length(text));
@@ -478,7 +489,7 @@ final class NumberParser {
             return grammar.refuse(refusal, text, begin, end, refused);
         }
         float value = Float.parseFloat(string(text, begin, end));
-        if (overflowRefused && Float.isInfinite(value)) {
+        if (overflowRefused(hexInfinity && grammar.infinity) && Float.isInfinite(value)) {
             return refusal.constraint(text, begin, end, Constraint.REFUSE_OVERFLOW, -1);
         }
         if (constraints == null) {
@@ -892,6 +903,7 @@ final class NumberParser {
         private final NumberGrammar grammar;
         private boolean integralDecimals;
         private boolean overflowRefused;
+        private boolean hexInfinity;
         private BigDecimal min;
         private BigDecimal exclusiveMin;
         private BigDecimal max;
@@ -921,13 +933,26 @@ final class NumberParser {
 
         /**
          * Whether a read to a {@code double} or a {@code float} refuses a finite value that rounds to an infinity, with
-         * {@link NumberConstraintException.Constraint#REFUSE_OVERFLOW}. Off, {@code 1e999} is read as an infinity. A
-         * value does from the point halfway between the greatest finite one and the next power of two. One that rounds
-         * to a zero and a special value are no overflow, and no other read changes. It is judged before the bounds and
-         * the step, and a {@code max} at or past that point does not stand for it.
+         * {@link NumberConstraintException.Constraint#REFUSE_OVERFLOW}, where it reads an infinity. Off, {@code 1e999} is
+         * read as an infinity by a grammar that reads {@code .inf}, and refused as this constraint by one that does not,
+         * and by a {@code hex-float} read: a read that reads no infinity answers none. A value rounds to one from the
+         * point halfway between the greatest finite one and the next power of two. One that rounds to a zero and a
+         * special value are no overflow, and no other read changes. It is judged after the form and before the bounds
+         * and the step, and a {@code max} at or past that point does not stand for it.
          */
         public Builder refuseOverflow(boolean refuse) {
             overflowRefused = refuse;
+            return this;
+        }
+
+        /**
+         * Whether a {@code hex-float} read reads an infinity where the grammar reads {@code .inf}: a format whose one
+         * read takes a hex float beside {@code number}, as {@link FloatFormat} does, reads one where it admits the
+         * infinities. Off, as the suite's {@code hex-float}, a hex float that rounds to an infinity is refused as
+         * {@link NumberConstraintException.Constraint#REFUSE_OVERFLOW}.
+         */
+        Builder hexInfinity(boolean read) {
+            hexInfinity = read;
             return this;
         }
 

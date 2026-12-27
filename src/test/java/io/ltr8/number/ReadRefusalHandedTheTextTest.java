@@ -80,8 +80,8 @@ class ReadRefusalHandedTheTextTest {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit,
-                long bound) {
-            return record(text, from, to, format, "limit", limit, bound);
+                long bound, int index) {
+            return record(text, from, to, format, "limit", limit, bound, (long) index);
         }
 
         @Override
@@ -104,8 +104,8 @@ class ReadRefusalHandedTheTextTest {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, DecimalFormat format, Limit limit,
-                long bound) {
-            return record(text, from, to, format, "limit", limit, bound);
+                long bound, int index) {
+            return record(text, from, to, format, "limit", limit, bound, (long) index);
         }
 
         @Override
@@ -134,8 +134,8 @@ class ReadRefusalHandedTheTextTest {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit,
-                long bound) {
-            return record(text, from, to, format, "limit", limit, bound);
+                long bound, int index) {
+            return record(text, from, to, format, "limit", limit, bound, (long) index);
         }
 
         @Override
@@ -171,8 +171,8 @@ class ReadRefusalHandedTheTextTest {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit,
-                long bound) {
-            return record(text, from, to, format, "limit", limit, bound);
+                long bound, int index) {
+            return record(text, from, to, format, "limit", limit, bound, (long) index);
         }
     }
 
@@ -213,8 +213,14 @@ class ReadRefusalHandedTheTextTest {
         assertEquals(handed("bound", Constraint.MULTIPLE_OF, BigInteger.valueOf(5)),
                 whole(refusal, format, "7", format::readString), "the step is handed as the bound");
         IntegerFormat wide = IntegerFormat.builder().readRefusal(refusal).build();
-        assertEquals(handed("limit", Limit.RANGE, 127L),
-                handed(refusal, wide, "[128]", 1, 4, t -> wide.readByte(t, 1, 4)));
+        assertEquals(handed("limit", Limit.RANGE, 127L, 1L),
+                handed(refusal, wide, "[128]", 1, 4, t -> wide.readByte(t, 1, 4)), "the number's first character");
+        assertEquals(handed("limit", Limit.RANGE, -128L, 1L),
+                handed(refusal, wide, "[-129]", 1, 5, t -> wide.readByte(t, 1, 5)), "its sign, where it has one");
+        assertEquals(handed("limit", Limit.RANGE, 0L, 2L),
+                handed(refusal, wide, "[[-1]", 2, 4, t -> wide.readUnsignedLong(t, 2, 4)));
+        assertEquals(handed("limit", Limit.RANGE, Long.MAX_VALUE, 0L),
+                whole(refusal, wide, "9223372036854775808", wide::readLong));
         // A length counts code points: a character past the Basic Multilingual Plane is one, of two units.
         assertEquals(handed("length", Constraint.MAX_LENGTH, 5L, 4L),
                 handed(refusal, format, "[1234\uD835\uDFD9]", 1, 7, t -> format.readLong(t, 1, 7)));
@@ -240,8 +246,9 @@ class ReadRefusalHandedTheTextTest {
                 handed(refusal, decimals, "[.5]", 1, 3, t -> decimals.readBigDecimal(t, 1, 3)));
         assertEquals(handed("bound", Constraint.MAX, new BigDecimal("9.5")),
                 whole(refusal, decimals, "9.75", decimals::readString));
-        assertEquals(handed("limit", Limit.EXPONENT, 6144L),
-                handed(refusal, decimals, "[1e9999]", 1, 7, t -> decimals.readBigDecimal(t, 1, 7)));
+        assertEquals(handed("limit", Limit.EXPONENT, 6144L, -1L),
+                handed(refusal, decimals, "[1e9999]", 1, 7, t -> decimals.readBigDecimal(t, 1, 7)),
+                "the suite states no index for the exponent");
         FloatFormat floats = FloatFormat.builder().width(FloatFormat.Width.BINARY32).max(new BigDecimal("0.1"))
                 .refuseNegativeZero(true).readRefusal(refusal).build();
         assertEquals(handed("bound", Constraint.MAX, (double) 0.1f),
@@ -252,7 +259,7 @@ class ReadRefusalHandedTheTextTest {
         assertEquals(handed("syntax", Reason.CHARACTER, 2L),
                 handed(refusal, floats, "[1x]", 1, 3, t -> floats.readDouble(t, 1, 3)));
         FloatFormat binary64 = FloatFormat.builder().readRefusal(refusal).build();
-        assertEquals(handed("limit", Limit.WIDTH, 32L),
+        assertEquals(handed("limit", Limit.WIDTH, 32L, 1L),
                 handed(refusal, binary64, "[0.1]", 1, 4, t -> binary64.readFloat(t, 1, 4)),
                 "no float holds the double 0.1");
         Rational half = RationalComplexFormatTest.r(1, 2);
@@ -269,12 +276,13 @@ class ReadRefusalHandedTheTextTest {
         ComplexFormat wide = ComplexFormat.builder().readRefusal(refusal).build();
         assertEquals(handed("syntax", Reason.CHARACTER, 3L),
                 handed(refusal, wide, "[3+xi]", 1, 5, t -> wide.readComplex(t, 1, 5)));
-        assertEquals(handed("limit", Limit.EXPONENT, 6144L), whole(refusal, wide, "1e9999+1i", wide::readComplex));
+        assertEquals(handed("limit", Limit.EXPONENT, 6144L, -1L),
+                whole(refusal, wide, "1e9999+1i", wide::readComplex));
         ComplexFormat integers = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER)
                 .readRefusal(refusal).build();
         assertEquals(handed("syntax", Reason.DECIMAL, 1L), whole(refusal, integers, "1.5+2i", integers::readString));
         // A real part alone is refused as the part of a complex number with a unit is.
-        assertEquals(handed("limit", Limit.EXPONENT, 6144L), whole(refusal, wide, "1e9999", wide::readComplex));
+        assertEquals(handed("limit", Limit.EXPONENT, 6144L, -1L), whole(refusal, wide, "1e9999", wide::readComplex));
         assertEquals(handed("syntax", Reason.END, 3L),
                 handed(refusal, wide, "[1.]", 1, 3, t -> wide.readComplex(t, 1, 3)));
         assertEquals(handed("length", Constraint.MAX_LENGTH, 4L, 3L),

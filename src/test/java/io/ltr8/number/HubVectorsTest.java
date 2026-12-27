@@ -60,12 +60,17 @@ class HubVectorsTest {
             List.of("`exponent`", "`decimal`", "-6,176 to 6,144"),
             List.of("`RANGE`", "`int64`", "-2^63 to 2^63 - 1"),
             List.of("`RANGE`", "`uint64`", "0 to 2^64 - 1"));
-    private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
+    /**
+     * The reasons of {@code rational} and {@code complex}: a special value whole is named, as of ltr8-io/ltr8-number#90,
+     * though neither holds one.
+     */
+    private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true, "NAN", true,
+            "INFINITY", true, "SPECIAL_VALUE", true);
     /** The reasons of {@code number}, of {@code scan} and of a typed read of a number: a special value's two too. */
     private static final Map<String, Boolean> NUMBER_SYNTAX = Map.of("CHARACTER", true, "END", true, "NAN", true,
             "INFINITY", true);
     private static final Map<String, Boolean> HEX_TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
-            "SPECIAL_VALUE", true, "RANGE", true);
+            "SPECIAL_VALUE", true, "RANGE", true, "NAN", true, "INFINITY", true);
     private static final Map<String, Boolean> TYPED = Map.of("CHARACTER", true, "END", true, "DECIMAL", true,
             "SPECIAL_VALUE", true, "RANGE", true, "NAN", true, "INFINITY", true);
     private static final Format SYNTACTIC = new Format(GRAMMAR, SYNTAX, LENGTHS, LIMITS).writingNothing();
@@ -81,10 +86,10 @@ class HubVectorsTest {
             Map.entry("int64", withRule(typed(TYPED, "allow_integral_decimals"), "size")),
             Map.entry("uint64", withRule(typed(TYPED, "allow_integral_decimals"), "size")),
             Map.entry("integer", withRule(typed(TYPED, "allow_integral_decimals"), "size")),
-            Map.entry("binary64", withRule(typed(TYPED, "refuse_overflow"), "refuse_overflow")),
-            Map.entry("binary32", withRule(typed(TYPED, "refuse_overflow"), "refuse_overflow")),
-            Map.entry("hex-float", withRule(typed(HEX_TYPED, "refuse_overflow"), "refuse_overflow")),
-            Map.entry("hex-float32", withRule(typed(HEX_TYPED, "refuse_overflow"), "refuse_overflow")),
+            Map.entry("binary64", overflowing(typed(TYPED, "refuse_overflow"))),
+            Map.entry("binary32", overflowing(typed(TYPED, "refuse_overflow"))),
+            Map.entry("hex-float", overflowing(typed(HEX_TYPED, "refuse_overflow"))),
+            Map.entry("hex-float32", overflowing(typed(HEX_TYPED, "refuse_overflow"))),
             Map.entry("decimal", withRule(typed(TYPED), "exponent")),
             Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())),
             Map.entry("decimal-text", new Format(WRITER, Map.of(), Set.of("max_integer_digits"))));
@@ -109,6 +114,16 @@ class HubVectorsTest {
                 format.limits(), format.whether(), format.writes());
     }
 
+    /**
+     * {@code format}, a read of a float, which a case may refuse for {@code refuse_overflow} without setting it: the
+     * option is off by default, and a read that reads no infinity overrides that, as of ltr8-io/ltr8-number#89.
+     */
+    private static Format overflowing(Format format) {
+        Format ruled = withRule(format, "refuse_overflow");
+        return new Format(ruled.options(), ruled.reasons(), ruled.constraints(),
+                union(ruled.limits(), Set.of("refuse_overflow")), ruled.whether(), ruled.writes());
+    }
+
     private static Set<String> union(Set<String> one, Set<String> other) {
         Set<String> union = new HashSet<>(one);
         union.addAll(other);
@@ -129,10 +144,15 @@ class HubVectorsTest {
      * The hub's capabilities of ltr8-io/ltr8-number#72: {@code digit_bounds}, which a case of a format that reads a text
      * marks where its options give a bound on digits, whatever the figure, and {@code decimal_writer}, which every case
      * of {@code decimal-text} marks. This port has the bounds and the writer, so it declares neither and asks every
-     * case of each.
+     * case of each. So too {@code special_values_switch}, of ltr8-io/ltr8-number#90: this reader asks {@code rational}
+     * and {@code complex} of {@link NumberGrammar}, and the hex floats of {@link NumberParser}, each of a grammar of the
+     * switch, so it declares nothing and gives the switch as the case gives it.
      */
     private static final List<String> BOUND_CAPABILITIES = List.of("digit_bounds", "decimal_writer",
-            "exponent_past_int32", "size", "uint64");
+            "exponent_past_int32", "size", "uint64", "special_values_switch");
+
+    /** The reads that hold no special value, whose cases that give the switch mark {@code special_values_switch}. */
+    private static final Set<String> NO_SPECIAL_VALUE = Set.of("rational", "complex", "hex-float", "hex-float32");
 
     /** The exponent of a {@code decimal-text} case's value one past an {@code int32}, which a scale holds. */
     private static final String PAST_INT32 = "2147483648";
@@ -159,6 +179,9 @@ class HubVectorsTest {
         if (format.equals("uint64")) {
             marks.add("uint64");
         }
+        if (NO_SPECIAL_VALUE.contains(format) && option.apply("allow_special_values") != null) {
+            marks.add("special_values_switch");
+        }
         if (format.equals("decimal-text")) {
             marks.add("decimal_writer");
             if (PAST_INT32.equals(exponent)) {
@@ -169,7 +192,7 @@ class HubVectorsTest {
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(27_634, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(29_046, Map.of("octets", 779));
 
     /**
      * The cases of {@code int64}, {@code uint64} and {@code integer} asked of an {@link IntegerFormat} too, whose

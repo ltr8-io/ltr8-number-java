@@ -59,8 +59,9 @@ public final class HubSuite {
     /**
      * What a hub's README lists for a format, which a case naming anything else breaches: each reason, read or
      * written, with whether it names an index where a text is read; the constraints, those that are no option being
-     * rules of the format's parser; and, of the options, the limits on a length that have a default. A case may refuse a
-     * text for such a limit without setting it. {@code writes} is whether the format writes: where it does, every text
+     * rules of the format's parser; and, of the options, those in force by default: the limits on a length, and a
+     * float's {@code refuse_overflow} where no infinity is read. A case may refuse a text for such an option without
+     * setting it. {@code writes} is whether the format writes: where it does, every text
      * accepted has its {@code written}, and where it does not, none has.
      */
     public record Format(Set<String> options, Map<String, Boolean> reasons, Set<String> constraints,
