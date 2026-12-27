@@ -19,7 +19,7 @@ import java.util.OptionalDouble;
  * {@link Builder#allowNan}, {@code .inf} and {@code .infinity}, signed or not, with {@link Builder#allowInfinity}; and
  * a {@code hex-float} with {@link Builder#allowHexFloats}, where the text opens with {@code 0x} after its sign. It
  * rounds once from the text's exact value to the nearest value of the format's type, ties to even, a binary32 never
- * through a {@code double}, as {@link NumberParser}'s reads do; {@link Builder#refuseOverflow} refuses a finite text
+ * through a {@code double}; {@link Builder#refuseOverflow} refuses a finite text
  * that rounds to an infinity of that type. Each bound is rounded once to the type too, from the value given, and the
  * value read is judged against it as a value of the type: under binary32, {@code 0.1} is within a {@code max} of
  * {@code 0.1}, since both are the {@code float} nearest 0.1, and {@code 0.0999999999} is not below an
@@ -1095,7 +1095,11 @@ public final class FloatFormat {
             return this;
         }
 
-        /** As {@link NumberParser.Builder#refuseOverflow}. It changes no write: no finite value's text overflows. */
+        /**
+         * Refuses a finite text that rounds to an infinity of the format's width, as the constraint
+         * {@link Constraint#REFUSE_OVERFLOW}; off, it reads as that infinity. It changes no write: no finite value's
+         * text overflows.
+         */
         public Builder refuseOverflow(boolean refuse) {
             overflowRefused = refuse;
             return this;

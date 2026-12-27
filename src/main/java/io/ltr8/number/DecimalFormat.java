@@ -15,7 +15,7 @@ import java.util.OptionalLong;
  *
  * <p>{@link #readBigDecimal} reads RFC 8259's {@code number}, and what the builder's switches add or take away: a
  * {@code +}, a leading point, separators, leading zeros, and no exponent with {@link Builder#refuseExponent}. It reads
- * as {@link NumberParser#parseBigDecimal} does: a zero's scale is 0 to 6,176, an integer's 0, and a value whose first
+ * exactly: a zero's scale is 0 to 6,176, an integer's 0, and a value whose first
  * digit's power of ten is outside decimal128's, -6,176 to 6,144, is refused as the limit
  * {@link NumberLimitException.Limit#EXPONENT}. It takes no radix prefix and no special value.
  *
@@ -724,7 +724,7 @@ public final class DecimalFormat {
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
          *         ({@link NumberGrammar.Builder#build()}), where a bound or the step is past the size a
-         *         {@link NumberParser}'s is held to, where {@code multipleOf} is not greater than zero, or where the
+         *         decimal read is held to, where {@code multipleOf} is not greater than zero, or where the
          *         options admit no value
          */
         public DecimalFormat build() {

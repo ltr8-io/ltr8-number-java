@@ -354,7 +354,7 @@ public final class IntegerFormat {
 
     /**
      * The {@link BigInteger} {@code [from, to)} of {@code text} names. The grammar's {@code maxLength} holds the
-     * digits of an integral decimal's value written out, as {@link NumberParser#parseBigInteger} holds them.
+     * digits of an integral decimal's value written out.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused
@@ -988,7 +988,7 @@ public final class IntegerFormat {
         }
 
         /**
-         * As {@link NumberParser.Builder#allowIntegralDecimals}: a decimal whose value is an integer, {@code 1.0} or
+         * Admits a decimal whose value is an integer, {@code 1.0} or
          * {@code 1e3}, is read as that integer. It changes no write.
          */
         public Builder allowIntegralDecimals(boolean allow) {

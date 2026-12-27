@@ -1,9 +1,8 @@
 package io.ltr8.number;
 
 /**
- * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when an
- * option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it holds, and a
- * parser's other options the value of a number its target holds. Thrown too by a read or a write of a format,
+ * Thrown by a read of {@link NumberGrammar} when an option refuses what was read: the grammar's {@code minLength} and
+ * {@code maxLength} a text, whatever it holds. Thrown too by a read or a write of a format,
  * {@link IntegerFormat}, {@link DecimalFormat}, {@link FloatFormat}, {@link RationalFormat} or {@link ComplexFormat},
  * given no refusal of its own, where the options refuse the text read or written or the value, and by
  * {@link DecimalWriter#write}, when its
@@ -35,8 +34,8 @@ public final class NumberConstraintException extends NumberParserException {
         MAX_LENGTH,
 
         /**
-         * {@link NumberParser.Builder#refuseOverflow} is on, and a finite value rounds to an infinity as a
-         * {@code double} or a {@code float}.
+         * {@link FloatFormat.Builder#refuseOverflow} is on, and a finite value rounds to an infinity of the format's
+         * width.
          */
         REFUSE_OVERFLOW,
 

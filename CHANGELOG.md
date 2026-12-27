@@ -131,6 +131,11 @@ port; its patch is this port's own.
 - On the same branch, every format has `isWritable(CharSequence)`, the check of its write of a
   `String`, which answers as `isValid(CharSequence)` does. A call of `isWritable(null)`, of a
   bare `null`, no longer compiles without a cast, on any format.
+- On the same branch, `NumberParser` and `NumberRefusal` are no longer public. The formats read
+  through them, and a caller reads through a format: `IntegerFormat` for `parseLong` and
+  `parseBigInteger`, `FloatFormat` for `parseDouble`, `parseBinary32` and the hex float reads,
+  under `allowHexFloats`, and `DecimalFormat` for `parseBigDecimal`. A caller of either type no
+  longer compiles. The README's section on them is now of the formats' reads.
 
 ## 1.0.0 - 2026-12-17
 

@@ -12,8 +12,9 @@ import java.util.Optional;
 /**
  * Reads a {@code number} of its grammar straight to a {@code long}, a {@code double}, a {@code float}, a
  * {@link BigInteger} or a {@link BigDecimal}, building no {@link NumberForm}, and a {@code hex-float} to a
- * {@code double} or a {@code float}: from {@link #builder(NumberGrammar)}. Immutable, and as safe to share between threads
- * as the refusals it is built with: safe where it is given none, since {@link NumberRefusal#throwing()} keeps nothing.
+ * {@code double} or a {@code float}: from {@link #builder(NumberGrammar)}. Immutable, and as safe to share between
+ * threads as the refusals it is built with: safe where it is given none, since {@link NumberRefusal#throwing()} keeps
+ * nothing.
  *
  * <p>Each read scans the text as {@link NumberGrammar#parse} does, or {@link NumberGrammar#isHexFloat}, and then
  * converts it, by the JDK's own conversion where one reads the text exactly. A radix prefix and separators read to the
@@ -27,12 +28,12 @@ import java.util.Optional;
  * text's sign. {@link Builder#refuseOverflow} refuses a finite text that rounds to an infinity, as
  * {@link NumberConstraintException.Constraint#REFUSE_OVERFLOW}, and no option refuses one that rounds to a zero.
  *
- * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others are
- * given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} refuses with
- * {@link NumberConstraintException.Constraint#MAX_LENGTH} too an integer of more digits than {@code maxLength} says,
- * counted as if it were written out with no exponent: {@code 1e128} has 129. {@link #parseBigDecimal} holds the value's
- * exponent instead, the power of ten of its leading digit, to IEEE 754 decimal128's, subnormals included: from -6,176
- * to 6,144, so {@code 1e6144} and {@code 1e-6176} are read, and {@code 1e6145} and {@code 1e-6177} refused with
+ * <p>A text of a length the grammar's options refuse, {@link NumberGrammar.Builder#maxLength maxLength} until others
+ * are given, is refused for it by every read, before anything else of it is judged. {@link #parseBigInteger} refuses
+ * with {@link NumberConstraintException.Constraint#MAX_LENGTH} too an integer of more digits than {@code maxLength}
+ * says, counted as if it were written out with no exponent: {@code 1e128} has 129. {@link #parseBigDecimal} holds the
+ * value's exponent instead, the power of ten of its leading digit, to IEEE 754 decimal128's, subnormals included: from
+ * -6,176 to 6,144, so {@code 1e6144} and {@code 1e-6176} are read, and {@code 1e6145} and {@code 1e-6177} refused with
  * {@link NumberLimitException.Limit#EXPONENT}, which no option moves. A zero is read whatever its exponent.
  *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
@@ -50,7 +51,7 @@ import java.util.Optional;
  * and copied only where the JDK's conversion takes a {@code String} or an array. It must not change during a call, and
  * nothing retains it after the call returns.
  */
-public final class NumberParser {
+final class NumberParser {
 
     /**
      * The least and the greatest power of ten of a non-zero decimal's leading digit that a {@code BigDecimal} read
@@ -289,9 +290,9 @@ public final class NumberParser {
     }
 
     /**
-     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a zero,
-     * and otherwise what {@link Builder#doubleRefusal} answers, which by default throws. A minus sign is kept on a zero.
-     * {@link #parseDouble} reads no {@code hex-float}.
+     * The {@code double} nearest the value the {@code hex-float} {@code text} names, which may be an infinity or a
+     * zero, and otherwise what {@link Builder#doubleRefusal} answers, which by default throws. A minus sign is kept on
+     * a zero. {@link #parseDouble} reads no {@code hex-float}.
      *
      * @throws NumberSyntaxException if it is no {@code hex-float} of the grammar
      * @throws NumberConstraintException if an option refuses its length or its value, or it rounds to an infinity
@@ -617,8 +618,8 @@ public final class NumberParser {
     }
 
     /**
-     * The integer the decimal {@code [begin, end)} names, with no zero at its end but in its scale, or null where integral
-     * decimals are not allowed or its value has a fraction. Nothing its exponent adds is written out.
+     * The integer the decimal {@code [begin, end)} names, with no zero at its end but in its scale, or null where
+     * integral decimals are not allowed or its value has a fraction. Nothing its exponent adds is written out.
      */
     private BigDecimal integral(CharSequence text, int begin, int end) {
         BigDecimal value = integralDecimals ? exact(text, begin, end).stripTrailingZeros() : null;
@@ -722,8 +723,9 @@ public final class NumberParser {
     }
 
     /**
-     * The exponent of {@code [e, end)}, from its {@code e} or {@code p}, or 0 where {@code e == end}: exact to 10^8, and
-     * past it held to a magnitude past every verdict it changes, since no text and no bound has digits to bring it back.
+     * The exponent of {@code [e, end)}, from its {@code e} or {@code p}, or 0 where {@code e == end}: exact to 10^8,
+     * and past it held to a magnitude past every verdict it changes, since no text and no bound has digits to bring it
+     * back.
      */
     private static int exponent(CharSequence text, int e, int end) {
         if (e == end) {
@@ -831,8 +833,8 @@ public final class NumberParser {
         }
 
         /**
-         * What {@link NumberParser#parseDouble} and {@link NumberParser#parseHexFloat} answer, whole or ranged, in place
-         * of a {@code double} they refuse. The read unboxes what it returns.
+         * What {@link NumberParser#parseDouble} and {@link NumberParser#parseHexFloat} answer, whole or ranged, in
+         * place of a {@code double} they refuse. The read unboxes what it returns.
          */
         public Builder doubleRefusal(NumberRefusal<Double> refusal) {
             doubleRefusal = Objects.requireNonNull(refusal, "refusal");

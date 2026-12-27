@@ -1,9 +1,8 @@
 package io.ltr8.number;
 
 /**
- * Thrown by a {@code parse} of {@link NumberGrammar}, and by {@link NumberRefusal#throwing()} in any read of
- * {@link NumberParser} given it, when a text is not of the grammar's form, or names a decimal or a special value
- * where the read's target takes none; and so by a read or a write of a format, {@link IntegerFormat},
+ * Thrown by a {@code parse} of {@link NumberGrammar} when a text is not of the grammar's form; and by a read or a
+ * write of a format, {@link IntegerFormat},
  * {@link DecimalFormat}, {@link FloatFormat}, {@link RationalFormat} or {@link ComplexFormat}, given no refusal of its
  * own, a write when the text it would write is not of the format's form,
  * with the reason and the index a read of that text gives, counted from the text's start. {@link #reason()} and
