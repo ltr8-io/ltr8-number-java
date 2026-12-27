@@ -23,7 +23,11 @@ import java.util.OptionalDouble;
  * that rounds to an infinity of that type. Each bound is rounded once to the type too, from the value given, and the
  * value read is judged against it as a value of the type: under binary32, {@code 0.1} is within a {@code max} of
  * {@code 0.1}, since both are the {@code float} nearest 0.1, and {@code 0.0999999999} is not below an
- * {@code exclusiveMax} of {@code 0.1}, since it rounds to that same {@code float}. NaN breaks every bound.
+ * {@code exclusiveMax} of {@code 0.1}, since it rounds to that same {@code float}. A NaN is compared with no bound:
+ * where any bound is set, {@code .nan} is refused for what it is, the syntax {@link Reason#NAN NAN} at the number's
+ * start, as a format that reads no NaN refuses it, after the length and before the bounds, by every read, check and
+ * write alike; a NaN with no bound set is read where {@link Builder#allowNan} is on. An infinity is compared: it breaks
+ * the bound on its side.
  * {@link Builder#refuseSubnormal} and {@link Builder#refuseNegativeZero} refuse a subnormal of the type and a negative
  * zero, after the bounds. A read boxes nothing, and refuses through the format's {@link ReadRefusal}.
  *
@@ -86,6 +90,8 @@ public final class FloatFormat {
     private final boolean hasMax;
     private final double max;
     private final boolean hasExclusiveMax;
+    /** Whether any bound is set, under which a NaN is refused as a NaN and compared with none. */
+    private final boolean bounded;
     private final double exclusiveMax;
     /** Whether the options on a text's length or its digits could refuse a finite value's text. */
     private final boolean textJudged;
@@ -187,6 +193,7 @@ public final class FloatFormat {
         this.max = hasMax ? builder.rounded(builder.max, "max") : 0;
         this.hasExclusiveMax = builder.exclusiveMax != null;
         this.exclusiveMax = hasExclusiveMax ? builder.rounded(builder.exclusiveMax, "exclusiveMax") : 0;
+        this.bounded = hasMin || hasExclusiveMin || hasMax || hasExclusiveMax;
         this.subnormalRefused = builder.subnormalRefused;
         this.negativeZeroRefused = builder.negativeZeroRefused;
         this.reads = reads(builder.readRefusal);
@@ -476,6 +483,9 @@ public final class FloatFormat {
     }
 
     private void judged(double value, CharSequence text, int from, int to) {
+        if (unbounded(value)) {
+            throw reads.syntax(text, from, to, Reason.NAN, from);
+        }
         Constraint broken = judge(value);
         if (broken != null) {
             throw reads.constraint(text, from, to, broken);
@@ -523,7 +533,8 @@ public final class FloatFormat {
      * {@link NumberSyntaxException.Reason#SPECIAL_VALUE SPECIAL_VALUE} at {@code from}, the number's start. That
      * includes a finite text past the width's range, {@code 1e999}, which reads as an infinity where
      * {@code refuseOverflow} is off, whatever {@code allowInfinity} is. A special value the format does not read is
-     * refused as it is for any read, and an overflow refused as {@code REFUSE_OVERFLOW}.
+     * refused as it is for any read, {@code NAN} or {@code INFINITY} at the number's start, and an overflow refused as
+     * {@code REFUSE_OVERFLOW}.
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public BigDecimal readBigDecimal(CharSequence text, int from, int to) {
@@ -598,7 +609,7 @@ public final class FloatFormat {
      */
     public boolean isValid(CharSequence text, int from, int to) {
         try {
-            return judge(toDouble(checks, text, from, to)) == null;
+            return admits(toDouble(checks, text, from, to));
         } catch (Formats.Refused refused) {
             return false;
         }
@@ -619,7 +630,7 @@ public final class FloatFormat {
     public OptionalDouble tryReadFloat(CharSequence text, int from, int to) {
         try {
             double value = toDouble(checks, text, from, to);
-            return judge(value) == null && (binary32 || heldByFloat(value)) ? OptionalDouble.of(value)
+            return admits(value) && (binary32 || heldByFloat(value)) ? OptionalDouble.of(value)
                     : OptionalDouble.empty();
         } catch (Formats.Refused refused) {
             return OptionalDouble.empty();
@@ -640,7 +651,7 @@ public final class FloatFormat {
     public OptionalDouble tryReadDouble(CharSequence text, int from, int to) {
         try {
             double value = toDouble(checks, text, from, to);
-            return judge(value) == null ? OptionalDouble.of(value) : OptionalDouble.empty();
+            return admits(value) ? OptionalDouble.of(value) : OptionalDouble.empty();
         } catch (Formats.Refused refused) {
             return OptionalDouble.empty();
         }
@@ -660,7 +671,7 @@ public final class FloatFormat {
     public Optional<BigDecimal> tryReadBigDecimal(CharSequence text, int from, int to) {
         try {
             double value = toDouble(checks, text, from, to);
-            return judge(value) == null && Double.isFinite(value) ? Optional.of(new BigDecimal(value)) : Optional.empty();
+            return admits(value) && Double.isFinite(value) ? Optional.of(new BigDecimal(value)) : Optional.empty();
         } catch (Formats.Refused refused) {
             return Optional.empty();
         }
@@ -697,6 +708,9 @@ public final class FloatFormat {
     public void write(StringBuilder sink, String text) {
         Objects.requireNonNull(sink, "sink");
         double value = toDouble(written, text, 0, Formats.length(text));
+        if (unbounded(value)) {
+            throw writes.syntax(text, 0, Formats.length(text), Reason.NAN, 0);
+        }
         Constraint broken = judge(value);
         if (broken != null) {
             throw Formats.constraint(writes, text, broken);
@@ -836,6 +850,9 @@ public final class FloatFormat {
         if (refused != NumberScanner.MATCH) {
             throw Formats.refused(grammar, refusal, text, refused, text.length());
         }
+        if (unbounded(value)) {
+            throw refusal.syntax(text, 0, text.length(), Reason.NAN, 0);
+        }
         Constraint broken = judge(value);
         if (broken != null) {
             throw Formats.constraint(refusal, text, broken);
@@ -846,11 +863,29 @@ public final class FloatFormat {
     }
 
     /**
+     * Whether {@code value} is a NaN under a bound: neither below a bound nor above one, so it is refused for what it
+     * is, the syntax {@code NAN} at the number's start, as a format that reads no NaN refuses it, before any bound is
+     * judged. The refusal of a bound is never handed a NaN.
+     */
+    private boolean unbounded(double value) {
+        return bounded && Double.isNaN(value);
+    }
+
+    /** Whether a read admits {@code value}, of the format's type: no NaN under a bound, and no constraint broken. */
+    private boolean admits(double value) {
+        return !unbounded(value) && judge(value) == null;
+    }
+
+    /**
      * The first constraint {@code value}, a value of the format's type, breaks, in the order of {@link Constraint}'s
      * values, or null: the bounds, each a value of the type, then {@code refuseSubnormal}, a value of no zero below the
-     * type's least normal magnitude, then {@code refuseNegativeZero}.
+     * type's least normal magnitude, then {@code refuseNegativeZero}. A NaN breaks none: under a bound it is refused
+     * before it is judged ({@link #unbounded}).
      */
     private Constraint judge(double value) {
+        if (Double.isNaN(value)) {
+            return null;
+        }
         if (hasMin && !(value >= min)) {
             return Constraint.MIN;
         }
@@ -905,7 +940,8 @@ public final class FloatFormat {
          * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, the first bound
          * it breaks in that order: {@link Constraint#MIN}, {@link Constraint#EXCLUSIVE_MIN}, {@link Constraint#MAX} or
          * {@link Constraint#EXCLUSIVE_MAX}. {@code bound} is that bound as the format judges by it, rounded once to its
-         * width, a binary32 widened, as {@link FloatFormat#roundedMin()} answers it; NaN breaks every bound.
+         * width, a binary32 widened, as {@link FloatFormat#roundedMin()} answers it. It is never handed a NaN, which
+         * under a bound is refused {@link Reason#NAN NAN} by {@link #syntax}, and compared with none.
          */
         RuntimeException bound(CharSequence text, int from, int to, FloatFormat format, Constraint constraint,
                 double bound);
@@ -945,9 +981,11 @@ public final class FloatFormat {
     public interface WriteRefusal {
 
         /**
-         * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}: of
-         * a value, a run of digits past a bound on digits, or a special value the format does not admit, at the index
-         * the read of its text stops at.
+         * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}. Of
+         * a finite value, a run of digits past a bound on digits, at the index the read of its text stops at. Of a
+         * special value the format does not read, {@link Reason#NAN NAN} for NaN and {@link Reason#INFINITY INFINITY}
+         * for an infinity, at 0; and of NaN where a bound is set, which compares no NaN, {@code NAN} at 0, handed
+         * {@code .nan}. Of a {@code String}, the reason and the index the read of it gives.
          */
         RuntimeException syntax(CharSequence text, FloatFormat format, Reason reason, int index);
 
@@ -959,7 +997,8 @@ public final class FloatFormat {
 
         /**
          * The exception for {@code text}, whose value breaks {@code constraint}, a bound, as {@link ReadRefusal#bound}
-         * is handed it: {@code bound} is that bound rounded to the width.
+         * is handed it: {@code bound} is that bound rounded to the width. It is never handed a NaN, which under a
+         * bound is refused {@link Reason#NAN NAN} by {@link #syntax}, handed {@code .nan} at 0.
          */
         RuntimeException bound(CharSequence text, FloatFormat format, Constraint constraint, double bound);
 
@@ -987,6 +1026,11 @@ public final class FloatFormat {
      * The options of a {@link FloatFormat}, each off or unset until given, and its refusals, each the library's until
      * given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so may
      * {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     *
+     * <p>Every option is judged at {@link #build()}, and not when given, so a value given and then given again is judged
+     * as the second alone: {@code max(Double.NaN).max(2)} builds, of a {@code max} of 2. Where more than one option
+     * would be refused, which is named is not promised: no order among the refusals at {@code build()} is, and it does
+     * not follow the order in which the setters were called.
      */
     public static final class Builder {
 

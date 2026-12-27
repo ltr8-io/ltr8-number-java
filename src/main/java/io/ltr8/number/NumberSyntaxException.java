@@ -17,10 +17,10 @@ package io.ltr8.number;
 public final class NumberSyntaxException extends NumberParserException {
 
     /**
-     * What was wrong with the text: the first two of its form, the other two of its value. A minor
-     * version may add a reason; a caller that matches every reason keeps a default arm. A new kind of refusal, a new
-     * subclass of {@link NumberParserException}, is a change a caller sees: it breaks a switch over that base with no
-     * default.
+     * What was wrong with the text: the first two of its form, the next two of its value, and the last two of a special
+     * value the grammar's switches leave out. A minor version may add a reason; a caller that matches every reason
+     * keeps a default arm. A new kind of refusal, a new subclass of {@link NumberParserException}, is a change a
+     * caller sees: it breaks a switch over that base with no default.
      */
     public enum Reason {
 
@@ -49,7 +49,26 @@ public final class NumberSyntaxException extends NumberParserException {
          * A special value, {@code .nan} or an infinity, read to a target that has none: a {@code long}, a
          * {@code BigInteger} or a {@code BigDecimal}. The index is the number's first character.
          */
-        SPECIAL_VALUE
+        SPECIAL_VALUE,
+
+        /**
+         * {@code .nan}, where it is not read. Where the grammar reads no NaN: a text that the grammar with the special
+         * values allowed, every other option as it is, would read whole as {@code .nan}, or a
+         * {@link NumberGrammar#scan} that it would end after one. And where a {@link FloatFormat} has a bound,
+         * {@code min}, {@code exclusiveMin}, {@code max} or {@code exclusiveMax}: a {@code .nan} its options read, which
+         * is compared with no bound, by every read, check and write of the format, {@code readBigDecimal} among them,
+         * after the length and before {@code refuseOverflow} and the bounds; a write of NaN is refused so at 0. The
+         * index is the number's first character. A text that only begins like one, or goes on past it, {@code -.nan},
+         * which no grammar reads, and {@code .NaN} are refused as {@code CHARACTER} or {@code END}.
+         */
+        NAN,
+
+        /**
+         * {@code .inf} or {@code .infinity}, signed or not, where the grammar reads no infinity, as {@link #NAN} is
+         * of {@code .nan}. The index is the number's first character, its sign where it has one: {@code -.inf} is
+         * refused at 0. A {@code +} the grammar does not allow is refused first, as {@code CHARACTER}.
+         */
+        INFINITY
     }
 
     private final Reason reason;
@@ -61,6 +80,10 @@ public final class NumberSyntaxException extends NumberParserException {
             case END -> "the text ends at index " + index + " before its form is complete";
             case DECIMAL -> "a decimal, written so at index " + index + ", where an integer is read";
             case SPECIAL_VALUE -> "a special value at index " + index + ", which the target does not hold";
+            // Neither names the value as the text spells it, which a refusal would then hold.
+            case NAN -> "a special value at index " + index
+                    + " that is no number, which the grammar or a bound does not read";
+            case INFINITY -> "an unbounded special value at index " + index + ", which the grammar does not read";
         });
         this.reason = reason;
         this.index = index;

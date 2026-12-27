@@ -194,10 +194,12 @@ Each is easy to break silently; the test that holds it is named.
   the parting.
 - **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must
   change, a constraint where an option moves it, and a limit where none does (ltr8-io-standards'
-  `docs/limits.md`). The sealed `NumberParserException` permits exactly the three, and the limits
-  are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its range it is past
-  (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, and every case of
-  `HubVectorsTest`, by its kind and figure).
+  `docs/limits.md`). The sealed `NumberParserException` permits exactly the three. The limits read
+  from the hub's suite are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its
+  range it is past (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, whose
+  `PORT_LIMITS` maps those two, and every case of `HubVectorsTest`, by its kind and figure).
+  `Limit.WIDTH`, given by `readFloat` of a `BINARY64` float format where no `float` holds the value
+  exactly, is the port's own and on no hub list.
 - **A decimal's size is its exponent, not its digits written out.** `DecimalFormat.readBigDecimal`, through the
   parser's `parseBigDecimal`, and `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to
   decimal128's, subnormals included, -6,176 to 6,144, judged from the text before a value is made, after the length
@@ -254,6 +256,11 @@ Each is easy to break silently; the test that holds it is named.
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, as the
   constraint `REFUSE_OVERFLOW`, after the text's form and before the bounds, and never a special value or a zero
   (`FloatReadsTest`).
+- **A NaN is compared with no bound.** Where a `FloatFormat` has a bound, or the parser a bound or a step, `.nan` is
+  refused as the syntax `NAN` at the number's start, after the length and before `refuseOverflow` and the bounds, by
+  every read, check and write, and a write of NaN is refused `NAN` at 0, handed `.nan`. No `bound` refusal is handed a
+  NaN, and `refuseSubnormal` and `refuseNegativeZero` are no bounds (`NanUnderABoundTest`, `NumberConstraintsTest`;
+  the hub's rule, ltr8-io/ltr8-number#85).
 - **A read of a `number` takes no hex float**, and a hex float is read by its own two reads (`FloatReadsTest`).
 - **The parser's constraint judges the exact value the text writes**, whatever the read's target, so its reads of one
   text agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;

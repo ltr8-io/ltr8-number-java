@@ -29,6 +29,25 @@ port; its patch is this port's own.
 - `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
   refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
   no longer compiles until it names the value; no read gives it.
+- A special value the grammar does not read is refused for what it is, with two new reasons of
+  `NumberSyntaxException.Reason`, `NAN` and `INFINITY`, after 1.0.0's (ltr8-io/ltr8-number#82).
+  Where `allowSpecialValues` is off, a text that the grammar with it on would read whole as `.nan`
+  is refused `NAN`, and one it would read as `.inf` or `.infinity`, signed or not, `INFINITY`, at
+  the number's first character, its sign where it has one. So `.nan` is `NAN` at 0, and `-.inf` is
+  `INFINITY` at 0 where 1.0.0 gave `CHARACTER` at 1, or at 2 under `allowLeadingPoint`. `parse`
+  gives them after the length. `scan` refuses at the range's start where a scan that read special
+  values would end after one: `.nan,` is `~0`. A near miss, `-.nan`, `+.inf` without
+  `allowPlusSign`, `.NaN`, and every rational, complex number and hex float are refused as in 1.0.0.
+  A `switch` over `Reason` with no `default` must name the two.
+- A complex number may be a real part alone, `42` or `-3.14`, which 1.0.0 refused `END` at its end
+  (ltr8-io/ltr8-number#83). `parseComplex`, `tryParseComplex` and `isComplex` read it under the
+  switches `parse` reads an integer or a decimal under, and no based integer, hex float, special
+  value or rational. Its imaginary part is zero, of scale 0. No other refusal moves.
+- **A break**: `ComplexForm.imaginaryMagnitude()` is an `Optional<String>`, where 1.0.0 had a
+  `String`, empty for a real alone, as `realMagnitude()` is for an imaginary part alone
+  (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
+  owner ruled that the break be made now and recorded.
+
 The lines below are the experiment branch for ltr8-io/ltr8-io-standards#99, against 1.0.0: what a caller of 1.0.0
 gains, loses and must change.
 
@@ -69,9 +88,31 @@ gains, loses and must change.
   `BigDecimal`, or a `Rational`, where the parser took a `BigDecimal` for every read. A `FloatFormat` judges a value
   of its width against each bound rounded once to that width, where the parser judged the text's exact value; so under
   `BINARY32` the text `0.1` is within a `max` of `0.1`. A `double` bound that is NaN or an infinity is refused at
-  `build()`.
+  `build()`. Every option is judged at `build()` and not when given, so a bound given again before it is judged as the
+  second alone, and `max(Double.NaN).max(2)` builds; no order among the refusals at `build()` is promised, and it does
+  not follow the order in which the setters were called.
 - Must change: `NumberConstraintException.bound()` answers a `long`, where it answered an `int`. A caller that stores
   it in an `int` no longer compiles until it casts.
+- Gained: a format refuses a special value it does not read for what it is, `NAN` or `INFINITY` at the number's start,
+  on a read and on a write, and `isWritable` is false: a refused write of NaN is handed `.nan`, and of an infinity
+  `.inf` or `-.inf`, at 0. A float format with `allowNan` alone refuses `.inf` as `INFINITY`, and with `allowInfinity`
+  alone `.nan` as `NAN`; an infinity read from a finite text, which a format that allows none refuses to write, is
+  refused `INFINITY` at 0. `FloatFormat.readBigDecimal` refuses a NaN or an infinity the format reads, and a finite
+  text read as an infinity of the width, `1e999` where `refuseOverflow` is off, as the syntax `SPECIAL_VALUE` at the
+  number's start.
+- Gained: `ComplexFormat` reads a real part alone as a `Complex` of a zero imaginary part, of scale 0, and writes a
+  zero imaginary part as `+0`, so `42+0i` reads back as the value `42` reads as. A real part alone within three code
+  points of `maxLength` is therefore not written, by the length bound's exception to the write rule.
+- Must change: a NaN under a bound is refused as a NaN, and is compared with no bound (ltr8-io/ltr8-number#85). Where
+  a `FloatFormat` has any of `min`, `exclusiveMin`, `max` or `exclusiveMax`, a read of `.nan` its options admit is
+  refused as the syntax `NAN` at the number's start, where 1.0.0's `parseDouble` and `parseBinary32` refused it as a
+  constraint, the first bound set: `MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX` or `MULTIPLE_OF`. The owner ruled
+  the old answer a fault. Every read, check and write of the format refuses it so: `readBigDecimal` gives `NAN` and
+  not `SPECIAL_VALUE`, a write of NaN or of the text `.nan` is refused `NAN` at 0 and handed `.nan`, `isWritable` is
+  false, and no `bound` refusal is handed a NaN. It is refused after the length and before `refuseOverflow` and the
+  bounds, and the bounds on digits do not move it. An infinity is compared as before, a NaN with no bound is read
+  under `allowNan`, a signed or misspelled NaN is refused as the grammar refuses it, and `refuseSubnormal` and
+  `refuseNegativeZero` are no bounds.
 
 ## 1.0.0 - 2026-12-17
 

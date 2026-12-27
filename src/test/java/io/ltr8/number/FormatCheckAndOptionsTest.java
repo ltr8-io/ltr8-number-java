@@ -164,6 +164,7 @@ class FormatCheckAndOptionsTest {
         FloatFormat float32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).refuseNegativeZero(true).build();
         assertFalse(float32.isWritable(0.1), "the limit WIDTH");
         assertFalse(float32.isWritable(Double.NaN), "no NaN is allowed");
+        assertFalse(float32.isWritable(Double.NEGATIVE_INFINITY), "nor an infinity");
         assertFalse(float32.isWritable(-0.0f));
         assertTrue(float32.isWritable(0.1f));
         assertFalse(DecimalFormat.STANDARD.isWritable(new BigDecimal("1E+7000")), "the limit EXPONENT");
@@ -303,8 +304,9 @@ class FormatCheckAndOptionsTest {
      * Under {@code allowIntegralDecimals} and a {@code maxLength}, a text within the bound whose integer has more
      * digits than it written out: {@code readBigInteger}, and the reads and checks that mirror it, refuse it
      * {@code MAX_LENGTH}; {@code readLong}, the narrower reads and their {@code tryRead} reads hold the bound to the
-     * text and admit it; and a write of the value they answer is refused. The behaviour stated, not a verdict endorsed:
-     * it is an open question whether the narrower reads should be held to the widest read's rule.
+     * text and admit it where the value is of their type; and a write of the value they answer is refused. A byte's read
+     * never parts, and {@code 1E2} under 3 is 100 to every read. The narrower reads keep the hub's rule and are not
+     * held to the widest read's: the manager recommended keeping it, and the owner agreed on 2026-12-27.
      */
     @Test
     void underIntegralDecimalsTheLongReadsHoldMaxLengthToTheTextAndTheBigIntegerReadToTheDigits() {
@@ -317,7 +319,8 @@ class FormatCheckAndOptionsTest {
                         IntegerFormat.builder().allowIntegralDecimals(true).maxLength(10).build()),
                 new Case("3537E+9", 3537000000000L,
                         IntegerFormat.builder().allowIntegralDecimals(true).allowPlusSign(true).maxLength(8).build()),
-                new Case("2E9", 2000000000L, IntegerFormat.builder().allowIntegralDecimals(true).maxLength(3).build()));
+                new Case("2E9", 2000000000L, IntegerFormat.builder().allowIntegralDecimals(true).maxLength(3).build()),
+                new Case("1E4", 10000L, IntegerFormat.builder().allowIntegralDecimals(true).maxLength(3).build()));
         for (Case c : cases) {
             IntegerFormat format = c.format();
             String text = c.text();
@@ -327,7 +330,19 @@ class FormatCheckAndOptionsTest {
             if (c.value() == (int) c.value()) {
                 assertEquals(c.value(), format.readInt(text), text);
                 assertEquals(c.value(), format.tryReadInt(text).getAsInt(), text);
+            } else {
+                assertEquals(Limit.RANGE, assertThrows(NumberLimitException.class, () -> format.readInt(text), text)
+                        .limit(), text);
             }
+            if (c.value() == (short) c.value()) {
+                assertEquals(c.value(), format.readShort(text), text);
+                assertEquals(c.value(), format.tryReadShort(text).getAsInt(), text);
+            } else {
+                assertEquals(Limit.RANGE, assertThrows(NumberLimitException.class, () -> format.readShort(text), text)
+                        .limit(), text);
+            }
+            assertEquals(Limit.RANGE, assertThrows(NumberLimitException.class, () -> format.readByte(text), text)
+                    .limit(), text + ": no byte text parts");
             // the BigInteger read, and those that mirror it: the integer written out is past it
             for (Runnable read : List.<Runnable>of(() -> format.readBigInteger(text), () -> format.readString(text),
                     () -> format.write(new StringBuilder(), text))) {
@@ -345,6 +360,14 @@ class FormatCheckAndOptionsTest {
                     () -> format.write(new StringBuilder(), c.value()), text);
             assertEquals(Constraint.MAX_LENGTH, refused.constraint(), text);
         }
+        // A byte's read never parts: a text with an exponent has at least as many code points as a byte written out.
+        IntegerFormat three = IntegerFormat.builder().allowIntegralDecimals(true).maxLength(3).build();
+        assertEquals(100, three.readByte("1E2"));
+        assertEquals(100, three.tryReadByte("1E2").getAsInt());
+        assertEquals(BigInteger.valueOf(100), three.readBigInteger("1E2"));
+        assertEquals("1E2", three.readString("1E2"));
+        assertTrue(three.isValid("1E2"));
+        assertTrue(three.isWritable((byte) 100));
         // Without allowIntegralDecimals the text's length is its digits', and the reads agree.
         IntegerFormat plain = IntegerFormat.builder().maxLength(9).build();
         assertThrows(NumberConstraintException.class, () -> plain.readLong("777000000000000"));

@@ -196,9 +196,10 @@ final class NumberConstraints {
     /**
      * The first constraint a special value breaks, or a number of this nearest {@code double} that does not
      * {@link #settlesExactly(double) settle exactly}, or null. Rounding to the nearest {@code double} keeps order, so a
-     * text whose {@code double} lies to one side of a bound's own lies to that side of the bound. NaN lies within no
-     * bound. An infinity lies beyond every bound on its side and within every other, which is asked of the infinity
-     * itself: a bound past the largest {@code double} rounds to one, and the two compare equal. Neither is a multiple.
+     * text whose {@code double} lies to one side of a bound's own lies to that side of the bound. A NaN is never
+     * judged: a read refuses it under a bound before it is compared. An infinity lies beyond every bound on its side
+     * and within every other, which is asked of the infinity itself: a bound past the largest {@code double} rounds to
+     * one, and the two compare equal. Neither is a multiple.
      */
     Constraint judge(double value) {
         return judge(value, lowerDouble, upperDouble);

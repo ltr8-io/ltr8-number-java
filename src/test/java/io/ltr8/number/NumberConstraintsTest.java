@@ -110,22 +110,26 @@ class NumberConstraintsTest {
             return null;
         }
 
-        /** The same for a special value: NaN is within no bound, an infinity beyond every bound on its side. */
-        Constraint broken(double special) {
-            boolean nan = Double.isNaN(special);
-            if (min != null && (nan || special < 0)) {
+        /** The same for an infinity, which is beyond every bound on its side, and no multiple. */
+        Constraint broken(double infinity) {
+            if (min != null && infinity < 0) {
                 return Constraint.MIN;
             }
-            if (exclusiveMin != null && (nan || special < 0)) {
+            if (exclusiveMin != null && infinity < 0) {
                 return Constraint.EXCLUSIVE_MIN;
             }
-            if (max != null && (nan || special > 0)) {
+            if (max != null && infinity > 0) {
                 return Constraint.MAX;
             }
-            if (exclusiveMax != null && (nan || special > 0)) {
+            if (exclusiveMax != null && infinity > 0) {
                 return Constraint.EXCLUSIVE_MAX;
             }
             return multipleOf != null ? Constraint.MULTIPLE_OF : null;
+        }
+
+        /** Whether any bound or the step is set, under which a NaN is refused as a NaN and compared with none. */
+        boolean any() {
+            return min != null || exclusiveMin != null || max != null || exclusiveMax != null || multipleOf != null;
         }
     }
 
@@ -168,7 +172,13 @@ class NumberConstraintsTest {
         }
         Constraint broken;
         switch (parser.grammar().parse(text)) {
-            case NumberForm.SpecialValueForm special -> broken = options.broken(((Number) outcome.value()).doubleValue());
+            case NumberForm.SpecialValueForm special -> {
+                double value = ((Number) outcome.value()).doubleValue();
+                if (Double.isNaN(value) && options.any()) {
+                    return Optional.of(Verdict.refused(Reason.NAN, 0));
+                }
+                broken = Double.isNaN(value) ? null : options.broken(value);
+            }
             case NumberForm.FloatForm form -> {
                 BigDecimal value = NumberParserTest.exactly(form).orElse(null);
                 if (value == null) {
@@ -501,10 +511,25 @@ class NumberConstraintsTest {
     }
 
     @Test
-    void aSpecialValueLiesWithinNoBoundAndIsNoMultiple() {
-        assertBroken(all().min(d("0")).build(), ".nan", Constraint.MIN, Target.DOUBLE);
-        assertBroken(all().max(d("0")).build(), ".nan", Constraint.MAX, Target.DOUBLE);
-        assertBroken(all().multipleOf(d("1")).build(), ".nan", Constraint.MULTIPLE_OF, Target.DOUBLE);
+    void aNaNUnderABoundIsRefusedAsANaNAndAnInfinityLiesWithinNoBoundOnItsSide() {
+        for (Target target : List.of(Target.DOUBLE, Target.FLOAT)) {
+            for (NumberParser bounded : List.of(all().min(d("0")).build(), all().exclusiveMin(d("0")).build(),
+                    all().max(d("0")).build(), all().exclusiveMax(d("0")).build(), all().multipleOf(d("1")).build(),
+                    all().refuseOverflow(true).max(d("10")).build())) {
+                assertEquals(Verdict.refused(Reason.NAN, 0), readThrowing(bounded, target, ".nan"), target.name());
+                assertEquals(Verdict.refused(Reason.CHARACTER, 2), readThrowing(bounded, target, "-.nan"),
+                        "a bound changes no production");
+                assertEquals(Verdict.refused(Reason.CHARACTER, 1), readThrowing(bounded, target, ".NaN"));
+                assertEquals(Verdict.refused(Reason.CHARACTER, 4), readThrowing(bounded, target, ".nanx"));
+            }
+            assertTrue(Double.isNaN(all().build().parseDouble(".nan")), "with no bound a NaN is read");
+            NumberGrammar.Builder specials = NumberGrammar.builder().allowSpecialValues(true);
+            assertEquals(Verdict.broken(Constraint.MIN_LENGTH), readThrowing(NumberParser.builder(
+                    specials.minLength(5).build()).min(d("0")).build(), target, ".nan"), "the length first");
+            assertEquals(Verdict.refused(Reason.NAN, 0), readThrowing(NumberParser.builder(
+                    NumberGrammar.builder().allowSpecialValues(true).maxIntegerDigits(1).build()).max(d("10")).build(),
+                    target, ".nan"), "the bounds on digits hold no special value");
+        }
         assertEquals(Double.POSITIVE_INFINITY, all().min(d("0")).build().parseDouble("+.inf"));
         assertBroken(all().max(d("1e300")).build(), ".inf", Constraint.MAX, Target.DOUBLE);
         assertEquals(Double.NEGATIVE_INFINITY, all().max(d("0")).build().parseDouble("-.infinity"));
@@ -533,10 +558,6 @@ class NumberConstraintsTest {
                 assertBroken(all().exclusiveMax(either).build(), ".inf", Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
                 assertBroken(all().min(either).build(), "-.inf", Constraint.MIN, Target.DOUBLE);
                 assertBroken(all().exclusiveMin(either).build(), "-.inf", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
-                assertBroken(all().min(either).build(), ".nan", Constraint.MIN, Target.DOUBLE);
-                assertBroken(all().exclusiveMin(either).build(), ".nan", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
-                assertBroken(all().max(either).build(), ".nan", Constraint.MAX, Target.DOUBLE);
-                assertBroken(all().exclusiveMax(either).build(), ".nan", Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
             }
             assertBroken(all().min(above).multipleOf(d("1")).build(), ".inf", Constraint.MULTIPLE_OF, Target.DOUBLE);
             assertBroken(all().max(below).multipleOf(d("1")).build(), "-.inf", Constraint.MULTIPLE_OF, Target.DOUBLE);
