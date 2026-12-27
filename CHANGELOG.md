@@ -29,6 +29,49 @@ port; its patch is this port's own.
 - `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
   refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
   no longer compiles until it names the value; no read gives it.
+The lines below are the experiment branch for ltr8-io/ltr8-io-standards#99, against 1.0.0: what a caller of 1.0.0
+gains, loses and must change.
+
+- Gained: five formats, `IntegerFormat`, `DecimalFormat`, `FloatFormat`, `RationalFormat` and `ComplexFormat`, each
+  immutable, made by its own `builder()`, with `STANDARD`, the format of no option set, and accessors of every option
+  it was built of. A read is `read` and the type's name, of a whole text or a range `from, to`, and a write is
+  `write(StringBuilder, value)`: `IntegerFormat` a `byte`, a `short`, an `int`, a `long` and a `BigInteger`;
+  `DecimalFormat` a `BigDecimal`, its scale as written; `FloatFormat` a `float`, a `double` and the exact
+  `BigDecimal` of a value of its width, `FloatFormat.Width.BINARY64` until given or `BINARY32`; `RationalFormat` a
+  `Rational`; and `ComplexFormat` a `Complex`, whose parts are `ComplexFormat.Component.DECIMAL` until given or
+  `INTEGER`. A write appends a text the same format's read reads back to the same value, and refuses where that read
+  would refuse the text, with the same kind and figure.
+- Gained: on every format, `readString` and `write(StringBuilder, String)`, which judge a text by every option and
+  answer or append it as given; `isValid`; a `tryRead` read of each type, which answers an `Optional`, an
+  `OptionalInt`, an `OptionalLong` or an `OptionalDouble`; and `isWritable` of each type written, by parts and of a
+  `CharSequence`. None of these makes an exception or calls a refusal.
+- Gained: each format's own `ReadRefusal` and `WriteRefusal`, nested in it and given to its builder, which answer the
+  exception a refused read or write throws. A read's refusal is handed the caller's sequence, the range and the
+  format; a write's is handed text and never the value. A bound broken is handed in the format's type, the step for
+  `MULTIPLE_OF`. A format given none throws the library's exceptions.
+- Gained: `RationalValue` and `ComplexValue`, given to `readValue` and `tryReadValue` of `RationalFormat` and
+  `ComplexFormat`, which make a caller's own type of the parts read; `write` by parts writes one back.
+- Gained: `NumberTextException`, an `IllegalArgumentException` of `NumberTextException.Reason.WIDTH`, which a float
+  format's write throws by default for a value no value of its width holds. It is no `NumberParserException`.
+- Gained: the constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, after `MAX_INTEGER_DIGITS`, and the limit
+  `NumberLimitException.Limit.WIDTH`, after `RANGE`, each given by a float format alone. No ordinal of 1.0.0 moves. A
+  caller's `switch` over `Constraint` or `Limit` with no `default` no longer compiles until it names them.
+- Lost: `NumberParser`, `NumberParser.Builder` and `NumberRefusal`, with its `SyntaxFunction`, `ConstraintFunction`
+  and `LimitFunction`, are no longer public, and a caller of them no longer compiles. Each read has a format's in its
+  place: `parseLong` and `parseBigInteger` are `IntegerFormat`'s `readLong` and `readBigInteger`; `parseBigDecimal`
+  is `DecimalFormat.readBigDecimal`; `parseDouble` is `FloatFormat.readDouble`, and `parseBinary32` `readFloat` of a
+  `BINARY32` format; `parseHexFloat` and `parseHexFloat32` are the same two reads with `allowHexFloats`, which then
+  read a decimal and a hex float alike. A parser's grammar is a format's own switches, on its builder, and no format
+  takes a `NumberGrammar`.
+- Lost: a refusal that answers a value in place of a refused read. A `NumberRefusal<T>` answered a `T`; a format's
+  `ReadRefusal` answers the exception to throw. A caller that took a default value reads by `tryRead` and supplies it.
+- Must change: a bound is given in the format's own type, a `long` or a `BigInteger`, a `BigDecimal`, a `double` or a
+  `BigDecimal`, or a `Rational`, where the parser took a `BigDecimal` for every read. A `FloatFormat` judges a value
+  of its width against each bound rounded once to that width, where the parser judged the text's exact value; so under
+  `BINARY32` the text `0.1` is within a `max` of `0.1`. A `double` bound that is NaN or an infinity is refused at
+  `build()`.
+- Must change: `NumberConstraintException.bound()` answers a `long`, where it answered an `int`. A caller that stores
+  it in an `int` no longer compiles until it casts.
 
 ## 1.0.0 - 2026-12-17
 

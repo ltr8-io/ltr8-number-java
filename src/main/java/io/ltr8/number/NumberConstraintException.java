@@ -1,9 +1,11 @@
 package io.ltr8.number;
 
 /**
- * Thrown by a read of {@link NumberGrammar} or {@link NumberParser}, and by {@link NumberRefusal#throwing()}, when an
- * option refuses what was read: the grammar's {@code minLength} and {@code maxLength} a text, whatever it holds, and a
- * parser's other options the value of a number its target holds. Thrown by {@link DecimalWriter#write} too, when its
+ * Thrown by a read of {@link NumberGrammar} when an option refuses what was read: the grammar's {@code minLength} and
+ * {@code maxLength} a text, whatever it holds. Thrown too by a read or a write of a format,
+ * {@link IntegerFormat}, {@link DecimalFormat}, {@link FloatFormat}, {@link RationalFormat} or {@link ComplexFormat},
+ * given no refusal of its own, where the options refuse the text read or written or the value, and by
+ * {@link DecimalWriter#write}, when its
  * {@code maxIntegerDigits} refuses the value given. It is a different type from
  * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
  * a text the read cannot take, and from {@link NumberLimitException}, which no option moves. It has no index.
@@ -32,8 +34,8 @@ public final class NumberConstraintException extends NumberParserException {
         MAX_LENGTH,
 
         /**
-         * {@link NumberParser.Builder#refuseOverflow} is on, and a finite value rounds to an infinity as a
-         * {@code double} or a {@code float}.
+         * {@link FloatFormat.Builder#refuseOverflow} is on, and a finite value rounds to an infinity of the format's
+         * width.
          */
         REFUSE_OVERFLOW,
 
@@ -56,13 +58,22 @@ public final class NumberConstraintException extends NumberParserException {
          * A {@link DecimalWriter}'s value has more digits before its point, once rounded, than the writer's
          * {@code maxIntegerDigits}. No read refuses for it.
          */
-        MAX_INTEGER_DIGITS
+        MAX_INTEGER_DIGITS,
+
+        /**
+         * {@link FloatFormat.Builder#refuseSubnormal} is on, and the value is a subnormal of its type: of no zero, and
+         * of a magnitude below the type's least normal.
+         */
+        REFUSE_SUBNORMAL,
+
+        /** {@link FloatFormat.Builder#refuseNegativeZero} is on, and the value is a negative zero. */
+        REFUSE_NEGATIVE_ZERO
     }
 
     private final Constraint constraint;
-    private final int bound;
+    private final long bound;
 
-    NumberConstraintException(Constraint constraint, int bound) {
+    NumberConstraintException(Constraint constraint, long bound) {
         this(constraint, bound, switch (constraint) {
             case MIN_LENGTH -> "the text is shorter than minLength, " + bound + " code points";
             case MAX_LENGTH -> "the text is longer than maxLength, " + bound + " code points, or the integer it names "
@@ -75,11 +86,13 @@ public final class NumberConstraintException extends NumberParserException {
             case MULTIPLE_OF -> "the value is not a multiple of multipleOf";
             case MAX_INTEGER_DIGITS -> "the value has more than maxIntegerDigits, " + bound
                     + ", digits before its point once rounded";
+            case REFUSE_SUBNORMAL -> "the value is a subnormal, which refuseSubnormal refuses";
+            case REFUSE_NEGATIVE_ZERO -> "the value is a negative zero, which refuseNegativeZero refuses";
         });
     }
 
     /** {@code message} states how the text or its value breaks {@code constraint}, and nothing of either. */
-    NumberConstraintException(Constraint constraint, int bound, String message) {
+    NumberConstraintException(Constraint constraint, long bound, String message) {
         super(message);
         this.constraint = constraint;
         this.bound = bound;
@@ -95,9 +108,10 @@ public final class NumberConstraintException extends NumberParserException {
      * {@link Constraint#MIN_LENGTH} and its {@code maxLength} for {@link Constraint#MAX_LENGTH}, in code points or, of
      * an integer written out, in digits; a writer's {@code maxIntegerDigits} for {@link Constraint#MAX_INTEGER_DIGITS};
      * and -1 for any other constraint, which has none. A {@code maxLength} of 1,024,
-     * the most it may be set to, is one no option can move further.
+     * the most it may be set to, is one no option can move further. A {@code long}, as a format's builder takes a
+     * length and as every refusal is handed one.
      */
-    public int bound() {
+    public long bound() {
         return bound;
     }
 }

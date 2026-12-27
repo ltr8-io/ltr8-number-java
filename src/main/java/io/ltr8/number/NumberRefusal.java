@@ -22,13 +22,13 @@ import java.util.Objects;
  *
  * <p>Besides what the function allocates, a refusal costs what the read allocated before it refused. That is nothing
  * for a text of a length the grammar refuses or no number of it, for a special value, for a decimal where integral
- * decimals are not allowed, for a decimal whose exponent a {@code BigDecimal} read does not take, and, in a {@code long}
- * read, for an integer past a {@code long} or refused by a bound. Any other refusal follows the conversion it needed
- * and costs what that did.
+ * decimals are not allowed, for a decimal whose exponent a {@code BigDecimal} read does not take, and, in a
+ * {@code long} read, for an integer past a {@code long} or refused by a bound. Any other refusal follows the conversion
+ * it needed and costs what that did.
  *
  * @param <T> the value the read returns
  */
-public interface NumberRefusal<T> {
+interface NumberRefusal<T> {
 
     /**
      * Answers {@code [begin, end)} of {@code text}, which the read cannot take, for {@code reason}.

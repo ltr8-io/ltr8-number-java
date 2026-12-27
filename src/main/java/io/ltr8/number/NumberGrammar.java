@@ -63,7 +63,7 @@ import java.util.Optional;
  * character the bound does not let the number go on with, and no new reason: under a {@code maxIntegerDigits} of 3,
  * {@code 1234} is refused at 3. {@link #scan} refuses there too, and does not end before it: a scan never ends between
  * two digits a bound parts, at a separator after the last digit a bound admits, or before a point or an exponent's
- * letter a decimal's bound refuses. The bounds hold {@code number}, every read of a {@link NumberParser} and
+ * letter a decimal's bound refuses. The bounds hold {@code number}, every read of a format of it and
  * {@code scan}, and no {@code rational}, {@code complex}, {@code hex-float}, based integer or special value.
  *
  * <p>{@code parse}, {@code tryParse} and {@code isValid} read {@code number}; the {@code Rational}, {@code Complex}
@@ -71,17 +71,17 @@ import java.util.Optional;
  * point but {@link #scan} reads the whole text or range: a text that stops short of the end is no match, which is what
  * makes {@code 3e} no number rather than a broken float. A {@code parse} refuses with the first character no text of
  * the production continues with, or the end where the text stops short ({@link NumberSyntaxException}). A
- * {@code hex-float} has no form here: {@link NumberParser#parseHexFloat} and {@link NumberParser#parseHexFloat32} read
- * its value.
+ * {@code hex-float} has no form here: {@link FloatFormat} reads its value, with
+ * {@link FloatFormat.Builder#allowHexFloats}.
  *
- * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} code points is refused for its length</b> by every entry
- * point but {@code scan}, unless {@link Builder#maxLength} sets another bound, of {@value #GREATEST_MAX_LENGTH} at most.
- * The bound is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone
- * surrogate counts one: a text past it is refused with a {@link NumberConstraintException}
- * naming {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
+ * <p><b>A text of more than {@value #DEFAULT_MAX_LENGTH} code points is refused for its length</b> by every entry point
+ * but {@code scan}, unless {@link Builder#maxLength} sets another bound, of {@value #GREATEST_MAX_LENGTH} at most. The
+ * bound is this library's own and no standard's. It is of the whole text, or of the range alone, and a lone surrogate
+ * counts one: a text past it is refused with a {@link NumberConstraintException} naming
+ * {@link NumberConstraintException.Constraint#MAX_LENGTH}, whether or not it is a number, and never with a
  * {@link NumberSyntaxException}. {@link Builder#minLength} refuses a text in the same way, where a caller sets it. Each
  * bounds the text: {@code 1e999} is five code points. A bound of n reads at most 2n UTF-16 units of a text to judge it,
- * and none of a longer one. A {@code BigInteger} read of a {@link NumberParser} holds the second on the integer's
+ * and none of a longer one. A {@code BigInteger} read of an {@link IntegerFormat} holds the second on the integer's
  * digits too.
  *
  * <p>Text is read in place, by index, from any {@link CharSequence}, whole or as a range {@code [begin, end)}. It must
@@ -113,10 +113,14 @@ public final class NumberGrammar {
     final boolean leadingPoint;
     final boolean separators;
     final boolean radixPrefixes;
+    /** Whether either special value is read: {@link #nan} or {@link #infinity}. */
     final boolean specialValues;
+    /** Whether {@code .nan} is read, and whether an infinity is: one switch sets both but in a {@link FloatFormat}. */
+    final boolean nan;
+    final boolean infinity;
     final boolean leadingZeros;
     final boolean exponentRefused;
-    private final int minLength;
+    final int minLength;
     /** The most code points of a text, and the most digits of an integer read from a decimal. */
     final int maxLength;
     /** Whether any bound on digits is set. */
@@ -148,7 +152,9 @@ public final class NumberGrammar {
         this.leadingPoint = builder.leadingPoint;
         this.separators = builder.separators;
         this.radixPrefixes = builder.radixPrefixes;
-        this.specialValues = builder.specialValues;
+        this.nan = builder.nan;
+        this.infinity = builder.infinity;
+        this.specialValues = nan || infinity;
         this.leadingZeros = builder.leadingZeros;
         this.exponentRefused = builder.exponentRefused;
         this.minLength = builder.minLength;
@@ -212,8 +218,8 @@ public final class NumberGrammar {
     }
 
     /**
-     * Where the {@code number} that opens {@code [begin, end)} of {@code text} ends, for a tokenizer reading one out of a
-     * larger text: the index after it, whose character, or the end, continues no {@code number}; or {@code ~index},
+     * Where the {@code number} that opens {@code [begin, end)} of {@code text} ends, for a tokenizer reading one out of
+     * a larger text: the index after it, whose character, or the end, continues no {@code number}; or {@code ~index},
      * the bitwise complement, where the text stops being a {@code number} first, at the first character no
      * {@code number} continues with, {@code end} included. The read commits as {@link #parse} does, so {@code 1.x} is
      * refused at {@code x}, not read as {@code 1}.
@@ -388,9 +394,9 @@ public final class NumberGrammar {
     }
 
     /**
-     * The options of a {@link NumberGrammar}: its switches, each off until given, its bounds on digits, each unset until
-     * given, and its options on a text's length, of which {@code maxLength} alone has a default. An option given twice
-     * is the second.
+     * The options of a {@link NumberGrammar}: its switches, each off until given, its bounds on digits, each unset
+     * until given, and its options on a text's length, of which {@code maxLength} alone has a default. An option given
+     * twice is the second.
      */
     public static final class Builder {
 
@@ -398,7 +404,8 @@ public final class NumberGrammar {
         private boolean leadingPoint;
         private boolean separators;
         private boolean radixPrefixes;
-        private boolean specialValues;
+        private boolean nan;
+        private boolean infinity;
         private boolean leadingZeros;
         private boolean exponentRefused;
         private int minLength;
@@ -436,7 +443,15 @@ public final class NumberGrammar {
 
         /** Whether {@code .nan}, {@code .inf} and {@code .infinity} are numbers, an infinity signed or not. */
         public Builder allowSpecialValues(boolean allow) {
-            specialValues = allow;
+            nan = allow;
+            infinity = allow;
+            return this;
+        }
+
+        /** As {@link #allowSpecialValues}, of {@code .nan} and of the infinities apart. */
+        Builder specialValues(boolean allowNan, boolean allowInfinity) {
+            nan = allowNan;
+            infinity = allowInfinity;
             return this;
         }
 
@@ -478,14 +493,13 @@ public final class NumberGrammar {
 
         /**
          * The most code points a text may have, or the range where one is read: signs, points, separators, prefixes and
-         * letters, and both parts of a {@code rational} or a {@code complex}. A character past ASCII is one, a surrogate
-         * pair one, and a lone surrogate one. The bound is 1 to
-         * {@value #GREATEST_MAX_LENGTH}, and {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is
-         * not held to it.
+         * letters, and both parts of a {@code rational} or a {@code complex}. A character past ASCII is one, a
+         * surrogate pair one, and a lone surrogate one. The bound is 1 to {@value #GREATEST_MAX_LENGTH}, and
+         * {@value #DEFAULT_MAX_LENGTH} until it is given. {@link NumberGrammar#scan} is not held to it.
          *
-         * <p>{@link NumberParser#parseBigInteger} holds it on its value's digits too, where a decimal is read as an
-         * integer, since a short text writes many: under the default, {@code 1e127} is read and {@code 1e128} is
-         * refused. To bound the size of a value, set the parser's {@code max}.
+         * <p>An {@link IntegerFormat}'s read of a {@code BigInteger} holds it on its value's digits too, where a
+         * decimal is read as an integer, since a short text writes many: under the default, {@code 1e127} is read and
+         * {@code 1e128} is refused. To bound the size of a value, set the format's {@code max}.
          */
         public Builder maxLength(int codePoints) {
             maxLength = codePoints;

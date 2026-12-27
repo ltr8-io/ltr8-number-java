@@ -2,7 +2,9 @@ package io.ltr8.number;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -15,8 +17,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * A parser's refusals are bound on its builder: no read takes one, and no reader binds them. A refusal answers each
- * kind, syntax, constraint and limit, by a method of its own, with the figure where the kind has one.
+ * The library's public surface: the parser and its refusal are the formats' own, and not public; the grammar, the
+ * writer and the refusals' kinds each have what they state.
  */
 class PublicSurfaceTest {
 
@@ -30,6 +32,57 @@ class PublicSurfaceTest {
                 .collect(Collectors.joining(", ", "(", ")"));
     }
 
+    /** The library's public types: the formats, the grammar, the forms, the values and the refusals. */
+    private static final List<Class<?>> PUBLIC = List.of(IntegerFormat.class, DecimalFormat.class, FloatFormat.class,
+            RationalFormat.class, ComplexFormat.class, RationalValue.class, ComplexValue.class, Rational.class,
+            Complex.class, NumberGrammar.class, NumberForms.class, NumberForm.class, RationalForm.class,
+            ComplexForm.class, DecimalWriter.class, DecimalRounding.class, NumberParserException.class,
+            NumberSyntaxException.class, NumberConstraintException.class, NumberLimitException.class,
+            NumberTextException.class);
+
+    /** {@code type} and each type nested in it, at any depth. */
+    private static List<Class<?>> nested(Class<?> type) {
+        List<Class<?>> all = new java.util.ArrayList<>(List.of(type));
+        for (Class<?> inner : type.getDeclaredClasses()) {
+            all.addAll(nested(inner));
+        }
+        return all;
+    }
+
+    /**
+     * The parser that reads a text straight to a host type, and its refusal, are the formats' own and no caller's: a
+     * caller reads through a format. Neither is public, and no public method of the library names either.
+     */
+    @Test
+    void theParserAndItsRefusalAreNotPublicAndNoPublicMethodNamesThem() {
+        for (Class<?> hidden : List.of(NumberParser.class, NumberRefusal.class)) {
+            assertFalse(Modifier.isPublic(hidden.getModifiers()), hidden::getName);
+        }
+        Set<Class<?>> named = Set.of(NumberParser.class, NumberParser.Builder.class, NumberRefusal.class,
+                NumberRefusal.SyntaxFunction.class, NumberRefusal.ConstraintFunction.class,
+                NumberRefusal.LimitFunction.class);
+        int methods = 0;
+        for (Class<?> type : PUBLIC) {
+            assertTrue(Modifier.isPublic(type.getModifiers()), type::getName);
+            for (Class<?> each : nested(type)) {
+                for (Method method : each.getDeclaredMethods()) {
+                    if (Modifier.isPublic(method.getModifiers()) || Modifier.isProtected(method.getModifiers())) {
+                        methods++;
+                        List<Class<?>> types = new java.util.ArrayList<>(List.of(method.getParameterTypes()));
+                        types.add(method.getReturnType());
+                        assertEquals(List.of(), types.stream().filter(named::contains).toList(), method::toString);
+                    }
+                }
+            }
+        }
+        assertTrue(methods > 300, "methods " + methods);
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("io.ltr8.number.NumberReader"));
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("io.ltr8.number.NumberFormat"));
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("io.ltr8.number.ReadRefusal"));
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("io.ltr8.number.WriteRefusal"));
+    }
+
+    /** No read of the parser takes a refusal: they are bound on its builder. */
     @Test
     void noReadTakesARefusalAndNoReaderBindsOne() {
         for (Class<?> type : List.of(NumberParser.class, NumberGrammar.class, NumberForms.class)) {
@@ -40,41 +93,6 @@ class PublicSurfaceTest {
                 }
             }
         }
-        assertThrows(ClassNotFoundException.class, () -> Class.forName("io.ltr8.number.NumberReader"));
-    }
-
-    @Test
-    void theParserIsNotGenericAndEachReadAnswersItsOwnType() {
-        assertEquals(0, NumberParser.class.getTypeParameters().length);
-        Set<String> reads = Arrays.stream(NumberParser.class.getDeclaredMethods())
-                .filter(m -> Modifier.isPublic(m.getModifiers()) && m.getName().startsWith("parse"))
-                .map(m -> m.getReturnType().getSimpleName() + " " + signature(m)).collect(Collectors.toSet());
-        Set<String> expected = new HashSet<>();
-        for (String[] each : new String[][] {{"long", "parseLong"}, {"double", "parseDouble"},
-                {"float", "parseBinary32"}, {"double", "parseHexFloat"}, {"float", "parseHexFloat32"},
-                {"BigInteger", "parseBigInteger"}, {"BigDecimal", "parseBigDecimal"}}) {
-            expected.add(each[0] + " " + each[1] + "(CharSequence)");
-            expected.add(each[0] + " " + each[1] + "(CharSequence, int, int)");
-        }
-        assertEquals(expected, reads);
-    }
-
-    @Test
-    void theBuilderTakesARefusalForEachTypeAReadAnswers() {
-        Set<String> refusals = Arrays.stream(NumberParser.Builder.class.getDeclaredMethods())
-                .filter(m -> Modifier.isPublic(m.getModifiers())
-                        && Arrays.asList(m.getParameterTypes()).contains(NumberRefusal.class))
-                .map(m -> m.getName() + " " + m.getGenericParameterTypes()[0].getTypeName()
-                        .replace("io.ltr8.number.", "").replace("java.lang.", "").replace("java.math.", ""))
-                .collect(Collectors.toSet());
-        assertEquals(Set.of("longRefusal NumberRefusal<Long>", "doubleRefusal NumberRefusal<Double>",
-                "floatRefusal NumberRefusal<Float>", "bigIntegerRefusal NumberRefusal<BigInteger>",
-                "bigDecimalRefusal NumberRefusal<BigDecimal>"), refusals);
-        assertEquals(Set.of("allowIntegralDecimals(boolean)", "refuseOverflow(boolean)", "min(BigDecimal)",
-                "exclusiveMin(BigDecimal)", "max(BigDecimal)", "exclusiveMax(BigDecimal)", "multipleOf(BigDecimal)",
-                "longRefusal(NumberRefusal)", "doubleRefusal(NumberRefusal)", "floatRefusal(NumberRefusal)",
-                "bigIntegerRefusal(NumberRefusal)", "bigDecimalRefusal(NumberRefusal)", "build()"),
-                publicMethods(NumberParser.Builder.class));
     }
 
     @Test
@@ -96,7 +114,7 @@ class PublicSurfaceTest {
         assertEquals(List.of("HALF_EVEN", "HALF_AWAY_FROM_ZERO"),
                 Arrays.stream(DecimalRounding.values()).map(Enum::name).toList());
         assertEquals(List.of("MIN_LENGTH", "MAX_LENGTH", "REFUSE_OVERFLOW", "MIN", "EXCLUSIVE_MIN", "MAX",
-                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS"),
+                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS", "REFUSE_SUBNORMAL", "REFUSE_NEGATIVE_ZERO"),
                 Arrays.stream(NumberConstraintException.Constraint.values()).map(Enum::name).toList());
         assertEquals(List.of("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE"),
                 Arrays.stream(NumberSyntaxException.Reason.values()).map(Enum::name).toList());
@@ -115,27 +133,16 @@ class PublicSurfaceTest {
     }
 
     @Test
-    void theRefusalAnswersEachKindByAMethodOfItsOwn() {
-        assertEquals(Set.of("syntax(CharSequence, int, int, Reason, int)",
-                "constraint(CharSequence, int, int, Constraint, int)",
-                "limit(CharSequence, int, int, Limit, long, int)",
-                "of(SyntaxFunction, ConstraintFunction, LimitFunction)", "throwing()"),
-                publicMethods(NumberRefusal.class));
-        assertEquals(Set.of("syntax(CharSequence, int, int, Reason, int)"),
-                publicMethods(NumberRefusal.SyntaxFunction.class));
-        assertEquals(Set.of("constraint(CharSequence, int, int, Constraint, int)"),
-                publicMethods(NumberRefusal.ConstraintFunction.class));
-        assertEquals(Set.of("limit(CharSequence, int, int, Limit, long, int)"),
-                publicMethods(NumberRefusal.LimitFunction.class));
-    }
-
-    @Test
     void eachRefusalCarriesItsKindsDataAndTheLimitsItsFigure() {
         assertEquals(Set.of("reason()", "index()"), publicMethods(NumberSyntaxException.class));
         assertEquals(Set.of("constraint()", "bound()"), publicMethods(NumberConstraintException.class));
         assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
         assertEquals(Set.of(), publicMethods(NumberParserException.class));
-        assertEquals(List.of("EXPONENT", "RANGE"),
+        assertEquals(Set.of("reason()"), publicMethods(NumberTextException.class));
+        assertEquals(IllegalArgumentException.class, NumberTextException.class.getSuperclass(),
+                "a value the form cannot spell is no refusal of a text");
+        assertEquals(List.of("WIDTH"), Arrays.stream(NumberTextException.Reason.values()).map(Enum::name).toList());
+        assertEquals(List.of("EXPONENT", "RANGE", "WIDTH"),
                 Arrays.stream(NumberLimitException.Limit.values()).map(Enum::name).toList());
     }
 }

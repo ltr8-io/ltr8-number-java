@@ -44,9 +44,9 @@ public final class NumberForms {
     }
 
     /**
-     * The exact value of {@code f}, its scale as written, but that a zero's is from 0 to 6,176. A form does not hold the
-     * bound of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent to
-     * the range a {@link NumberParser#parseBigDecimal} read holds it to.
+     * The exact value of {@code f}, its scale as written, but that a zero's is from 0 to 6,176. A form does not hold
+     * the bound of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent
+     * to the range a {@link DecimalFormat} read holds it to.
      *
      * @throws NumberLimitException where the value is not zero and the power of ten of its leading digit is outside
      *         decimal128's, -6,176 to 6,144: {@code 1e6145}, {@code 1e-6177}. Its {@link NumberLimitException#limit()}

@@ -50,7 +50,7 @@ class LengthBoundTest {
     }
 
     /** What refused a text, with its index or its figure where it has one. */
-    private static String constraint(Constraint constraint, int bound) {
+    private static String constraint(Constraint constraint, long bound) {
         return bound < 0 ? constraint.name() : constraint + " " + bound;
     }
 
@@ -675,11 +675,12 @@ class LengthBoundTest {
         String readme = Files.readString(Path.of("README.md"));
         assertTrue(readme.contains("NumberGrammar longer = NumberGrammar.builder().maxLength(1_000).build();"));
         NumberGrammar longer = NumberGrammar.builder().maxLength(1_000).build();
-        assertTrue(readme.contains("BigInteger modulus = wide.parseBigInteger(\"1\".repeat(617));"));
-        NumberParser wide = NumberParser.builder(longer).build();
-        assertEquals(new BigInteger("1".repeat(617)), wide.parseBigInteger("1".repeat(617)));
-        assertEquals(TOO_LONG, raised(0, () -> NumberParser.builder(NumberGrammar.JSON).build()
-                .parseBigInteger("1".repeat(617))));
+        assertTrue(longer.isValid("1".repeat(617)));
+        assertTrue(readme.contains("IntegerFormat wide = IntegerFormat.builder().maxLength(1_000).build();"));
+        IntegerFormat wide = IntegerFormat.builder().maxLength(1_000).build();
+        assertTrue(readme.contains("BigInteger modulus = wide.readBigInteger(\"1\".repeat(617));"));
+        assertEquals(new BigInteger("1".repeat(617)), wide.readBigInteger("1".repeat(617)));
+        assertEquals(TOO_LONG, raised(0, () -> IntegerFormat.STANDARD.readBigInteger("1".repeat(617))));
         assertTrue(readme.contains("`1e6144`, `9.99e6144` and `1e-6176` are read, and `1e6145`\nand `1e-6177` are "
                 + "refused as the limit `EXPONENT`"));
         NumberParser json = NumberParser.builder(NumberGrammar.JSON).build();

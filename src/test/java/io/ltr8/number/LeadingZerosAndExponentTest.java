@@ -180,13 +180,13 @@ class LeadingZerosAndExponentTest {
         NumberParser parser = NumberParser.builder(ZEROS).allowIntegralDecimals(true).build();
         NumberConstraintException e = assertThrows(NumberConstraintException.class,
                 () -> parser.parseLong("0".repeat(128) + "1"));
-        assertEquals(List.of(Constraint.MAX_LENGTH, 128), List.of(e.constraint(), e.bound()));
+        assertEquals(List.of(Constraint.MAX_LENGTH, 128L), List.of(e.constraint(), e.bound()));
         assertEquals(1L, parser.parseLong("0".repeat(127) + "1"));
         // The digits of an integer written out are the value's, and a leading zero is none of them.
         assertEquals(BigInteger.TEN.pow(127), parser.parseBigInteger("0".repeat(120) + "1e127"));
         NumberConstraintException digits = assertThrows(NumberConstraintException.class,
                 () -> parser.parseBigInteger("0".repeat(120) + "1e128"));
-        assertEquals(List.of(Constraint.MAX_LENGTH, 128), List.of(digits.constraint(), digits.bound()));
+        assertEquals(List.of(Constraint.MAX_LENGTH, 128L), List.of(digits.constraint(), digits.bound()));
         assertEquals(new BigDecimal("1e6144"), NumberParser.builder(ZEROS).build().parseBigDecimal("0".repeat(100)
                 + "1e6144"));
         NumberLimitException exponent = assertThrows(NumberLimitException.class,
