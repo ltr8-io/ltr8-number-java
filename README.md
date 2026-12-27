@@ -249,6 +249,11 @@ try {
 A new kind, a new subclass of `NumberParserException`, is a change a caller sees: it breaks a switch with no
 `default`. Refusals are not meant to be serialized; no serialized form is kept between versions.
 
+A write of a value its form cannot spell is refused apart, with a `NumberTextException`, an `IllegalArgumentException`
+and no `NumberParserException`, since it is the value's fault and no text's: its `reason()`, of
+`NumberTextException.Reason`, says what the form cannot spell, and it holds nothing of the value. Its one reason is
+`WIDTH`, a value no value of a float format's width holds exactly ([the formats](#the-formats)). No read throws it.
+
 A text of more than 128 code points is refused for its length, unless the caller sets another bound:
 [below](#the-bound-on-a-texts-length). What follows is of a text within it.
 
@@ -373,7 +378,7 @@ whose `bound()` is the end of its range the value is past.
 |---|---|---|---|---|
 | `EXPONENT` | a decimal format's `readBigDecimal` and its writes, a complex format's parts, and `NumberForms.toBigDecimal` | the power of ten of a non-zero value's leading digit, as IEEE 754 decimal128 holds it: -6,176 to 6,144 | -6,176 or 6,144 | -1 |
 | `RANGE` | an integer format's `readLong`, `readInt`, `readShort` and `readByte` | the value, as the type holds it: -2^63 to 2^63 - 1 for a `long` | the end of the type's range it is past, `127` for a `byte` | the number's first character |
-| `WIDTH` | a float format's `readFloat` under `BINARY64`, and a write of a value no value of its width holds | the value, as a value of the width holds it exactly | the width in bits, 32 or 64 | the number's first character on a read, -1 on a write |
+| `WIDTH` | a float format's `readFloat` under `BINARY64` | the value, as a `float` holds it exactly | 32 | the number's first character |
 
 A minor version may add a limit; a caller that matches every limit keeps a default arm.
 
@@ -515,7 +520,8 @@ admit or refuse the special values. `width()` answers the width.
 `readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
 as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as
 the limit `WIDTH`, of bound 32 and the number's start as its index, before the bounds, as a narrower integer's read
-is held to its range. A write of a `double` to a `BINARY32` format is refused as `WIDTH` where no `float` holds it,
+is held to its range. A write of a `double` to a `BINARY32` format is refused as unwritable, `NumberTextException`'s
+`WIDTH`, where no `float` holds it,
 and written in the `float`'s own fewest digits where one does; a write of a `float` to a `BINARY64` format writes the
 `double` it widens to, so `0.1f` is `0.10000000149011612`. A `readString`, a check, a try read and a `String` write
 judge a text as the read of the format's own type does. A hex float is read to the width, rounded once, and a special
@@ -524,14 +530,17 @@ value is the same in each.
 A float format reads and writes a `BigDecimal` too, for a caller that holds a float's value as a decimal.
 `readBigDecimal` answers the exact decimal of the value of the width a text rounds to, so `0.1` under `BINARY64` is
 `0.1000000000000000055511151231257827021181583404541015625`, of scale 0 where the value is integral; NaN and the
-infinities, which no `BigDecimal` holds, are refused as the syntax `CHARACTER` at the number's start, as a decimal read
-refuses their text. `write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width holds it
-exactly, judged by its value and not its scale, as that value is written, so `0.50` is `0.5`; any other is refused as
-the limit `WIDTH`, whose bound is the width in bits, 64 or 32, and whose refusal is handed no text, since no text of the
-format spells the value. `tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds, without
-a refusal of the type: under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float` only
-where it holds the value; under `BINARY32`, all three read; a write takes a `double` and a `float` under `BINARY64`, and
-a `float` under `BINARY32`, and any other only where the width holds it exactly.
+infinities the format reads, which no `BigDecimal` holds, are refused as the syntax `SPECIAL_VALUE` at the number's
+start, the reason for a special value read to a target that holds none. So is a finite text past the width's range,
+`1e999`, which the format reads as an infinity where `refuseOverflow` is off. A special value the format does not read
+is refused as any read refuses it, as the syntax `CHARACTER`, and an overflow refused as `REFUSE_OVERFLOW`.
+`write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width holds it exactly, judged by its
+value and not its scale, as that value is written, so `0.50` is `0.5`; any other is refused as unwritable,
+`NumberTextException`'s `WIDTH`, and its refusal is handed nothing of the value, since no text of the format spells it.
+`tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds, without a refusal of the type:
+under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float` only where it holds the value;
+under `BINARY32`, all three read; a write takes a `double` and a `float` under `BINARY64`, and a `float` under
+`BINARY32`, and any other only where the width holds it exactly.
 
 `refuseSubnormal` and `refuseNegativeZero`, each off until given, refuse a subnormal and a negative zero, as the
 constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value of the width, after the bounds and so
@@ -584,13 +593,14 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength` | report the count and the bound in force, each a `long` |
 | `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
 | `constraint` | of a float format alone, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report the option that refused |
-| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or `WIDTH` | report the limit and the end of its range, a `long` |
+| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long` |
+| `unwritable` | of a float format's writes alone, a value no value of its width holds exactly, so that no text of the format spells it | report the `NumberTextException.Reason`, `WIDTH`; the width is the format's `width()` |
 
 | Format | `ReadRefusal` | `WriteRefusal` | The bound's type |
 |---|---|---|---|
 | `IntegerFormat` | `syntax`, `length`, `bound`, `limit` (`RANGE`) | `syntax`, `length`, `bound` | `BigInteger` |
 | `DecimalFormat` | `syntax`, `length`, `bound`, `limit` (`EXPONENT`) | `syntax`, `length`, `bound`, `limit` (`EXPONENT`) | `BigDecimal` |
-| `FloatFormat` | `syntax`, `length`, `bound`, `constraint`, `limit` (`WIDTH`) | `syntax`, `length`, `bound`, `constraint`, `limit` (`WIDTH`) | `double`, rounded to the width |
+| `FloatFormat` | `syntax`, `length`, `bound`, `constraint`, `limit` (`WIDTH`) | `syntax`, `length`, `bound`, `constraint`, `unwritable` (`WIDTH`) | `double`, rounded to the width |
 | `RationalFormat` | `syntax`, `length`, `bound` | `syntax`, `length`, `bound` | `Rational` |
 | `ComplexFormat` | `syntax`, `length`, `limit` (`EXPONENT`) | `syntax`, `length`, `limit` (`EXPONENT`) | none: it has no bound |
 
@@ -606,7 +616,8 @@ spelling options apply, a float's width and `refuseExponent` among them, and its
 broke one. So a refused `NaN` is handed `.nan`, a refused negative zero `-0`, a fraction of a zero denominator `3/0`,
 and an integer component's part of a positive scale `0.5+1i`, each the text a write of that value would write, refused
 where a read of it stops. Where no text of the format spells the value, a `double` no `float` holds written to a
-`BINARY32` format and a `BigDecimal` no value of the width holds, the limit `WIDTH` is handed none. A write's `length`
+`BINARY32` format and a `BigDecimal` no value of the width holds, `unwritable` is handed nothing of it. In the other
+four formats every value a write is given has a text, which a write refused hands. A write's `length`
 is handed no text, only the count of code points the text would have, or, where a value is too long for its text to be
 made, the fewest it would have, and the bound: a value of many digits is a large one. A write's index is into the text
 it is handed, from 0.
@@ -876,8 +887,8 @@ allocate nothing more than the check does. A read of an integer, of any width, a
 and nothing beyond. A read of a `double` or a `float`, hex floats included, allocates exactly what the parser's read of
 the same spelling does. A refused read or write allocates nothing where the format's refusal answers an exception it
 holds, of no stack trace, but the text it is handed: a write of NaN, whose text is a constant, of a `double` a binary32
-format refuses as `WIDTH`, which is handed none, and of two `long` parts past the length, which is handed none, allocate
-nothing; a write of an integer of a primitive type allocates its digits' `String`, and of two `long` parts its
+format refuses as unwritable, which is handed none, and of two `long` parts past the length, which is handed none,
+allocate nothing; a write of an integer of a primitive type allocates its digits' `String`, and of two `long` parts its
 fraction's. A refused write of a `double` or a `float` past a bound makes its text first, as a read judges its length
 first, and allocates that and its `String`, and nothing beyond. What a write of a `double`, a `float` or a `BigDecimal`
 allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280 for the `float` nearest it

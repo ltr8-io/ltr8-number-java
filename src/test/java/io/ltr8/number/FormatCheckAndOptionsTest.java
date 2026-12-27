@@ -38,7 +38,7 @@ class FormatCheckAndOptionsTest {
         try {
             write.run();
             return true;
-        } catch (NumberParserException e) {
+        } catch (NumberParserException | NumberTextException e) {
             return false;
         }
     }
@@ -193,6 +193,11 @@ class FormatCheckAndOptionsTest {
         @Override
         RuntimeException limit(Limit limit, long bound) {
             return new NumberLimitException(limit, bound, -1);
+        }
+
+        @Override
+        RuntimeException unwritable(NumberTextException.Reason reason) {
+            return new NumberTextException(reason);
         }
     }
 

@@ -136,6 +136,17 @@ port; its patch is this port's own.
   `parseBigInteger`, `FloatFormat` for `parseDouble`, `parseBinary32` and the hex float reads,
   under `allowHexFloats`, and `DecimalFormat` for `parseBigDecimal`. A caller of either type no
   longer compiles. The README's section on them is now of the formats' reads.
+- On the same branch, a float format's write of a value no value of its width holds, a `double`
+  to a `BINARY32` format that no `float` holds or a `BigDecimal` the width does not hold, is
+  refused through a new `FloatFormat.WriteRefusal.unwritable(FloatFormat,
+  NumberTextException.Reason)`, handed nothing of the value, and by default throws the new `NumberTextException`, of
+  `Reason.WIDTH`, an `IllegalArgumentException` and no `NumberParserException`. The write
+  refusal's `limit` is removed, since nothing else reached it, and the write no longer throws
+  `NumberLimitException`. `Limit.WIDTH` stays, for `readFloat`.
+- On the same branch, `FloatFormat.readBigDecimal` of a NaN or an infinity the format reads is
+  refused as the syntax `SPECIAL_VALUE` at the number's start, where it was `CHARACTER`, and so is
+  a finite text that reads as an infinity of the width, `1e999` where `refuseOverflow` is off. A
+  special value the format does not read is refused as any read refuses it.
 
 ## 1.0.0 - 2026-12-17
 

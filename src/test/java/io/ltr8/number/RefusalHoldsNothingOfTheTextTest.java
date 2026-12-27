@@ -186,7 +186,6 @@ class RefusalHoldsNothingOfTheTextTest {
         writes.put("7777.5", () -> decimals.write(sink, new BigDecimal("7777.5")));
         writes.put("7e7777", () -> decimals.write(sink, new BigDecimal("7e7777")));
         writes.put("7777.25", () -> floats.write(sink, 7777.25f));
-        writes.put("0.7", () -> binary32.write(sink, 0.7));
         writes.put("7777/77", () -> fractions.write(sink, new Rational(BigInteger.valueOf(7777), BigInteger.valueOf(77))));
         writes.put("777/0", () -> fractions.write(sink, 777L, 0L));
         writes.put(wide + "/7", () -> fractions.write(sink, wide, BigInteger.valueOf(7)));
@@ -201,6 +200,10 @@ class RefusalHoldsNothingOfTheTextTest {
         }
         assertEquals(Set.of(NumberSyntaxException.class, NumberConstraintException.class, NumberLimitException.class),
                 kinds);
+        // A value the form cannot spell: its exception holds nothing of the value either.
+        assertHoldsNothingOf("0.7", assertThrows(NumberTextException.class, () -> binary32.write(sink, 0.7)));
+        assertHoldsNothingOf("0.1", assertThrows(NumberTextException.class,
+                () -> FloatFormat.STANDARD.write(sink, new BigDecimal("0.1"))));
         assertEquals("", sink.toString());
     }
 

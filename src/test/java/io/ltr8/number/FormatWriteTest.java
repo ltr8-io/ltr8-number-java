@@ -179,6 +179,9 @@ class FormatWriteTest {
         } catch (NumberParserException e) {
             assertEquals("~", sink.toString(), "a refused write leaves the sink as it was");
             return refusal(e);
+        } catch (NumberTextException e) {
+            assertEquals("~", sink.toString(), "a refused write leaves the sink as it was");
+            return "unwritable " + e.reason();
         }
     }
 
@@ -252,7 +255,7 @@ class FormatWriteTest {
     /** The write of {@code value} answers what a read of its text answers: the text, or the read's own refusal. */
     private static void assertAgrees(Format format, Object value) {
         if (wider(format.format(), value)) {
-            assertEquals("limit WIDTH 32 -1", written(format.format(), value), format.name() + ": " + value);
+            assertEquals("unwritable WIDTH", written(format.format(), value), format.name() + ": " + value);
             return;
         }
         String text = expectedText(ofWidth(format.format(), value), format.exponentRefused());
@@ -489,9 +492,9 @@ class FormatWriteTest {
             assertEquals("text " + c[1], written(FLOAT32, (double) (float) c[0]), "a double a float holds");
         }
         assertEquals("text 0.10000000149011612", written(FLOAT, 0.1f), "under binary64, the double it widens to");
-        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 0.1), "no float holds the double 0.1");
-        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 1e300));
-        assertEquals("limit WIDTH 32 -1", written(FLOAT32, Double.MIN_VALUE));
+        assertEquals("unwritable WIDTH", written(FLOAT32, 0.1), "no float holds the double 0.1");
+        assertEquals("unwritable WIDTH", written(FLOAT32, 1e300));
+        assertEquals("unwritable WIDTH", written(FLOAT32, Double.MIN_VALUE));
     }
 
     @Test
@@ -873,6 +876,11 @@ class FormatWriteTest {
         public RuntimeException limit(NumberLimitException.Limit limit, long bound) {
             return new Refused("write limit " + limit + " " + bound);
         }
+
+        @Override
+        RuntimeException unwritable(NumberTextException.Reason reason) {
+            return new Refused("write unwritable " + reason);
+        }
     };
 
     private static String refused(Runnable call) {
@@ -919,8 +927,8 @@ class FormatWriteTest {
     void theLibrarysRefusalIsWhatAFormatGivenNoneThrows() {
         assertEquals(NumberSyntaxException.class, IntegerFormat.ReadRefusal.throwing().syntax("x", 0, 1, INTEGER,
                 NumberSyntaxException.Reason.CHARACTER, 0).getClass());
-        assertEquals("limit WIDTH 32 -1", refusal((NumberParserException) FloatFormat.WriteRefusal.throwing()
-                .limit(FloatFormat.STANDARD, NumberLimitException.Limit.WIDTH, 32)), "a limit of no text has no index");
+        assertEquals(NumberTextException.Reason.WIDTH, ((NumberTextException) FloatFormat.WriteRefusal.throwing()
+                .unwritable(FloatFormat.STANDARD, NumberTextException.Reason.WIDTH)).reason());
         assertEquals("limit RANGE 127 3", refusal((NumberParserException) IntegerFormat.ReadRefusal.throwing()
                 .limit("[[[128", 3, 6, INTEGER, NumberLimitException.Limit.RANGE, 127)), "a range names its start");
         IntegerFormat four = IntegerFormat.builder().maxLength(4).build();

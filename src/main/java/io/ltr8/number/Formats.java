@@ -35,6 +35,15 @@ final class Formats {
         RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index);
 
         /**
+         * A value no text of the format spells, for {@code reason}, handed nothing of the value: of a float format's
+         * writes alone. The library's own is its {@link NumberTextException}; a float format's write refusal hands it
+         * on with the format.
+         */
+        default RuntimeException unwritable(NumberTextException.Reason reason) {
+            return new NumberTextException(reason);
+        }
+
+        /**
          * Whether the refusal reads the text of a value it is handed: the library's own refusals read none, so that a
          * write spells no value for them, and a check none.
          */
@@ -449,6 +458,11 @@ final class Formats {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+            return REFUSED;
+        }
+
+        @Override
+        public RuntimeException unwritable(NumberTextException.Reason reason) {
             return REFUSED;
         }
 

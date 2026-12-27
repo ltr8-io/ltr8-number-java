@@ -115,8 +115,8 @@ class WriteRefusalHandedTheTextTest {
         }
 
         @Override
-        public RuntimeException limit(FloatFormat format, Limit limit, long bound) {
-            return record(null, format, "limit", limit, bound);
+        public RuntimeException unwritable(FloatFormat format, NumberTextException.Reason reason) {
+            return record(null, format, "unwritable", reason);
         }
 
         @Override
@@ -214,7 +214,7 @@ class WriteRefusalHandedTheTextTest {
                 handed(refusal, binary32, sink, () -> binary32.write(sink, 0.5f)),
                 "a binary32 bound as the format judges by it");
         // A double no float holds has no text of a binary32 format, and is handed none.
-        assertEquals(handed("limit", null, Limit.WIDTH, 32L),
+        assertEquals(handed("unwritable", null, NumberTextException.Reason.WIDTH),
                 handed(refusal, binary32, sink, () -> binary32.write(sink, 0.1)));
         FloatFormat refusing = FloatFormat.builder().width(FloatFormat.Width.BINARY32).refuseNegativeZero(true)
                 .refuseSubnormal(true).writeRefusal(refusal).build();
@@ -274,10 +274,10 @@ class WriteRefusalHandedTheTextTest {
         FloatFormat binary64 = FloatFormat.builder().max(1).writeRefusal(refusal).build();
         assertEquals(handed("bound", "1.5", Constraint.MAX, 1.0),
                 handed(refusal, binary64, sink, () -> binary64.write(sink, new BigDecimal("1.50"))));
-        assertEquals(handed("limit", null, Limit.WIDTH, 64L),
+        assertEquals(handed("unwritable", null, NumberTextException.Reason.WIDTH),
                 handed(refusal, binary64, sink, () -> binary64.write(sink, new BigDecimal("0.1"))));
         FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).writeRefusal(refusal).build();
-        assertEquals(handed("limit", null, Limit.WIDTH, 32L),
+        assertEquals(handed("unwritable", null, NumberTextException.Reason.WIDTH),
                 handed(refusal, binary32, sink, () -> binary32.write(sink, new BigDecimal(0.1))));
         FloatFormat shortest = FloatFormat.builder().maxLength(3).writeRefusal(refusal).build();
         assertEquals(handed("length", null, Constraint.MAX_LENGTH, 6L, 3L),
@@ -391,8 +391,8 @@ class WriteRefusalHandedTheTextTest {
                         "bound(CharSequence, FloatFormat, Constraint, double)",
                         "constraint(CharSequence, FloatFormat, Constraint)",
                         "length(FloatFormat, Constraint, long, long)",
-                        "limit(FloatFormat, Limit, long)",
-                        "syntax(CharSequence, FloatFormat, Reason, int)"),
+                        "syntax(CharSequence, FloatFormat, Reason, int)",
+                        "unwritable(FloatFormat, Reason)"),
                 RationalFormat.ReadRefusal.class, List.of(
                         "bound(" + text + "RationalFormat, Constraint, Rational)",
                         "length(" + text + "RationalFormat, Constraint, long, long)",

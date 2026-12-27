@@ -70,6 +70,11 @@ class FormatParseAllocationTest {
         RuntimeException limit(Limit limit, long bound) {
             return HELD;
         }
+
+        @Override
+        RuntimeException unwritable(NumberTextException.Reason reason) {
+            return HELD;
+        }
     };
 
     /**
@@ -89,6 +94,11 @@ class FormatParseAllocationTest {
 
         @Override
         RuntimeException limit(Limit limit, long bound) {
+            return HELD;
+        }
+
+        @Override
+        RuntimeException unwritable(NumberTextException.Reason reason) {
             return HELD;
         }
 

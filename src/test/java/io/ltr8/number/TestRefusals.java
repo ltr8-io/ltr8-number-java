@@ -154,6 +154,8 @@ final class TestRefusals {
 
         abstract RuntimeException limit(Limit limit, long bound);
 
+        abstract RuntimeException unwritable(NumberTextException.Reason reason);
+
         /** Called with the text a method of a kind that takes one is handed, before it answers. */
         void handed(CharSequence text) {
         }
@@ -224,8 +226,8 @@ final class TestRefusals {
         }
 
         @Override
-        public RuntimeException limit(FloatFormat format, Limit limit, long bound) {
-            return limit(limit, bound);
+        public RuntimeException unwritable(FloatFormat format, NumberTextException.Reason reason) {
+            return unwritable(reason);
         }
 
         @Override

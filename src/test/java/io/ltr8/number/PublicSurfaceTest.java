@@ -37,7 +37,8 @@ class PublicSurfaceTest {
             RationalFormat.class, ComplexFormat.class, RationalValue.class, ComplexValue.class, Rational.class,
             Complex.class, NumberGrammar.class, NumberForms.class, NumberForm.class, RationalForm.class,
             ComplexForm.class, DecimalWriter.class, DecimalRounding.class, NumberParserException.class,
-            NumberSyntaxException.class, NumberConstraintException.class, NumberLimitException.class);
+            NumberSyntaxException.class, NumberConstraintException.class, NumberLimitException.class,
+            NumberTextException.class);
 
     /** {@code type} and each type nested in it, at any depth. */
     private static List<Class<?>> nested(Class<?> type) {
@@ -137,6 +138,10 @@ class PublicSurfaceTest {
         assertEquals(Set.of("constraint()", "bound()"), publicMethods(NumberConstraintException.class));
         assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
         assertEquals(Set.of(), publicMethods(NumberParserException.class));
+        assertEquals(Set.of("reason()"), publicMethods(NumberTextException.class));
+        assertEquals(IllegalArgumentException.class, NumberTextException.class.getSuperclass(),
+                "a value the form cannot spell is no refusal of a text");
+        assertEquals(List.of("WIDTH"), Arrays.stream(NumberTextException.Reason.values()).map(Enum::name).toList());
         assertEquals(List.of("EXPONENT", "RANGE", "WIDTH"),
                 Arrays.stream(NumberLimitException.Limit.values()).map(Enum::name).toList());
     }

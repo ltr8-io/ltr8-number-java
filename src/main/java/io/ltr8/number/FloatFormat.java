@@ -32,9 +32,9 @@ import java.util.OptionalDouble;
  * other is refused as the limit {@link Limit#WIDTH}, before the bounds, as a narrower integer's read refuses past its
  * range. {@link #width()} says which, so that a caller that binds a read to a type knows before its first call.
  * {@link #readBigDecimal} answers the exact decimal of the value read, so {@code 0.1} under binary64 is
- * {@code 0.1000000000000000055511151231257827021181583404541015625}, and refuses NaN and the infinities, which no
- * {@code BigDecimal} holds, as the syntax {@link NumberSyntaxException.Reason#CHARACTER CHARACTER} at the number's
- * start, as a decimal read refuses their text.
+ * {@code 0.1000000000000000055511151231257827021181583404541015625}, and refuses NaN and the infinities the format
+ * reads, which no {@code BigDecimal} holds, as the syntax {@link NumberSyntaxException.Reason#SPECIAL_VALUE
+ * SPECIAL_VALUE} at the number's start: the reason for a special value read to a target that holds none.
  *
  * <p>So each width's reads hold, without a refusal of the type: under binary64, a {@code double} and a
  * {@code BigDecimal} of any finite value, and a {@code float} only where it holds the value; under binary32, a
@@ -47,13 +47,14 @@ import java.util.OptionalDouble;
  * back to the same value of the format's type, the nearest it of those, and of two as near the one whose last digit is
  * even, laid out as ECMAScript lays out a number: plain where the power of ten of the first digit is -6 to 20, and
  * otherwise with an exponent, {@code 1e+21}, {@code 1e-7}; always plain where the exponent is refused. Under binary32,
- * {@code 0.1f} is {@code 0.1}, and a {@code double} a {@code float} does not hold exactly is refused as the limit
- * {@link Limit#WIDTH}; under binary64 a {@code float} is the {@code double} it widens to, so {@code 0.1f} is
- * {@code 0.10000000149011612}. A negative zero is {@code -0}, NaN {@code .nan} and the infinities {@code .inf} and
- * {@code -.inf}. No hex float is written. {@link #write(StringBuilder, BigDecimal)} writes a decimal that a value of
- * the format's type holds exactly, judged by its value and not its scale, as that value is written, so {@code 0.50} is
- * {@code 0.5}; any other is refused as the limit {@link Limit#WIDTH}, whose bound is the width in bits. A write refuses
- * where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it was.
+ * {@code 0.1f} is {@code 0.1}, and a {@code double} a {@code float} does not hold exactly is refused as unwritable,
+ * {@link NumberTextException.Reason#WIDTH}; under binary64 a {@code float} is the {@code double} it widens to, so
+ * {@code 0.1f} is {@code 0.10000000149011612}. A negative zero is {@code -0}, NaN {@code .nan} and the infinities
+ * {@code .inf} and {@code -.inf}. No hex float is written. {@link #write(StringBuilder, BigDecimal)} writes a decimal
+ * that a value of the format's type holds exactly, judged by its value and not its scale, as that value is written, so
+ * {@code 0.50} is {@code 0.5}; any other is refused as unwritable, {@link NumberTextException.Reason#WIDTH}. A write
+ * refuses where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it
+ * was.
  *
  * <p>{@link #readString} judges a text as the read of the format's type does and answers it as given, and
  * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
@@ -157,8 +158,8 @@ public final class FloatFormat {
         }
 
         @Override
-        public RuntimeException limit(FloatFormat format, Limit limit, long bound) {
-            return Formats.THROWING.limit(null, 0, 0, limit, bound, -1);
+        public RuntimeException unwritable(FloatFormat format, NumberTextException.Reason reason) {
+            return Formats.THROWING.unwritable(reason);
         }
     };
 
@@ -255,7 +256,12 @@ public final class FloatFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(FloatFormat.this, limit, bound);
+                throw new AssertionError("no write of a float format reaches a limit: " + limit);
+            }
+
+            @Override
+            public RuntimeException unwritable(NumberTextException.Reason reason) {
+                return refusal.unwritable(FloatFormat.this, reason);
             }
         };
     }
@@ -509,15 +515,18 @@ public final class FloatFormat {
      * {@code 1E+2}, and otherwise the fewest places that hold it.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
-     *         {@link NumberParserException}, where the text is refused or its value is outside the bounds, and where
-     *         the value is NaN or an infinity, which no {@code BigDecimal} holds: the syntax
-     *         {@link NumberSyntaxException.Reason#CHARACTER CHARACTER} at {@code from}, the number's start
+     * {@link NumberParserException}, where the text is refused or its value is outside the bounds, and where the value
+     * is NaN or an infinity the format reads, which no {@code BigDecimal} holds: the syntax
+     * {@link NumberSyntaxException.Reason#SPECIAL_VALUE SPECIAL_VALUE} at {@code from}, the number's start. That
+     * includes a finite text past the width's range, {@code 1e999}, which reads as an infinity where
+     * {@code refuseOverflow} is off, whatever {@code allowInfinity} is. A special value the format does not read is
+     * refused as it is for any read, and an overflow refused as {@code REFUSE_OVERFLOW}.
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public BigDecimal readBigDecimal(CharSequence text, int from, int to) {
         double value = readDouble(text, from, to);
         if (!Double.isFinite(value)) {
-            throw reads.syntax(text, from, to, Reason.CHARACTER, from);
+            throw reads.syntax(text, from, to, Reason.SPECIAL_VALUE, from);
         }
         return new BigDecimal(value);
     }
@@ -698,7 +707,8 @@ public final class FloatFormat {
      *
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
      *         {@link NumberParserException}, where the read would refuse the text or the value, or, under binary32, no
-     *         {@code float} holds the value, the limit {@link Limit#WIDTH}
+     *         {@code float} holds the value, by default a {@link NumberTextException} of
+     *         {@link NumberTextException.Reason#WIDTH}
      * @throws NullPointerException if {@code sink} is null
      */
     public void write(StringBuilder sink, double value) {
@@ -732,9 +742,9 @@ public final class FloatFormat {
      * {@code 0.1000000000000000055511151231257827021181583404541015625} is {@code 0.1} under binary64.
      *
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
-     *         {@link NumberParserException}, where no value of the type holds {@code value} exactly, the limit
-     *         {@link Limit#WIDTH} of the width in bits, {@code 0.1} among them, or the read would refuse the text or
-     *         the value; a limit is handed no text, since none of the format spells the value
+     *         {@link NumberParserException}, where the read would refuse the text or the value, or where no value of
+     *         the type holds {@code value} exactly, {@code 0.1} among them, by default a {@link NumberTextException} of
+     *         {@link NumberTextException.Reason#WIDTH}, handed nothing of the value
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, BigDecimal value) {
@@ -760,7 +770,7 @@ public final class FloatFormat {
         Objects.requireNonNull(value, "value");
         double held = binary32 ? value.floatValue() : value.doubleValue();
         if (!Double.isFinite(held) || new BigDecimal(held).compareTo(value) != 0) {
-            throw refusal.limit(null, 0, 0, Limit.WIDTH, binary32 ? 32 : 64, -1);
+            throw refusal.unwritable(NumberTextException.Reason.WIDTH);
         }
         writeFinite(sink, held, refusal);
     }
@@ -772,7 +782,7 @@ public final class FloatFormat {
             return;
         }
         if (binary32 && !heldByFloat(value)) {
-            throw refusal.limit(null, 0, 0, Limit.WIDTH, 32, -1);
+            throw refusal.unwritable(NumberTextException.Reason.WIDTH);
         }
         writeFinite(sink, value, refusal);
     }
@@ -874,7 +884,8 @@ public final class FloatFormat {
         /**
          * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason} at
          * {@code index}: a run of digits past a bound on digits as the syntax {@code CHARACTER} at its first digit
-         * past the bound, and a {@code BigDecimal} read of NaN or an infinity as {@code CHARACTER} at {@code from}.
+         * past the bound, and a {@code BigDecimal} read of NaN or an infinity the format reads as
+         * {@code SPECIAL_VALUE} at {@code from}.
          */
         RuntimeException syntax(CharSequence text, int from, int to, FloatFormat format, Reason reason, int index);
 
@@ -955,11 +966,12 @@ public final class FloatFormat {
         RuntimeException constraint(CharSequence text, FloatFormat format, Constraint constraint);
 
         /**
-         * The exception for a value no value of the format's width holds exactly, the limit {@link Limit#WIDTH}: a
-         * {@code double} a binary32 format does not hold, of {@code bound} 32, or a {@code BigDecimal} neither width
-         * holds, of {@code bound} the width, 32 or 64. It is handed no text: no text of the format spells the value.
+         * The exception for a value the form cannot spell, for {@code reason}: {@link NumberTextException.Reason#WIDTH}
+         * where no value of the format's width holds it exactly, a {@code double} a binary32 format does not hold or a
+         * {@code BigDecimal} the width does not hold. It is handed nothing of the value, since no text of the format
+         * spells it; the width is the format's {@link FloatFormat#width()}. No write of a float format reaches a limit.
          */
-        RuntimeException limit(FloatFormat format, Limit limit, long bound);
+        RuntimeException unwritable(FloatFormat format, NumberTextException.Reason reason);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static WriteRefusal throwing() {

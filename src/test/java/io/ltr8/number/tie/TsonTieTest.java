@@ -15,6 +15,7 @@ import io.ltr8.number.IntegerFormat;
 import io.ltr8.number.NumberConstraintException;
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberLimitException;
+import io.ltr8.number.NumberTextException;
 import io.ltr8.number.NumberParserException;
 import io.ltr8.number.NumberSyntaxException;
 import io.ltr8.number.Rational;
@@ -774,8 +775,8 @@ class TsonTieTest {
         StringBuilder sink = new StringBuilder();
         doubles.write().invokeExact(sink, (double) Math.nextDown(0.1f));
         assertEquals("0.099999994", sink.toString());
-        assertEquals(NumberLimitException.Limit.WIDTH, assertThrows(NumberLimitException.class,
-                () -> { doubles.write().invokeExact(new StringBuilder(), 0.05); }).limit());
+        assertEquals(NumberTextException.Reason.WIDTH, assertThrows(NumberTextException.class,
+                () -> { doubles.write().invokeExact(new StringBuilder(), 0.05); }).reason());
         assertThrows(NoSuchMethodException.class, () -> tie(configure(FloatFacets.of(Format.BINARY64)), float.class),
                 "a binary64 is not bound to a float");
         FloatFacets max = new FloatFacets(Format.BINARY32, Optional.empty(), Optional.empty(),
