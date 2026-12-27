@@ -74,6 +74,11 @@ class ReadRefusalHandedTheTextTest {
         }
 
         @Override
+        public RuntimeException size(CharSequence text, int from, int to, IntegerFormat format, IntegerSize size) {
+            return record(text, from, to, format, "size", Constraint.SIZE, size);
+        }
+
+        @Override
         public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit,
                 long bound) {
             return record(text, from, to, format, "limit", limit, bound);

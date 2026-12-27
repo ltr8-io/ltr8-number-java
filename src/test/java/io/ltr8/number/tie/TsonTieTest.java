@@ -43,6 +43,12 @@ import org.junit.jupiter.api.Test;
  * {@code (StringBuilder,T)void}, each found by its signature alone, the one public method of that shape, with no
  * name made from the type's, no table and no cast. No part of it is the library's. The records copy the shape of TSON's
  * {@code IntegerType}, {@code IntegerSize}, {@code DecimalType} and {@code FloatType}, and nothing of TSON is used.
+ *
+ * <p>An unsigned read and write of an {@code int} or a {@code long}, {@code readUnsignedInt}, {@code readUnsignedLong}
+ * and {@code writeUnsigned}, have the shapes of the signed ones: no signature tells them apart. The tie parts them by
+ * one rule of names, the same for every type: a method whose name holds {@code Unsigned} is bound to an unsigned field
+ * of the type's own width, and no other is. A caller that binds by shape alone meets two methods of the shape, and
+ * refuses it at configuration, as {@link #bySignature} does.
  */
 class TsonTieTest {
 
@@ -110,24 +116,14 @@ class TsonTieTest {
         }
         IntegerFormat.Builder builder = IntegerFormat.builder().allowPlusSign(true).allowSeparators(true)
                 .allowRadixPrefixes(true).maxLength(1_024).writeRefusal(writes);
-        // The width is an inclusive bound, folded with the facets' inclusive ones; an exclusive one is kept apart.
-        BigInteger least = tighter(facets.size().map(IntegerSize::floor).orElse(null), facets.min().orElse(null), 1);
-        BigInteger greatest = tighter(facets.size().map(IntegerSize::ceiling).orElse(null), facets.max().orElse(null),
-                -1);
-        if (least != null) {
-            builder.min(least);
-        }
-        if (greatest != null) {
-            builder.max(greatest);
-        }
+        // The width is the format's size, refused as itself, and the facets' bounds are the format's bounds.
+        facets.size().ifPresent(size -> builder.size(new io.ltr8.number.IntegerSize(size.bits(), size.signed())));
+        facets.min().ifPresent(builder::min);
+        facets.max().ifPresent(builder::max);
         facets.exclusiveMin().ifPresent(builder::exclusiveMin);
         facets.exclusiveMax().ifPresent(builder::exclusiveMax);
         facets.multipleOf().ifPresent(builder::multipleOf);
         return builder.build();
-    }
-
-    private static BigInteger tighter(BigInteger held, BigInteger given, int sign) {
-        return given == null ? held : held == null || given.compareTo(held) * sign > 0 ? given : held;
     }
 
     static DecimalFormat configure(DecimalFacets facets) {
@@ -197,10 +193,25 @@ class TsonTieTest {
      * write {@code (StringBuilder, T)void}. None, or more than one, is refused here, at configuration.
      */
     private static MethodHandle bySignature(Object format, MethodType type) throws ReflectiveOperationException {
+        return bySignature(format, type, false);
+    }
+
+    /**
+     * As {@link #bySignature(Object, MethodType)}, among the methods whose name holds {@code Unsigned} where
+     * {@code unsigned}, and among the others where not.
+     */
+    private static MethodHandle bySignature(Object format, MethodType type, boolean unsigned)
+            throws ReflectiveOperationException {
+        return byShape(format, type, m -> m.getName().contains("Unsigned") == unsigned);
+    }
+
+    /** The one public method of {@code format}'s class of the signature {@code type} that {@code among} admits. */
+    private static MethodHandle byShape(Object format, MethodType type, java.util.function.Predicate<Method> among)
+            throws ReflectiveOperationException {
         Method found = null;
         for (Method m : format.getClass().getMethods()) {
             if (!Modifier.isStatic(m.getModifiers()) && m.getReturnType() == type.returnType()
-                    && Arrays.equals(m.getParameterTypes(), type.parameterArray())) {
+                    && Arrays.equals(m.getParameterTypes(), type.parameterArray()) && among.test(m)) {
                 if (found != null) {
                     throw new NoSuchMethodException(type + " is both " + found.getName() + " and " + m.getName());
                 }
@@ -225,6 +236,19 @@ class TsonTieTest {
         MethodHandle read = bySignature(format, methodType(type, CharSequence.class));
         MethodHandle slice = bySignature(format, methodType(type, CharSequence.class, int.class, int.class));
         MethodHandle write = bySignature(format, methodType(void.class, StringBuilder.class, type));
+        return new Tie(read, slice, write);
+    }
+
+    /**
+     * The unsigned read and write of {@code type}, an {@code int} or a {@code long}, on {@code format}: of an unsigned
+     * field of the type's own width, a {@code uint32} into an {@code int} or a {@code uint64} into a {@code long},
+     * which holds its value's bits. Each is found by its signature among the methods whose name holds
+     * {@code Unsigned}.
+     */
+    static Tie unsignedTie(IntegerFormat format, Class<?> type) throws ReflectiveOperationException {
+        MethodHandle read = bySignature(format, methodType(type, CharSequence.class), true);
+        MethodHandle slice = bySignature(format, methodType(type, CharSequence.class, int.class, int.class), true);
+        MethodHandle write = bySignature(format, methodType(void.class, StringBuilder.class, type), true);
         return new Tie(read, slice, write);
     }
 
@@ -268,8 +292,13 @@ class TsonTieTest {
         tie.write().invokeExact(sink, value);
         assertEquals("2147483647", sink.toString());
         assertEquals(42, (int) tie.slice().invokeExact((CharSequence) "[42]", 1, 3));
-        NumberLimitException past = assertThrows(NumberLimitException.class,
+        NumberConstraintException outside = assertThrows(NumberConstraintException.class,
                 () -> { int unused = (int) tie.read().invokeExact((CharSequence) "2147483648"); });
+        assertEquals(List.of(Constraint.SIZE, 32L, true), List.of(outside.constraint(), outside.bound(),
+                outside.signed()), "the size is judged before the int's range");
+        Tie wider = tie(configure(IntegerFacets.of(INT64)), int.class);
+        NumberLimitException past = assertThrows(NumberLimitException.class,
+                () -> { int unused = (int) wider.read().invokeExact((CharSequence) "2147483648"); });
         assertEquals(Integer.MAX_VALUE, past.bound(), "the int's range is judged before the bounds");
         IntegerFacets int32Below = new IntegerFacets(Optional.of(INT32), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.of(BigInteger.valueOf(1_000)), Optional.empty(), Optional.empty());
@@ -301,7 +330,7 @@ class TsonTieTest {
     void anIntegerOfAnyWidthBindsToANarrowerFieldAndIsHeldToItsRangePerValue() throws Throwable {
         Tie uint8 = tie(configure(IntegerFacets.of(UINT8)), short.class);
         assertEquals((short) 255, (short) uint8.read().invokeExact((CharSequence) "0xFF"));
-        assertEquals(Constraint.MIN, assertThrows(NumberConstraintException.class,
+        assertEquals(Constraint.SIZE, assertThrows(NumberConstraintException.class,
                 () -> { short unused = (short) uint8.read().invokeExact((CharSequence) "-1"); }).constraint());
         Tie int8 = tie(configure(IntegerFacets.of(INT8)), byte.class);
         byte least = (byte) int8.read().invokeExact((CharSequence) "-128");
@@ -461,6 +490,12 @@ class TsonTieTest {
             }
 
             @Override
+            public RuntimeException size(CharSequence text, int from, int to, IntegerFormat format,
+                    io.ltr8.number.IntegerSize size) {
+                return new Diagnostic("number.size " + size.bits());
+            }
+
+            @Override
             public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format,
                     NumberLimitException.Limit limit, long bound) {
                 return new Diagnostic("number.limit." + limit + " " + bound);
@@ -483,6 +518,11 @@ class TsonTieTest {
                     BigInteger bound) {
                 return new Diagnostic("write.facet." + constraint + " " + bound);
             }
+
+            @Override
+            public RuntimeException size(CharSequence text, IntegerFormat format, io.ltr8.number.IntegerSize size) {
+                return new Diagnostic("write.size " + size.bits());
+            }
         };
         IntegerFormat percent = IntegerFormat.builder().min(0).max(100).readRefusal(reads).writeRefusal(writes)
                 .build();
@@ -499,8 +539,8 @@ class TsonTieTest {
 
     /**
      * A write bound as a handle {@code (StringBuilder, T)void} is refused through the refusal the builder was given,
-     * which is handed the text the write would have appended and the bound broken: so a caller words its message from
-     * them, and keeps no copy of the facets it configured from.
+     * which is handed the text the write would have appended and the bound or the size broken: so a caller words its
+     * message from them, and keeps no copy of the facets it configured from.
      */
     @Test
     void aWritesRefusalWordsItsMessageFromTheTextAndTheBoundItIsHanded() throws Throwable {
@@ -523,16 +563,63 @@ class TsonTieTest {
                 return new Diagnostic(constraint == Constraint.MAX ? text + " is above the maximum " + bound
                         : "write.facet." + constraint);
             }
+
+            @Override
+            public RuntimeException size(CharSequence text, IntegerFormat format, io.ltr8.number.IntegerSize size) {
+                return new Diagnostic(text + " is outside " + (size.signed() ? "int" : "uint") + size.bits());
+            }
         };
         IntegerFormat format = configure(facets, writes);
         Tie uint8 = tie(format, short.class);
-        assertEquals("300 is above the maximum 255", assertThrows(Diagnostic.class,
+        assertEquals("300 is outside uint8", assertThrows(Diagnostic.class,
                 () -> { uint8.write().invokeExact(new StringBuilder(), (short) 300); }).getMessage());
-        assertEquals("write.facet.MIN", assertThrows(Diagnostic.class,
+        assertEquals("-1 is outside uint8", assertThrows(Diagnostic.class,
                 () -> { uint8.write().invokeExact(new StringBuilder(), (short) -1); }).getMessage());
         Tie wide = tie(format, BigInteger.class);
-        assertEquals("1000000000000000000000 is above the maximum 255", assertThrows(Diagnostic.class,
+        assertEquals("1000000000000000000000 is outside uint8", assertThrows(Diagnostic.class,
                 () -> { wide.write().invokeExact(new StringBuilder(), BigInteger.TEN.pow(21)); }).getMessage());
+        IntegerFormat percent = configure(new IntegerFacets(Optional.of(UINT8), Optional.empty(), Optional.empty(),
+                Optional.of(BigInteger.valueOf(100)), Optional.empty(), Optional.empty(), Optional.empty()), writes);
+        assertEquals("101 is above the maximum 100", assertThrows(Diagnostic.class,
+                () -> { tie(percent, short.class).write().invokeExact(new StringBuilder(), (short) 101); })
+                .getMessage());
+    }
+
+    /**
+     * A {@code uint64} field bound to a {@code long} reads and writes the value's bits by the unsigned methods, which
+     * the tie finds among those whose name holds {@code Unsigned}; by shape alone it meets two methods and refuses the
+     * shape, naming both. A {@code uint32} is bound to an {@code int} the same way, and to a {@code long}, which holds
+     * its value, by the signed methods.
+     */
+    @Test
+    void anUnsignedFieldOfItsTypesWidthBindsByTheRuleOfNames() throws Throwable {
+        IntegerFormat uint64 = configure(IntegerFacets.of(new IntegerSize(64, false)));
+        Tie bits = unsignedTie(uint64, long.class);
+        assertEquals(methodType(long.class, CharSequence.class), bits.read().type());
+        assertEquals(-1L, (long) bits.read().invokeExact((CharSequence) "18_446_744_073_709_551_615"));
+        assertEquals(Long.MIN_VALUE, (long) bits.slice().invokeExact((CharSequence) "[0x8000_0000_0000_0000]", 1, 22));
+        StringBuilder sink = new StringBuilder();
+        bits.write().invokeExact(sink, -1L);
+        assertEquals("18446744073709551615", sink.toString());
+        // Under the size, -1 is outside it, which is judged before the range; with no size it is past the range.
+        assertEquals(Constraint.SIZE, assertThrows(NumberConstraintException.class,
+                () -> { long unused = (long) bits.read().invokeExact((CharSequence) "-1"); }).constraint());
+        assertEquals(0, assertThrows(NumberLimitException.class,
+                () -> IntegerFormat.STANDARD.readUnsignedLong("-1")).bound());
+        // The signed read of the same format holds a long's range, which the size does not move.
+        Tie signed = tie(uint64, long.class);
+        assertEquals(Long.MAX_VALUE, assertThrows(NumberLimitException.class,
+                () -> { long unused = (long) signed.read().invokeExact((CharSequence) "18446744073709551615"); })
+                .bound());
+        NoSuchMethodException two = assertThrows(NoSuchMethodException.class,
+                () -> byShape(uint64, methodType(long.class, CharSequence.class), m -> true));
+        assertTrue(two.getMessage().contains("readLong") && two.getMessage().contains("readUnsignedLong"),
+                two::getMessage);
+        IntegerFormat uint32 = configure(IntegerFacets.of(new IntegerSize(32, false)));
+        assertEquals(-1, (int) unsignedTie(uint32, int.class).read().invokeExact((CharSequence) "4294967295"));
+        assertEquals(4_294_967_295L, (long) tie(uint32, long.class).read().invokeExact((CharSequence) "4294967295"));
+        assertThrows(NoSuchMethodException.class, () -> unsignedTie(uint32, short.class),
+                "no unsigned read of a short");
     }
 
     private static Rational r(long numerator, long denominator) {
@@ -799,7 +886,9 @@ class TsonTieTest {
      * one method of each shape: a read {@code (CharSequence)T} and {@code (CharSequence, int, int)T}, a write
      * {@code (StringBuilder, T)void} and a check {@code (T)boolean}, so that no name is made from the type's. A
      * {@code String} is checked by its text, {@code (CharSequence)boolean}, which two methods answer alike,
-     * {@code isValid} and {@code isWritable}, and the tie refuses that shape as it refuses any shape of two.
+     * {@code isValid} and {@code isWritable}, and the tie refuses that shape as it refuses any shape of two. The
+     * unsigned methods of an {@code int} and a {@code long} are apart, by the rule of names, and each of their shapes is
+     * one among them.
      *
      * <p>It is not the only shape two methods share. The try reads share theirs: {@code (CharSequence)OptionalInt} is
      * {@code tryReadByte}, {@code tryReadShort} and {@code tryReadInt}; {@code (CharSequence)OptionalDouble} is
@@ -848,6 +937,12 @@ class TsonTieTest {
             found += 3;
         }
         assertEquals(4 * 13 + 3 * 6, found);
+        for (Class<?> type : List.of(int.class, long.class)) {
+            Tie tie = unsignedTie(IntegerFormat.STANDARD, type);
+            assertEquals(methodType(type, CharSequence.class), tie.read().type());
+            assertEquals(methodType(boolean.class, type),
+                    bySignature(IntegerFormat.STANDARD, methodType(boolean.class, type), true).type());
+        }
         for (MethodType shared : List.of(methodType(OptionalInt.class, CharSequence.class),
                 methodType(OptionalInt.class, CharSequence.class, int.class, int.class))) {
             assertThrows(NoSuchMethodException.class, () -> bySignature(IntegerFormat.STANDARD, shared));

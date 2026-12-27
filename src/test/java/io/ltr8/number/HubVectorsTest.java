@@ -58,7 +58,8 @@ class HubVectorsTest {
     /** The hub's {@code ## The limits} table as it stands: each refusal, the reads it applies to, and its range. */
     private static final List<List<String>> THE_LIMITS = List.of(
             List.of("`exponent`", "`decimal`", "-6,176 to 6,144"),
-            List.of("`RANGE`", "`int64`", "-2^63 to 2^63 - 1"));
+            List.of("`RANGE`", "`int64`", "-2^63 to 2^63 - 1"),
+            List.of("`RANGE`", "`uint64`", "0 to 2^64 - 1"));
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true);
     /** The reasons of {@code number}, of {@code scan} and of a typed read of a number: a special value's two too. */
     private static final Map<String, Boolean> NUMBER_SYNTAX = Map.of("CHARACTER", true, "END", true, "NAN", true,
@@ -77,8 +78,9 @@ class HubVectorsTest {
             Map.entry("scan", new Format(GRAMMAR, NUMBER_SYNTAX, Set.of(), LIMITS).writingNothing()),
             Map.entry("rational", SYNTACTIC),
             Map.entry("complex", SYNTACTIC),
-            Map.entry("int64", typed(TYPED, "allow_integral_decimals")),
-            Map.entry("integer", typed(TYPED, "allow_integral_decimals")),
+            Map.entry("int64", withRule(typed(TYPED, "allow_integral_decimals"), "size")),
+            Map.entry("uint64", withRule(typed(TYPED, "allow_integral_decimals"), "size")),
+            Map.entry("integer", withRule(typed(TYPED, "allow_integral_decimals"), "size")),
             Map.entry("binary64", withRule(typed(TYPED, "refuse_overflow"), "refuse_overflow")),
             Map.entry("binary32", withRule(typed(TYPED, "refuse_overflow"), "refuse_overflow")),
             Map.entry("hex-float", withRule(typed(HEX_TYPED, "refuse_overflow"), "refuse_overflow")),
@@ -87,17 +89,18 @@ class HubVectorsTest {
             Map.entry("binary64-text", new Format(Set.of(), Map.of(), Set.of())),
             Map.entry("decimal-text", new Format(WRITER, Map.of(), Set.of("max_integer_digits"))));
 
-    private static final Set<String> TYPED_FORMATS = Set.of("int64", "integer", "binary64", "binary32", "hex-float",
-            "hex-float32", "decimal");
+    private static final Set<String> TYPED_FORMATS = Set.of("int64", "uint64", "integer", "binary64", "binary32",
+            "hex-float", "hex-float32", "decimal");
 
     // Text about a range, so that a refusal's index is seen to count from the start of the caller's buffer, and a
     // read is seen to stop at the range's end: neither is a character any number continues with.
     private static final String BEFORE = "x9.";
     private static final String AFTER = "5e";
 
+    /** A typed read's format: every one takes the size of ltr8-io/ltr8-number#84, and the integer reads judge it. */
     private static Format typed(Map<String, Boolean> reasons, String... own) {
-        return new Format(union(union(GRAMMAR, BOUNDS), Set.of(own)), reasons, union(BOUNDS, LENGTHS), LIMITS)
-                .writingNothing();
+        return new Format(union(union(GRAMMAR, BOUNDS), union(Set.of(own), Set.of("size"))), reasons,
+                union(BOUNDS, LENGTHS), LIMITS).writingNothing();
     }
 
     /** {@code format}, whose parser may refuse for {@code rule} too: an option of its own, or none. */
@@ -129,7 +132,7 @@ class HubVectorsTest {
      * case of each.
      */
     private static final List<String> BOUND_CAPABILITIES = List.of("digit_bounds", "decimal_writer",
-            "exponent_past_int32");
+            "exponent_past_int32", "size", "uint64");
 
     /** The exponent of a {@code decimal-text} case's value one past an {@code int32}, which a scale holds. */
     private static final String PAST_INT32 = "2147483648";
@@ -142,12 +145,19 @@ class HubVectorsTest {
     /**
      * The hub's capabilities a case marks, of its format, its options and its value's exponent: this port has each, so
      * it declares none and asks every case, {@code exponent_past_int32}'s among them, since a {@code BigDecimal} of
-     * scale {@link Integer#MIN_VALUE} holds an exponent of 2,147,483,648.
+     * scale {@link Integer#MIN_VALUE} holds an exponent of 2,147,483,648. A case whose options give {@code size} marks
+     * that capability, and every case of {@code uint64} marks {@code uint64}, of ltr8-io/ltr8-number#84.
      */
     private static List<String> marks(String format, Function<String, Object> option, String exponent) {
         List<String> marks = new ArrayList<>(SWITCH_CAPABILITIES.stream().filter(o -> option.apply(o) != null).toList());
         if (!format.endsWith("-text") && DIGIT_BOUNDS.stream().anyMatch(o -> option.apply(o) != null)) {
             marks.add("digit_bounds");
+        }
+        if (option.apply("size") != null) {
+            marks.add("size");
+        }
+        if (format.equals("uint64")) {
+            marks.add("uint64");
         }
         if (format.equals("decimal-text")) {
             marks.add("decimal_writer");
@@ -159,11 +169,32 @@ class HubVectorsTest {
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    private static final Counts COUNTS = new Counts(26_487, Map.of("octets", 779));
+    private static final Counts COUNTS = new Counts(27_634, Map.of("octets", 779));
+
+    /**
+     * The cases of {@code int64}, {@code uint64} and {@code integer} asked of an {@link IntegerFormat} too, whose
+     * options its builder takes ({@link #formatReads}); of them, those that refuse their options, asked of the builder;
+     * and those it parts on by its own rule, which the README states: it builds one of {@code min} and
+     * {@code exclusive_min} both, each judged, and takes a bound as an integer, of 1,024 digits at most and of no
+     * exponent, where a parser takes {@code 1e8192} as a coefficient and an exponent, and refuses {@code 0e8193}.
+     */
+    private static final int FORMAT_ASKED = 1_701;
+    private static final int FORMAT_REFUSED = 116;
+    private static final int FORMAT_PARTS = 28;
+    private static int asked;
+    private static int refusedOptions;
+    private static int parts;
 
     @TestFactory
     List<DynamicTest> everyCaseOfTheHubsSuiteHolds() {
-        return HubSuite.tests("ltr8-number", FORMATS, HubVectorsTest::marks, LACKS, COUNTS, HubVectorsTest::judge);
+        List<DynamicTest> tests = new ArrayList<>(HubSuite.tests("ltr8-number", FORMATS, HubVectorsTest::marks, LACKS,
+                COUNTS, HubVectorsTest::judge));
+        tests.add(DynamicTest.dynamicTest("the integer cases asked of IntegerFormat", () -> {
+            System.out.println("IntegerFormat: " + asked + " cases asked, " + refusedOptions + " of them refusing their"
+                    + " options, " + parts + " on which it parts by its own rule");
+            assertEquals(List.of(FORMAT_ASKED, FORMAT_REFUSED, FORMAT_PARTS), List.of(asked, refusedOptions, parts));
+        }));
+        return tests;
     }
 
     /**
@@ -245,21 +276,27 @@ class HubVectorsTest {
         assertEquals(PORT_LIMITS.keySet(), Set.copyOf(rows.stream().map(row -> row.get(0).replace("`", "")).toList()));
     }
 
-    /** The figure a limit's refusal carries for a case's text: the end of its range the value is past. */
-    private static long limitBound(Limit limit, String text) {
+    /**
+     * The figure a limit's refusal carries for a case's text: the end of its range the value is past, of
+     * {@code uint64}'s the upper as its bits, -1.
+     */
+    private static long limitBound(Limit limit, Case c) {
+        String text = c.input();
+        boolean unsigned = c.format().equals("uint64");
         return switch (limit) {
-            case RANGE -> text.startsWith("-") ? Long.MIN_VALUE : Long.MAX_VALUE;
+            case RANGE -> text.startsWith("-") ? (unsigned ? 0 : Long.MIN_VALUE) : (unsigned ? -1 : Long.MAX_VALUE);
             case EXPONENT -> text.toLowerCase(Locale.ROOT).contains("e-") ? -6_176 : 6_144;
             case WIDTH -> 32;
         };
     }
 
     /** The figure a constraint's refusal carries for a case: its length's, or -1. */
-    private static int constraintBound(Case c, Constraint constraint) {
+    private static long constraintBound(Case c, Constraint constraint) {
         return switch (constraint) {
             case MIN_LENGTH -> HubSuite.integer(c.option("min_length"));
             case MAX_LENGTH -> c.option("max_length") == null ? 128 : HubSuite.integer(c.option("max_length"));
             case MAX_INTEGER_DIGITS -> HubSuite.integer(c.option("max_integer_digits"));
+            case SIZE -> size(c).bits();
             case REFUSE_OVERFLOW, MIN, EXCLUSIVE_MIN, MAX, EXCLUSIVE_MAX, MULTIPLE_OF, REFUSE_SUBNORMAL,
                     REFUSE_NEGATIVE_ZERO -> -1;
         };
@@ -432,12 +469,19 @@ class HubVectorsTest {
         final Enum<?> refusal;
         final int index;
         final long bound;
+        /** A size's signedness, and false for any other refusal. */
+        final boolean signed;
 
         Answered(Enum<?> refusal, int index, long bound) {
+            this(refusal, index, bound, false);
+        }
+
+        Answered(Enum<?> refusal, int index, long bound, boolean signed) {
             super(null, null, false, false);
             this.refusal = refusal;
             this.index = index;
             this.bound = bound;
+            this.signed = signed;
         }
     }
 
@@ -451,6 +495,11 @@ class HubVectorsTest {
             @Override
             public T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound) {
                 throw new Answered(constraint, -1, bound);
+            }
+
+            @Override
+            public T size(CharSequence text, int begin, int end, IntegerSize size) {
+                throw new Answered(Constraint.SIZE, -1, size.bits(), size.signed());
             }
 
             @Override
@@ -488,12 +537,17 @@ class HubVectorsTest {
         bound(c, "max", builder::max);
         bound(c, "exclusive_max", builder::exclusiveMax);
         bound(c, "multiple_of", builder::multipleOf);
+        if (c.option("size") != null) {
+            builder.size(size(c));
+        }
         NumberParser parser;
         try {
             parser = builder.build();
         } catch (IllegalArgumentException e) {
             if (c.refused() == null || !c.refused().options()) {
                 differences.add("building the parser was refused: " + e.getMessage());
+            } else if (INTEGER_FORMATS.contains(c.format())) {
+                formatReads(c, text, buffer, from, to, v -> v, differences);
             }
             return;
         }
@@ -512,6 +566,15 @@ class HubVectorsTest {
                     new Read("parseLong(String), bound refusal", () -> refusing.parseLong(text), 0),
                     new Read("parseLong(String, from, to), bound refusal",
                             () -> refusing.parseLong(buffer, from, to), from));
+            case "uint64" -> List.of(
+                    new Read("parseUnsignedLong(String)", () -> parser.parseUnsignedLong(text), 0),
+                    new Read("parseUnsignedLong(CharBuffer)", () -> parser.parseUnsignedLong(CharBuffer.wrap(text)),
+                            0),
+                    new Read("parseUnsignedLong(String, from, to)",
+                            () -> parser.parseUnsignedLong(buffer, from, to), from),
+                    new Read("parseUnsignedLong(String), bound refusal", () -> refusing.parseUnsignedLong(text), 0),
+                    new Read("parseUnsignedLong(String, from, to), bound refusal",
+                            () -> refusing.parseUnsignedLong(buffer, from, to), from));
             case "binary64" -> List.of(
                     new Read("parseDouble(String)", () -> parser.parseDouble(text), 0),
                     new Read("parseDouble(CharBuffer)", () -> parser.parseDouble(CharBuffer.wrap(text)), 0),
@@ -561,9 +624,259 @@ class HubVectorsTest {
                     new Read("parseBigDecimal(String, from, to), bound refusal",
                             () -> refusing.parseBigDecimal(buffer, from, to), from));
         };
+        Function<Object, Object> view = c.format().equals("uint64") ? v -> Long.toUnsignedString((Long) v)
+                : HubVectorsTest::typedValue;
         for (Read read : reads) {
-            judge(c, read, HubVectorsTest::typedValue, differences);
+            judge(c, read, view, differences);
         }
+        if (INTEGER_FORMATS.contains(c.format())) {
+            formatReads(c, text, buffer, from, to, view, differences);
+        }
+    }
+
+    /** The formats of the suite an {@link IntegerFormat} reads too. */
+    private static final Set<String> INTEGER_FORMATS = Set.of("int64", "uint64", "integer");
+
+    /** The size a case's options give. */
+    private static IntegerSize size(Case c) {
+        Map<?, ?> size = (Map<?, ?>) c.option("size");
+        return new IntegerSize(HubSuite.longValue(size.get("bits")), (Boolean) size.get("signed"));
+    }
+
+    /** The options an {@link IntegerFormat} has, of a case of an integer read. */
+    private static final Set<String> FORMAT_OPTIONS = Set.of("allow_plus_sign", "allow_separators",
+            "allow_radix_prefixes", "allow_leading_zeros", "allow_integral_decimals", "min_length", "max_length",
+            "max_integer_digits", "min", "exclusive_min", "max", "exclusive_max", "multiple_of", "size");
+
+    /**
+     * A case of {@code int64}, {@code uint64} or {@code integer} asked of an {@link IntegerFormat} of its options, where
+     * the format's builder takes every one of them: each bound an integer. A case that refuses its options is asked of
+     * the builder, which must refuse to build. Any other is asked of the format's read of the case's type, whole and
+     * ranged, and its try read, which answer as the parser does; of {@code isValid} and {@code readString}, of an
+     * {@code integer}'s case, which judge a text as {@code readBigInteger} does; of the narrower reads by the value's
+     * range ({@link #narrower}); and of the write and its check of a value accepted, whose text reads back to it
+     * ({@link #writes}). A case the format answers otherwise than the parser by its own rule, which the README states,
+     * is counted apart: a bound past 1,024 digits, which the format takes as a {@code BigInteger} and refuses, where the
+     * parser takes {@code 1e8192} as a coefficient and an exponent; a zero bound of an exponent past 8,192, which the
+     * parser refuses and a {@code BigInteger} cannot be given; and {@code min} with {@code exclusive_min}, or
+     * {@code max} with {@code exclusive_max}, which the format builds and judges each of, where no parser is built.
+     */
+    private static void formatReads(Case c, String text, String buffer, int from, int to, Function<Object, Object> view,
+                                    List<String> differences) {
+        Map<String, Object> options = c.options() == null ? Map.of() : c.options();
+        if (!FORMAT_OPTIONS.containsAll(options.keySet())) {
+            return;
+        }
+        boolean refusesOptions = c.refused() != null && c.refused().options();
+        IntegerFormat.Builder builder = IntegerFormat.builder().allowPlusSign(on(c, "allow_plus_sign"))
+                .allowSeparators(on(c, "allow_separators")).allowRadixPrefixes(on(c, "allow_radix_prefixes"))
+                .allowLeadingZeros(on(c, "allow_leading_zeros")).allowIntegralDecimals(on(c, "allow_integral_decimals"));
+        if (c.option("min_length") != null) {
+            builder.minLength(HubSuite.longValue(c.option("min_length")));
+        }
+        if (c.option("max_length") != null) {
+            builder.maxLength(HubSuite.longValue(c.option("max_length")));
+        }
+        if (c.option("max_integer_digits") != null) {
+            builder.maxIntegerDigits(HubSuite.longValue(c.option("max_integer_digits")));
+        }
+        for (String bound : BOUNDS) {
+            if (c.option(bound) != null) {
+                BigDecimal value = new BigDecimal((String) c.option(bound));
+                BigInteger integer;
+                try {
+                    integer = value.toBigIntegerExact();
+                } catch (ArithmeticException e) {
+                    return;
+                }
+                // Past 1,024 digits the format refuses the bound, which a parser of a case that admits it takes; and
+                // a zero of an exponent past 8,192, which a parser refuses, is a BigInteger of no exponent.
+                if (!refusesOptions && integer.signum() != 0
+                        && (long) value.precision() - value.scale() > NumberConstraints.MOST_DIGITS
+                        || refusesOptions && integer.signum() == 0 && Math.abs(value.scale()) > 8_192) {
+                    parts++;
+                    return;
+                }
+                switch (bound) {
+                    case "min" -> builder.min(integer);
+                    case "exclusive_min" -> builder.exclusiveMin(integer);
+                    case "max" -> builder.max(integer);
+                    case "exclusive_max" -> builder.exclusiveMax(integer);
+                    default -> builder.multipleOf(integer);
+                }
+            }
+        }
+        if (c.option("size") != null) {
+            builder.size(size(c));
+        }
+        IntegerFormat format;
+        try {
+            format = builder.build();
+        } catch (IllegalArgumentException e) {
+            if (!refusesOptions) {
+                differences.add("building the IntegerFormat was refused: " + e.getMessage());
+            }
+            asked++;
+            refusedOptions++;
+            return;
+        }
+        if (refusesOptions) {
+            if (c.option("min") != null && c.option("exclusive_min") != null
+                    || c.option("max") != null && c.option("exclusive_max") != null) {
+                parts++;
+                return;
+            }
+            differences.add("the IntegerFormat was built, and the case refuses its options");
+            return;
+        }
+        asked++;
+        IntegerFormat f = format;
+        List<Read> reads = switch (c.format()) {
+            case "int64" -> List.of(new Read("IntegerFormat.readLong", () -> f.readLong(text), 0),
+                    new Read("IntegerFormat.readLong ranged", () -> f.readLong(buffer, from, to), from));
+            case "uint64" -> List.of(new Read("IntegerFormat.readUnsignedLong", () -> f.readUnsignedLong(text), 0),
+                    new Read("IntegerFormat.readUnsignedLong ranged", () -> f.readUnsignedLong(buffer, from, to),
+                            from));
+            default -> List.of(new Read("IntegerFormat.readBigInteger", () -> f.readBigInteger(text), 0),
+                    new Read("IntegerFormat.readBigInteger ranged", () -> f.readBigInteger(buffer, from, to), from));
+        };
+        for (Read read : reads) {
+            judge(c, read, view, differences);
+        }
+        Optional<?> quiet = switch (c.format()) {
+            case "int64" -> box(f.tryReadLong(buffer, from, to));
+            case "uint64" -> box(f.tryReadUnsignedLong(buffer, from, to));
+            default -> f.tryReadBigInteger(buffer, from, to);
+        };
+        if (quiet.isPresent() != (c.accepted() != null)) {
+            differences.add("IntegerFormat's try read " + (quiet.isPresent() ? "accepted" : "refused") + ", expected "
+                    + answer(c));
+        } else if (quiet.isPresent() && !Objects.equals(view.apply(quiet.get()), c.accepted())) {
+            differences.add(HubSuite.differs("IntegerFormat's try read", c.accepted(), view.apply(quiet.get())));
+        }
+        if (c.format().equals("integer")) {
+            same("IntegerFormat.isValid", f.isValid(buffer, from, to), c.accepted() != null, differences);
+            if (c.accepted() != null) {
+                same("IntegerFormat.readString", f.readString(buffer, from, to), text, differences);
+            } else {
+                judge(c, new Read("IntegerFormat.readString ranged", () -> f.readString(buffer, from, to), from), view,
+                        differences);
+            }
+        }
+        narrower(c, f, buffer, from, to, differences);
+        writes(c, f, differences);
+    }
+
+    /** The bounds, whose refusal of a value names no figure the narrower reads can be held to. */
+    private static final Set<String> VALUE_BOUNDS = Set.of("min", "exclusive_min", "max", "exclusive_max",
+            "multiple_of");
+
+    /**
+     * The reads of an {@code int64}'s case narrower than a {@code long}, {@code readInt}, {@code readShort} and
+     * {@code readByte}, and of a {@code uint64}'s, {@code readUnsignedInt}, each of the range: a value accepted within
+     * the type's range is answered, and one past it is the limit {@code RANGE} of the end it is past, at the number's
+     * start; a value past a {@code long} or an unsigned {@code long} is past the narrower type on the same side; and any
+     * other refusal is the case's, but a bound's, which judges a value the case does not state and is held by
+     * {@code HostTypeEdgeTest} instead.
+     */
+    private static void narrower(Case c, IntegerFormat f, String buffer, int from, int to, List<String> differences) {
+        if (c.format().equals("integer") || c.refused() != null && c.refused().constraint() != null
+                && VALUE_BOUNDS.contains(c.refused().constraint())) {
+            return;
+        }
+        record Type(String name, Supplier<Object> read, long least, long greatest, Function<Object, BigInteger> value) {
+        }
+        List<Type> types = c.format().equals("int64") ? List.of(
+                new Type("readInt", () -> f.readInt(buffer, from, to), Integer.MIN_VALUE, Integer.MAX_VALUE,
+                        v -> BigInteger.valueOf(((Number) v).longValue())),
+                new Type("readShort", () -> f.readShort(buffer, from, to), Short.MIN_VALUE, Short.MAX_VALUE,
+                        v -> BigInteger.valueOf(((Number) v).longValue())),
+                new Type("readByte", () -> f.readByte(buffer, from, to), Byte.MIN_VALUE, Byte.MAX_VALUE,
+                        v -> BigInteger.valueOf(((Number) v).longValue())))
+                : List.of(new Type("readUnsignedInt", () -> f.readUnsignedInt(buffer, from, to), 0, 0xffff_ffffL,
+                        v -> BigInteger.valueOf(Integer.toUnsignedLong((Integer) v))));
+        for (Type type : types) {
+            String name = "IntegerFormat." + type.name() + " ranged";
+            Long past = null;
+            if (c.accepted() != null) {
+                BigInteger value = new BigInteger((String) c.accepted());
+                if (value.compareTo(BigInteger.valueOf(type.least())) < 0) {
+                    past = type.least();
+                } else if (value.compareTo(BigInteger.valueOf(type.greatest())) > 0) {
+                    past = type.greatest();
+                }
+            } else if (c.refused().constraint() != null && PORT_LIMITS.get(c.refused().constraint()) == Limit.RANGE
+                    || c.refused().reason() != null && PORT_LIMITS.get(c.refused().reason()) == Limit.RANGE) {
+                long figure = limitBound(Limit.RANGE, c);
+                boolean below = c.format().equals("int64") ? figure < 0 : figure == 0;
+                past = below ? type.least() : type.greatest();
+            } else {
+                judge(c, new Read(name, type.read(), from), v -> v, differences);
+                continue;
+            }
+            String expected = past == null ? "value " + c.accepted() : "RANGE " + past + " at 0";
+            String actual;
+            try {
+                actual = "value " + type.value().apply(type.read().get());
+            } catch (NumberLimitException e) {
+                actual = e.limit() + " " + e.bound() + " at " + (e.index() - from);
+            } catch (NumberParserException e) {
+                actual = e.toString();
+            }
+            same(name, actual, expected, differences);
+        }
+    }
+
+    /**
+     * The write of a value a case accepts, of the case's type, and its check: where the write writes, the check is
+     * true and the text reads back to the value; where it refuses, the check is false and the refusal is a bound on the
+     * text's length or on its run of digits, the README's exceptions to the write rule, which {@code WriteRuleHoldsTest}
+     * holds to exactly their cases.
+     */
+    private static void writes(Case c, IntegerFormat f, List<String> differences) {
+        if (c.accepted() == null) {
+            return;
+        }
+        BigInteger value = new BigInteger((String) c.accepted());
+        StringBuilder sink = new StringBuilder();
+        boolean writable;
+        Supplier<BigInteger> back;
+        try {
+            switch (c.format()) {
+                case "int64" -> f.write(sink, value.longValueExact());
+                case "uint64" -> f.writeUnsigned(sink, value.longValue());
+                default -> f.write(sink, value);
+            }
+        } catch (NumberConstraintException e) {
+            if (e.constraint() != Constraint.MIN_LENGTH && e.constraint() != Constraint.MAX_LENGTH) {
+                differences.add("IntegerFormat's write refused " + e.constraint());
+            }
+            sink = null;
+        } catch (NumberSyntaxException e) {
+            if (e.reason() != Reason.CHARACTER) {
+                differences.add("IntegerFormat's write refused " + e.reason());
+            }
+            sink = null;
+        }
+        writable = switch (c.format()) {
+            case "int64" -> f.isWritable(value.longValueExact());
+            case "uint64" -> f.isWritableUnsigned(value.longValue());
+            default -> f.isWritable(value);
+        };
+        same("IntegerFormat's check of a write", writable, sink != null, differences);
+        if (sink != null) {
+            String written = sink.toString();
+            back = switch (c.format()) {
+                case "int64" -> () -> BigInteger.valueOf(f.readLong(written));
+                case "uint64" -> () -> NumberParser.unsigned(f.readUnsignedLong(written));
+                default -> () -> f.readBigInteger(written);
+            };
+            same("IntegerFormat's write read back", back.get(), value, differences);
+        }
+    }
+
+    private static Optional<Long> box(java.util.OptionalLong value) {
+        return value.isPresent() ? Optional.of(value.getAsLong()) : Optional.empty();
     }
 
     private static void length(Case c, String option, IntFunction<NumberGrammar.Builder> set) {
@@ -586,7 +899,10 @@ class HubVectorsTest {
         } catch (NumberParserException e) {
             switch (e) {
                 case NumberSyntaxException s -> refusal(c, name, s.reason(), s.index() - read.offset(), differences);
-                case NumberConstraintException k -> refusal(c, name, k.constraint(), -1, k.bound(), differences);
+                case NumberConstraintException k -> {
+                    refusal(c, name, k.constraint(), -1, k.bound(), differences);
+                    signedness(c, name, k.constraint(), k.signed(), differences);
+                }
                 case NumberLimitException l ->
                         refusal(c, name, l.limit(), l.index() < 0 ? -1 : l.index() - read.offset(), l.bound(),
                                 differences);
@@ -594,6 +910,9 @@ class HubVectorsTest {
             return;
         } catch (Answered a) {
             refusal(c, name, a.refusal, a.index < 0 ? -1 : a.index - read.offset(), a.bound, differences);
+            if (a.refusal instanceof Constraint k) {
+                signedness(c, name, k, a.signed, differences);
+            }
             return;
         } catch (RuntimeException e) {
             differences.add(name + " raised " + e + ", expected " + answer(c));
@@ -604,6 +923,15 @@ class HubVectorsTest {
             differences.add(name + " accepted " + HubSuite.describe(answered) + ", expected " + answer(c));
         } else if (!Objects.equals(answered, c.accepted())) {
             differences.add(HubSuite.differs(name + " read", c.accepted(), answered));
+        }
+    }
+
+    /** A refusal for a size carries its signedness, the case's; any other constraint's is false. */
+    private static void signedness(Case c, String name, Constraint constraint, boolean signed,
+                                   List<String> differences) {
+        boolean expected = constraint == Constraint.SIZE && size(c).signed();
+        if (signed != expected) {
+            differences.add(name + " refused " + constraint + " of signed " + signed + ", expected " + expected);
         }
     }
 
@@ -633,7 +961,7 @@ class HubVectorsTest {
                     && Objects.equals(Case.codePoints(c.input(), index), expected.index());
             case Constraint k -> limit == null && expected.constraint() != null
                     && k.name().equals(expected.constraint().toUpperCase(Locale.ROOT)) && bound == constraintBound(c, k);
-            case Limit l -> l == limit && bound == limitBound(l, c.input())
+            case Limit l -> l == limit && bound == limitBound(l, c)
                     && (expected.index() == null ? index < 0
                     : Objects.equals(Case.codePoints(c.input(), index), expected.index()));
             default -> false;
@@ -765,6 +1093,12 @@ class HubVectorsTest {
     private static void same(String name, boolean answered, boolean expected, List<String> differences) {
         if (answered != expected) {
             differences.add(name + " answered " + answered);
+        }
+    }
+
+    private static void same(String name, Object answered, Object expected, List<String> differences) {
+        if (!Objects.equals(answered, expected)) {
+            differences.add(HubSuite.differs(name, expected, answered));
         }
     }
 }

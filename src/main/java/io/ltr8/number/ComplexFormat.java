@@ -139,6 +139,11 @@ public final class ComplexFormat {
                     }
 
                     @Override
+                    public BigDecimal size(CharSequence text, int from, int to, IntegerSize size) {
+                        throw new AssertionError("a part is read with no size");
+                    }
+
+                    @Override
                     public BigDecimal limit(CharSequence text, int from, int to, Limit limit, long bound,
                                             int index) {
                         return PAST;

@@ -9,9 +9,9 @@ package io.ltr8.number;
  * {@code maxIntegerDigits} refuses the value given. It is a different type from
  * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
  * a text the read cannot take, and from {@link NumberLimitException}, which no option moves. It has no index.
- * {@link #constraint()} names the option and {@link #bound()} gives a length's figure; the message is for reading, and
- * may change. It states the option, and a length's figure, and holds nothing of the text or its value, so that a
- * refusal is safe to log.
+ * {@link #constraint()} names the option, {@link #bound()} gives a length's figure or a size's bits, and
+ * {@link #signed()} a size's signedness; the message is for reading, and may change. It states the option, and a
+ * length's or a size's figure, and holds nothing of the text or its value, so that a refusal is safe to log.
  */
 public final class NumberConstraintException extends NumberParserException {
 
@@ -67,11 +67,19 @@ public final class NumberConstraintException extends NumberParserException {
         REFUSE_SUBNORMAL,
 
         /** {@link FloatFormat.Builder#refuseNegativeZero} is on, and the value is a negative zero. */
-        REFUSE_NEGATIVE_ZERO
+        REFUSE_NEGATIVE_ZERO,
+
+        /**
+         * The value is outside {@link IntegerFormat.Builder#size}: an integer read or written of a format with a size.
+         * {@link #bound()} is the size's bits and {@link #signed()} its signedness. It names no end: a negative value
+         * is past the lower, and any other past the upper.
+         */
+        SIZE
     }
 
     private final Constraint constraint;
     private final long bound;
+    private final boolean signed;
 
     NumberConstraintException(Constraint constraint, long bound) {
         this(constraint, bound, switch (constraint) {
@@ -88,14 +96,28 @@ public final class NumberConstraintException extends NumberParserException {
                     + ", digits before its point once rounded";
             case REFUSE_SUBNORMAL -> "the value is a subnormal, which refuseSubnormal refuses";
             case REFUSE_NEGATIVE_ZERO -> "the value is a negative zero, which refuseNegativeZero refuses";
+            case SIZE -> "the value is outside the size, " + bound + " bits";
         });
     }
 
     /** {@code message} states how the text or its value breaks {@code constraint}, and nothing of either. */
     NumberConstraintException(Constraint constraint, long bound, String message) {
+        this(constraint, bound, false, message);
+    }
+
+    /** A value outside {@code size}: {@link Constraint#SIZE}, of its bits and its signedness. */
+    NumberConstraintException(IntegerSize size) {
+        this(Constraint.SIZE, size.bits(), size.signed(), "the value is outside the size, " + (size.signed()
+                ? "signed of " + size.bits() + " bits: -2^" + (size.bits() - 1) + " to 2^" + (size.bits() - 1)
+                        + " - 1"
+                : "unsigned of " + size.bits() + " bits: 0 to 2^" + size.bits() + " - 1"));
+    }
+
+    private NumberConstraintException(Constraint constraint, long bound, boolean signed, String message) {
         super(message);
         this.constraint = constraint;
         this.bound = bound;
+        this.signed = signed;
     }
 
     /** The option that refused the text or its value. */
@@ -107,11 +129,19 @@ public final class NumberConstraintException extends NumberParserException {
      * The figure {@link #constraint()} held the text or the value to: the grammar's {@code minLength} for
      * {@link Constraint#MIN_LENGTH} and its {@code maxLength} for {@link Constraint#MAX_LENGTH}, in code points or, of
      * an integer written out, in digits; a writer's {@code maxIntegerDigits} for {@link Constraint#MAX_INTEGER_DIGITS};
-     * and -1 for any other constraint, which has none. A {@code maxLength} of 1,024,
-     * the most it may be set to, is one no option can move further. A {@code long}, as a format's builder takes a
-     * length and as every refusal is handed one.
+     * the size's bits for {@link Constraint#SIZE}; and -1 for any other constraint, which has none. A
+     * {@code maxLength} of 1,024, the most it may be set to, is one no option can move further. A {@code long}, as a
+     * format's builder takes a length and as every refusal is handed one.
      */
     public long bound() {
         return bound;
+    }
+
+    /**
+     * Whether the size a value is outside is signed: of {@link Constraint#SIZE}, the size's signedness, which with
+     * {@link #bound()}, its bits, is the figure of that constraint; false for any other constraint, which has none.
+     */
+    public boolean signed() {
+        return signed;
     }
 }

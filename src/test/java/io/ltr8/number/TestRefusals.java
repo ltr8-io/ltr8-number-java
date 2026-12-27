@@ -9,7 +9,7 @@ import java.math.BigInteger;
 /**
  * Refusals for the tests that judge a kind and its figure alone: each is the refusal of all five formats, and hands
  * what it is given to three methods of the shape the refusals had before they were handed the format and the text, a
- * length as a constraint of its bound and any other constraint of -1.
+ * length as a constraint of its bound, a size as one of its bits, and any other constraint of -1.
  */
 final class TestRefusals {
 
@@ -43,6 +43,11 @@ final class TestRefusals {
         public RuntimeException bound(CharSequence text, int from, int to, IntegerFormat format, Constraint constraint,
                 BigInteger bound) {
             return constraint(text, from, to, constraint, -1);
+        }
+
+        @Override
+        public RuntimeException size(CharSequence text, int from, int to, IntegerFormat format, IntegerSize size) {
+            return constraint(text, from, to, Constraint.SIZE, (int) size.bits());
         }
 
         @Override
@@ -176,6 +181,12 @@ final class TestRefusals {
                 BigInteger bound) {
             handed(text);
             return constraint(constraint, -1);
+        }
+
+        @Override
+        public RuntimeException size(CharSequence text, IntegerFormat format, IntegerSize size) {
+            handed(text);
+            return constraint(Constraint.SIZE, (int) size.bits());
         }
 
         @Override

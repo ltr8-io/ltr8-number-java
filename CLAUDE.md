@@ -11,7 +11,8 @@ ltr8-unicode-units takes the JDK's answer itself; this library does not go round
 whole or as a range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`, `ComplexForm`),
 or a scan's end; `NumberForms` reads a form to its exact value. Five formats, each built by its own builder under one
 set of options, read a text straight to a host type and write the value back as text: `IntegerFormat` a `byte`, a
-`short`, an `int`, a `long` and a `BigInteger`; `DecimalFormat` a `BigDecimal`; `FloatFormat` a `float` and a
+`short`, an `int`, a `long`, a `BigInteger`, and an unsigned `long` and `int` as their bits, under an `IntegerSize`
+where given; `DecimalFormat` a `BigDecimal`; `FloatFormat` a `float` and a
 `double` of one IEEE 754 width, and a hex float; `RationalFormat` a `Rational`; and `ComplexFormat` a `Complex`. Each
 has `STANDARD`, the format of no option set, and nests its own `ReadRefusal` and `WriteRefusal`. `RationalValue` and
 `ComplexValue` make a caller's own type of the parts a read admits. `DecimalWriter` writes a `BigDecimal` to a number
@@ -251,7 +252,15 @@ Each is easy to break silently; the test that holds it is named.
   `HostTypeEdgeTest`). The one parting is the README's, of `allowIntegralDecimals` and `maxLength` above.
 - **A format's reads, writes and checks are found by their signatures**, one of each shape for each host type, so
   that a caller binds a field's type to its read and write without a name (`tie.TsonTieTest`,
-  `FormatWriteTest.eachHostTypeHasOneReadAndOneWriteOfEachPlainShape`).
+  `FormatWriteTest.eachHostTypeHasOneReadAndOneWriteOfEachPlainShape`). The unsigned reads and writes of a `long` and
+  an `int` share the signed ones' shapes, and are apart by `Unsigned` in their names alone, one of each shape too.
+- **An integer's size judges the value, as the constraint `SIZE`, on every read, check and write of every type**, after
+  the length, the form, the bounds on digits and `DECIMAL`, and before the type's range, the bounds and the step, in the
+  hub's order; a refusal from the digits alone is `SIZE` too, and a text past a `long` is judged from its digits with
+  nothing allocated. A size never reinterprets the bits of a signed read or write, and `build()` refuses a size outside
+  1 to 3,401 bits, a bound outside it, and bounds that leave no value inside it (`IntegerSizeTest`, `HubVectorsTest`;
+  the hub's rule, ltr8-io/ltr8-number#84). The library's exception carries the bits as `bound()` and the signedness as
+  `signed()`, and a format's refusal is handed the `IntegerSize`.
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, as the
   constraint `REFUSE_OVERFLOW`, after the text's form and before the bounds, and never a special value or a zero

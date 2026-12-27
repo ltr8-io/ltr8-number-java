@@ -38,7 +38,7 @@ class PublicSurfaceTest {
             Complex.class, NumberGrammar.class, NumberForms.class, NumberForm.class, RationalForm.class,
             ComplexForm.class, DecimalWriter.class, DecimalRounding.class, NumberParserException.class,
             NumberSyntaxException.class, NumberConstraintException.class, NumberLimitException.class,
-            NumberTextException.class);
+            NumberTextException.class, IntegerSize.class);
 
     /** {@code type} and each type nested in it, at any depth. */
     private static List<Class<?>> nested(Class<?> type) {
@@ -114,7 +114,7 @@ class PublicSurfaceTest {
         assertEquals(List.of("HALF_EVEN", "HALF_AWAY_FROM_ZERO"),
                 Arrays.stream(DecimalRounding.values()).map(Enum::name).toList());
         assertEquals(List.of("MIN_LENGTH", "MAX_LENGTH", "REFUSE_OVERFLOW", "MIN", "EXCLUSIVE_MIN", "MAX",
-                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS", "REFUSE_SUBNORMAL", "REFUSE_NEGATIVE_ZERO"),
+                "EXCLUSIVE_MAX", "MULTIPLE_OF", "MAX_INTEGER_DIGITS", "REFUSE_SUBNORMAL", "REFUSE_NEGATIVE_ZERO", "SIZE"),
                 Arrays.stream(NumberConstraintException.Constraint.values()).map(Enum::name).toList());
         assertEquals(List.of("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "NAN", "INFINITY"),
                 Arrays.stream(NumberSyntaxException.Reason.values()).map(Enum::name).toList());
@@ -142,10 +142,26 @@ class PublicSurfaceTest {
                                 .replace("io.ltr8.number.", "")).toList());
     }
 
+    /**
+     * The size of an integer is a record of its bits and its signedness, made by its two factories, and no class of the
+     * library's is serializable.
+     */
+    @Test
+    void theSizeIsARecordOfItsBitsAndItsSignedness() {
+        assertTrue(IntegerSize.class.isRecord());
+        assertEquals(List.of("bits long", "signed boolean"), Arrays.stream(IntegerSize.class.getRecordComponents())
+                .map(c -> c.getName() + " " + c.getType().getSimpleName()).toList());
+        assertEquals(Set.of("bits()", "signed()", "signed(long)", "unsigned(long)", "equals(Object)", "hashCode()",
+                "toString()"), publicMethods(IntegerSize.class));
+        assertFalse(java.io.Serializable.class.isAssignableFrom(IntegerSize.class));
+        assertEquals(new IntegerSize(8, true), IntegerSize.signed(8));
+        assertEquals(new IntegerSize(64, false), IntegerSize.unsigned(64));
+    }
+
     @Test
     void eachRefusalCarriesItsKindsDataAndTheLimitsItsFigure() {
         assertEquals(Set.of("reason()", "index()"), publicMethods(NumberSyntaxException.class));
-        assertEquals(Set.of("constraint()", "bound()"), publicMethods(NumberConstraintException.class));
+        assertEquals(Set.of("constraint()", "bound()", "signed()"), publicMethods(NumberConstraintException.class));
         assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
         assertEquals(Set.of(), publicMethods(NumberParserException.class));
         assertEquals(Set.of("reason()"), publicMethods(NumberTextException.class));

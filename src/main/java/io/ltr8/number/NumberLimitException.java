@@ -30,7 +30,10 @@ public final class NumberLimitException extends NumberParserException {
          * In a {@code long} read, the value is outside a {@code long}'s range, -2<sup>63</sup> to 2<sup>63</sup> - 1.
          * The bound is the end it is past, {@link Long#MIN_VALUE} or {@link Long#MAX_VALUE}, and the index is the
          * number's first character. In a read of {@link IntegerFormat} of a narrower integer, the range is that
-         * type's, and the bound the end of it, {@link Integer#MAX_VALUE} for an {@code int}.
+         * type's, and the bound the end of it, {@link Integer#MAX_VALUE} for an {@code int}. In an unsigned read, the
+         * lower end is 0, and the upper of {@link IntegerFormat#readUnsignedInt} is 4,294,967,295, 2<sup>32</sup> - 1;
+         * that of {@link IntegerFormat#readUnsignedLong}, 2<sup>64</sup> - 1, which no {@code long} holds, is given as
+         * its bits, -1.
          */
         RANGE,
 
@@ -61,12 +64,21 @@ public final class NumberLimitException extends NumberParserException {
         this.index = index;
     }
 
-    /** The type whose range ends at {@code bound}: a {@code long}'s, or a narrower read's. */
+    /**
+     * The type whose range ends at {@code bound}: a {@code long}'s, a narrower read's, or an unsigned read's, whose
+     * upper end past a {@code long} is given as its bits.
+     */
     private static String holder(long bound) {
-        return bound == Byte.MIN_VALUE || bound == Byte.MAX_VALUE ? "a byte"
+        return bound == 0 ? "an unsigned integer"
+                : bound == -1 ? "an unsigned long, 2^64 - 1 given as its bits,"
+                : bound == UNSIGNED_INT ? "an unsigned int"
+                : bound == Byte.MIN_VALUE || bound == Byte.MAX_VALUE ? "a byte"
                 : bound == Short.MIN_VALUE || bound == Short.MAX_VALUE ? "a short"
                 : bound == Integer.MIN_VALUE || bound == Integer.MAX_VALUE ? "an int" : "a long";
     }
+
+    /** The upper end of an unsigned {@code int}'s range, 2^32 - 1. */
+    private static final long UNSIGNED_INT = 0xffff_ffffL;
 
     /** The limit the value is past. */
     public Limit limit() {
@@ -75,7 +87,8 @@ public final class NumberLimitException extends NumberParserException {
 
     /**
      * The end of {@link #limit()}'s range the value is past: -6,176 or 6,144 for {@link Limit#EXPONENT}, and
-     * {@link Long#MIN_VALUE} or {@link Long#MAX_VALUE} for {@link Limit#RANGE}, or the end of a narrower integer's.
+     * {@link Long#MIN_VALUE} or {@link Long#MAX_VALUE} for {@link Limit#RANGE}, or the end of a narrower integer's, or
+     * of an unsigned one's: 0, 4,294,967,295, or -1, the bits of 2<sup>64</sup> - 1.
      */
     public long bound() {
         return bound;
