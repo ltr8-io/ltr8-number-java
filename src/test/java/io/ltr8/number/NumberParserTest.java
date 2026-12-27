@@ -79,6 +79,11 @@ class NumberParserTest {
         }
 
         @Override
+        public T size(CharSequence text, int begin, int end, IntegerSize size) {
+            return constraint(text, begin, end, Constraint.SIZE, (int) size.bits());
+        }
+
+        @Override
         public T limit(CharSequence text, int begin, int end, Limit limit, long bound, int index) {
             return record(text, begin, end, limit, index, bound);
         }

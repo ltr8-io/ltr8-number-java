@@ -36,6 +36,11 @@ import java.util.Optional;
  * -6,176 to 6,144, so {@code 1e6144} and {@code 1e-6176} are read, and {@code 1e6145} and {@code 1e-6177} refused with
  * {@link NumberLimitException.Limit#EXPONENT}, which no option moves. A zero is read whatever its exponent.
  *
+ * <p>An integer read, of a {@code long}, an unsigned {@code long} or a {@code BigInteger}, holds its value to the
+ * {@link Builder#size} where one is set, as {@link NumberConstraintException.Constraint#SIZE}: after the form,
+ * {@code SPECIAL_VALUE} and {@code DECIMAL}, and before the digits of a {@code BigInteger}, {@code RANGE}, the bounds
+ * and the step. A value of more digits than the size's ends have is refused before it is built.
+ *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
  * {@link NumberConstraintException.Constraint} it breaks. Each judges the exact value the text writes, whatever the
@@ -77,13 +82,15 @@ final class NumberParser {
     private final BigDecimal multipleOf;
     /** Null where no constraint is set, so that such a parser judges nothing. */
     private final NumberConstraints constraints;
+    /** Null where no size is set: an integer read judges its value by it, and no other read. */
+    private final SizeRange size;
     private final NumberRefusal<Long> longRefusal;
     private final NumberRefusal<Double> doubleRefusal;
     private final NumberRefusal<Float> floatRefusal;
     private final NumberRefusal<BigInteger> bigIntegerRefusal;
     private final NumberRefusal<BigDecimal> bigDecimalRefusal;
 
-    private NumberParser(Builder builder, NumberConstraints constraints) {
+    private NumberParser(Builder builder, NumberConstraints constraints, SizeRange size) {
         this.grammar = builder.grammar;
         this.integralDecimals = builder.integralDecimals;
         this.overflowRefused = builder.overflowRefused;
@@ -93,6 +100,7 @@ final class NumberParser {
         this.exclusiveMax = builder.exclusiveMax;
         this.multipleOf = builder.multipleOf;
         this.constraints = constraints;
+        this.size = size;
         this.longRefusal = builder.longRefusal;
         this.doubleRefusal = builder.doubleRefusal;
         this.floatRefusal = builder.floatRefusal;
@@ -137,6 +145,10 @@ final class NumberParser {
         return Optional.ofNullable(multipleOf);
     }
 
+    public Optional<IntegerSize> size() {
+        return size == null ? Optional.empty() : Optional.of(size.size);
+    }
+
     /**
      * The {@code long} {@code text} names, and otherwise what {@link Builder#longRefusal} answers, which by default
      * throws.
@@ -176,17 +188,125 @@ final class NumberParser {
             if (integral == null) {
                 return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
             }
+            if (size != null && !size.holdsIntegral(integral)) {
+                return refusal.size(text, begin, end, size.size);
+            }
             if (digits(integral) > 19 || integral.toBigInteger().bitLength() >= Long.SIZE) {
                 return refusal.limit(text, begin, end, Limit.RANGE, negative ? Long.MIN_VALUE : Long.MAX_VALUE, begin);
             }
             value = integral.longValue();
         } else if (m == OVERFLOW || !negative && m == Long.MIN_VALUE) {
+            // A size is judged before the range, from the digits, so that nothing is built to refuse the text.
+            if (size != null && !size.holdsDigits(text, s, end, radix, negative)) {
+                return refusal.size(text, begin, end, size.size);
+            }
             return refusal.limit(text, begin, end, Limit.RANGE, negative ? Long.MIN_VALUE : Long.MAX_VALUE, begin);
         } else {
             value = negative ? m : -m;
+            if (size != null && !size.holds(value)) {
+                return refusal.size(text, begin, end, size.size);
+            }
         }
         Constraint broken = constraints == null ? null : constraints.judge(value);
         return broken == null ? value : refusal.constraint(text, begin, end, broken, -1);
+    }
+
+    /** As {@link #parseUnsignedLong(CharSequence, int, int)}, of the whole of {@code text}. */
+    public long parseUnsignedLong(CharSequence text) {
+        return parseUnsignedLong(text, 0, length(text));
+    }
+
+    /**
+     * The unsigned integer {@code [begin, end)} of {@code text} names, 0 to 2<sup>64</sup> - 1, as its 64 bits in a
+     * {@code long}, so that 2<sup>64</sup> - 1 is -1; and otherwise what {@link Builder#longRefusal} answers. A
+     * negative value is past the range's lower end, whose figure is 0, and one past 2<sup>64</sup> - 1 past its upper,
+     * whose figure is that end's bits, -1; {@code -0} is 0. The bounds and the step judge the unsigned value.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public long parseUnsignedLong(CharSequence text, int begin, int end) {
+        NumberRefusal<Long> refusal = longRefusal;
+        int refused = scan(text, begin, end);
+        if (refused != NumberScanner.MATCH) {
+            return grammar.refuse(refusal, text, begin, end, refused);
+        }
+        boolean negative = NumberScanner.charAt(text, begin) == '-';
+        int s = digitsBegin(text, begin);
+        if (isSpecial(text, s)) {
+            return refusal.syntax(text, begin, end, Reason.SPECIAL_VALUE, begin);
+        }
+        int radix = radix(text, s, end, grammar);
+        if (radix != 10) {
+            s += 2;
+        }
+        long m = negatedMagnitude(text, s, end, radix);
+        long bits;
+        if (m == STOPPED || m == OVERFLOW && radix == 10 && marker(text, s, end) < end) {
+            BigDecimal integral = integral(text, begin, end);
+            if (integral == null) {
+                return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
+            }
+            if (size != null && !size.holdsIntegral(integral)) {
+                return refusal.size(text, begin, end, size.size);
+            }
+            if (integral.signum() < 0) {
+                return refusal.limit(text, begin, end, Limit.RANGE, 0, begin);
+            }
+            if (digits(integral) > 20 || integral.toBigInteger().bitLength() > Long.SIZE) {
+                return refusal.limit(text, begin, end, Limit.RANGE, -1, begin);
+            }
+            bits = integral.toBigInteger().longValue();
+        } else if (m == OVERFLOW) {
+            if (size != null && !size.holdsDigits(text, s, end, radix, negative)) {
+                return refusal.size(text, begin, end, size.size);
+            }
+            bits = negative ? 0 : unsignedBits(text, s, end, radix);
+            if (bits == 0) {
+                return refusal.limit(text, begin, end, Limit.RANGE, negative ? 0 : -1, begin);
+            }
+        } else if (negative && m != 0) {
+            return size != null && !size.holds(m) ? refusal.size(text, begin, end, size.size)
+                    : refusal.limit(text, begin, end, Limit.RANGE, 0, begin);
+        } else {
+            // The magnitude, 2^63 at most: Long.MIN_VALUE's negation is its own bits, 2^63.
+            bits = -m;
+        }
+        if (size != null && !size.holdsUnsigned(bits)) {
+            return refusal.size(text, begin, end, size.size);
+        }
+        Constraint broken = constraints == null ? null
+                : bits >= 0 ? constraints.judge(bits) : constraints.judge(new BigDecimal(unsigned(bits)));
+        return broken == null ? bits : refusal.constraint(text, begin, end, broken, -1);
+    }
+
+    /** The unsigned value of {@code bits}, 0 to 2^64 - 1. */
+    static BigInteger unsigned(long bits) {
+        BigInteger low = BigInteger.valueOf(bits & Long.MAX_VALUE);
+        return bits < 0 ? low.setBit(Long.SIZE - 1) : low;
+    }
+
+    /**
+     * The bits of the unsigned magnitude of the digits {@code [from, end)} in {@code radix}, separators skipped, which
+     * is 2^63 or more; 0 where it is past 2^64 - 1, which no such magnitude is.
+     */
+    private static long unsignedBits(CharSequence text, int from, int end, int radix) {
+        long most = Long.divideUnsigned(-1L, radix);
+        long result = 0;
+        for (int i = from; i < end; i++) {
+            char c = NumberScanner.charAt(text, i);
+            if (c == '_') {
+                continue;
+            }
+            if (Long.compareUnsigned(result, most) > 0) {
+                return 0;
+            }
+            long next = result * radix + digit(c);
+            if (Long.compareUnsigned(next, result * radix) < 0) {
+                return 0;
+            }
+            result = next;
+        }
+        return result;
     }
 
     /**
@@ -406,6 +526,9 @@ final class NumberParser {
             if (integral == null) {
                 return refusal.syntax(text, begin, end, Reason.DECIMAL, marker(text, s, end));
             }
+            if (size != null && !size.holdsIntegral(integral)) {
+                return refusal.size(text, begin, end, size.size);
+            }
             if (digits(integral) > grammar.maxLength) {
                 return grammar.refuse(refusal, text, begin, end, NumberGrammar.TOO_MANY_DIGITS);
             }
@@ -415,10 +538,16 @@ final class NumberParser {
         if (m == OVERFLOW || !negative && m == Long.MIN_VALUE) {
             BigInteger value = radix == 10 ? new BigInteger(string(text, begin, end))
                     : signed(text, s, end, radix, negative);
+            if (size != null && !size.holds(value)) {
+                return refusal.size(text, begin, end, size.size);
+            }
             Constraint broken = constraints == null ? null : constraints.judge(new BigDecimal(value));
             return broken == null ? value : refusal.constraint(text, begin, end, broken, -1);
         }
         long value = negative ? m : -m;
+        if (size != null && !size.holds(value)) {
+            return refusal.size(text, begin, end, size.size);
+        }
         Constraint broken = constraints == null ? null : constraints.judge(value);
         return broken == null ? BigInteger.valueOf(value) : refusal.constraint(text, begin, end, broken, -1);
     }
@@ -768,6 +897,7 @@ final class NumberParser {
         private BigDecimal max;
         private BigDecimal exclusiveMax;
         private BigDecimal multipleOf;
+        private IntegerSize size;
         private NumberRefusal<Long> longRefusal = NumberRefusal.throwing();
         private NumberRefusal<Double> doubleRefusal = NumberRefusal.throwing();
         private NumberRefusal<Float> floatRefusal = NumberRefusal.throwing();
@@ -832,6 +962,17 @@ final class NumberParser {
         }
 
         /**
+         * The size an integer read holds its value to, {@link Constraint#SIZE} where it is outside it: judged after
+         * the form, {@code SPECIAL_VALUE} and {@code DECIMAL}, and before a {@code BigInteger} read's digits,
+         * {@link Limit#RANGE}, the bounds and the step. A {@code double}, {@code float} or {@code BigDecimal} read
+         * takes it and reads as with none.
+         */
+        public Builder size(IntegerSize size) {
+            this.size = Objects.requireNonNull(size, "size");
+            return this;
+        }
+
+        /**
          * What {@link NumberParser#parseLong} answers, whole or ranged, in place of a {@code long} it refuses. The read
          * unboxes what it returns.
          */
@@ -879,10 +1020,17 @@ final class NumberParser {
          *         {@value NumberConstraints#MOST_EXPONENT}; where {@code min} and {@code exclusiveMin} are both
          *         set, or {@code max} and {@code exclusiveMax}; where {@code multipleOf} is not greater than zero; or
          *         where the options admit no value: the lower bound greater than the upper, the two one value and
-         *         either exclusive, or no multiple of {@code multipleOf} between them
+         *         either exclusive, or no multiple of {@code multipleOf} between them; where the size's bits are 0 or
+         *         below, or above 3,401; or where a bound lies outside the size's range, or the bounds and the size
+         *         leave no value, or no multiple of {@code multipleOf}, between them
          */
         public NumberParser build() {
-            return new NumberParser(this, NumberConstraints.of(min, exclusiveMin, max, exclusiveMax, multipleOf));
+            NumberConstraints constraints = NumberConstraints.of(min, exclusiveMin, max, exclusiveMax, multipleOf);
+            SizeRange range = size == null ? null : SizeRange.of(size);
+            if (range != null) {
+                range.requireCoherent(min, exclusiveMin, max, exclusiveMax, multipleOf);
+            }
+            return new NumberParser(this, constraints, range);
         }
     }
 }

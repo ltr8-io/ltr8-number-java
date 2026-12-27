@@ -112,7 +112,13 @@ class WriteRuleHoldsTest {
                         v -> writing((s, x) -> f.write(s, (long) x), v), v -> f.isWritable((long) v), f::readLong,
                         v -> v),
                 new Pair(name + " int", digitBound, t -> boxed(f.tryReadInt(t)),
-                        v -> writing((s, x) -> f.write(s, (int) x), v), v -> f.isWritable((int) v), f::readInt, v -> v));
+                        v -> writing((s, x) -> f.write(s, (int) x), v), v -> f.isWritable((int) v), f::readInt, v -> v),
+                new Pair(name + " unsigned long", digitBound, t -> boxed(f.tryReadUnsignedLong(t)),
+                        v -> writing((s, x) -> f.writeUnsigned(s, (long) x), v), v -> f.isWritableUnsigned((long) v),
+                        f::readUnsignedLong, v -> v),
+                new Pair(name + " unsigned int", digitBound, t -> boxed(f.tryReadUnsignedInt(t)),
+                        v -> writing((s, x) -> f.writeUnsigned(s, (int) x), v), v -> f.isWritableUnsigned((int) v),
+                        f::readUnsignedInt, v -> v));
     }
 
     private static List<Pair> decimals(String name, DecimalFormat f, boolean digitBound) {
@@ -170,6 +176,11 @@ class WriteRuleHoldsTest {
                 .allowIntegralDecimals(true).maxIntegerDigits(4).build(), true));
         pairs.addAll(integers("integer lengths", IntegerFormat.builder().allowPlusSign(true).allowLeadingZeros(true)
                 .allowSeparators(true).minLength(3).maxLength(6).build(), false));
+        pairs.addAll(integers("integer signed size", IntegerFormat.builder().allowRadixPrefixes(true)
+                .allowIntegralDecimals(true).size(IntegerSize.signed(16)).build(), false));
+        pairs.addAll(integers("integer unsigned size", IntegerFormat.builder().allowRadixPrefixes(true)
+                .allowIntegralDecimals(true).size(IntegerSize.unsigned(64)).max(new BigInteger("18446744073709551000"))
+                .build(), false));
         pairs.addAll(decimals("decimal standard", DecimalFormat.STANDARD, false));
         pairs.addAll(decimals("decimal lenient", DecimalFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
                 .allowSeparators(true).allowLeadingZeros(true).build(), false));

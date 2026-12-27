@@ -15,6 +15,7 @@ final class Parsers {
         parser.max().ifPresent(builder::max);
         parser.exclusiveMax().ifPresent(builder::exclusiveMax);
         parser.multipleOf().ifPresent(builder::multipleOf);
+        parser.size().ifPresent(builder::size);
         return builder;
     }
 }

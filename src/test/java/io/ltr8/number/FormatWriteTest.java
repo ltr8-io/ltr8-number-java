@@ -1127,15 +1127,28 @@ class FormatWriteTest {
         return all;
     }
 
+    /**
+     * The unsigned reads and writes of an {@code int} and a {@code long}, of ltr8-io/ltr8-number#84: each read and its
+     * try read named {@code readUnsigned} and {@code tryReadUnsigned} and the type's name, the writes
+     * {@code writeUnsigned}, and their checks {@code isWritableUnsigned}.
+     */
+    private static final Set<String> UNSIGNED = Set.of("int readUnsignedInt(CharSequence)",
+            "int readUnsignedInt(CharSequence, int, int)", "long readUnsignedLong(CharSequence)",
+            "long readUnsignedLong(CharSequence, int, int)", "OptionalInt tryReadUnsignedInt(CharSequence)",
+            "OptionalInt tryReadUnsignedInt(CharSequence, int, int)", "OptionalLong tryReadUnsignedLong(CharSequence)",
+            "OptionalLong tryReadUnsignedLong(CharSequence, int, int)", "void writeUnsigned(StringBuilder, int)",
+            "void writeUnsigned(StringBuilder, long)", "boolean isWritableUnsigned(int)",
+            "boolean isWritableUnsigned(long)");
+
     @Test
     void eachFormatReadsAndWritesItsFamilysTypesByOneRule() {
-        assertEquals(union(union(union(reads("byte", "short", "int", "long", "BigInteger"),
+        assertEquals(union(union(union(union(reads("byte", "short", "int", "long", "BigInteger"),
                 Set.of("void write(StringBuilder, byte)", "void write(StringBuilder, short)",
                         "void write(StringBuilder, int)", "void write(StringBuilder, long)",
                         "void write(StringBuilder, BigInteger)")), Set.of("Builder builder()")),
                 checks("OptionalInt Byte", "OptionalInt Short", "OptionalInt Int", "OptionalLong Long",
-                        "Optional BigInteger")), operations(IntegerFormat.class, checksOfValues("byte", "short", "int",
-                "long", "BigInteger")));
+                        "Optional BigInteger")), UNSIGNED), operations(IntegerFormat.class, checksOfValues("byte",
+                "short", "int", "long", "BigInteger")));
         assertEquals(union(union(reads("BigDecimal"), Set.of("void write(StringBuilder, BigDecimal)",
                 "Builder builder()")), checks("Optional BigDecimal")), operations(DecimalFormat.class,
                 checksOfValues("BigDecimal")));
@@ -1156,19 +1169,37 @@ class FormatWriteTest {
         }
     }
 
-    /** The public instance methods of {@code format} of the parameters {@code parameters} and the answer {@code type}. */
-    private static long ofShape(Class<?> format, Class<?> type, Class<?>... parameters) {
+    /**
+     * The public instance methods of {@code format} of the parameters {@code parameters} and the answer {@code type},
+     * among the unsigned ones, whose name holds {@code Unsigned}, where {@code unsigned}, and among the rest where not.
+     */
+    private static long ofShape(boolean unsigned, Class<?> format, Class<?> type, Class<?>... parameters) {
         return Arrays.stream(format.getMethods()).filter(m -> !Modifier.isStatic(m.getModifiers()))
+                .filter(m -> m.getName().contains("Unsigned") == unsigned)
                 .filter(m -> m.getReturnType() == type && Arrays.equals(m.getParameterTypes(), parameters)).count();
+    }
+
+    private static long ofShape(Class<?> format, Class<?> type, Class<?>... parameters) {
+        return ofShape(false, format, type, parameters);
     }
 
     /**
      * Each host type a format reads and writes has exactly one read and one write of each plain shape, so that a caller
      * binds them by signature alone: {@code (CharSequence)T}, {@code (CharSequence, int, int)T} and
-     * {@code (StringBuilder, T)void}. No other type is read in the plain shape, the check's {@code boolean} apart.
+     * {@code (StringBuilder, T)void}. No other type is read in the plain shape, the check's {@code boolean} apart. The
+     * unsigned reads and writes of an {@code int} and a {@code long} have the shapes of the signed ones, which no
+     * signature parts: they are apart by the rule of names, and of the methods whose name holds {@code Unsigned}, each
+     * shape is one.
      */
     @Test
     void eachHostTypeHasOneReadAndOneWriteOfEachPlainShape() {
+        for (Class<?> type : List.of(int.class, long.class)) {
+            assertEquals(1, ofShape(true, IntegerFormat.class, type, CharSequence.class), type::getName);
+            assertEquals(1, ofShape(true, IntegerFormat.class, type, CharSequence.class, int.class, int.class),
+                    type::getName);
+            assertEquals(1, ofShape(true, IntegerFormat.class, void.class, StringBuilder.class, type), type::getName);
+            assertEquals(1, ofShape(true, IntegerFormat.class, boolean.class, type), type::getName);
+        }
         java.util.Map<Class<?>, List<Class<?>>> hosts = java.util.Map.of(
                 IntegerFormat.class, List.of(byte.class, short.class, int.class, long.class, BigInteger.class,
                         String.class),
@@ -1184,6 +1215,7 @@ class FormatWriteTest {
                 assertEquals(1, ofShape(format, void.class, StringBuilder.class, type), name);
             }
             Set<Class<?>> read = Arrays.stream(format.getMethods()).filter(m -> !Modifier.isStatic(m.getModifiers()))
+                    .filter(m -> !m.getName().contains("Unsigned"))
                     .filter(m -> Arrays.equals(m.getParameterTypes(), new Class<?>[] {CharSequence.class}))
                     .map(Method::getReturnType).filter(t -> t != boolean.class && !t.getSimpleName().startsWith("Optional"))
                     .collect(Collectors.toSet());
@@ -1204,7 +1236,7 @@ class FormatWriteTest {
             integerBounds.add("Builder " + bound + "(BigInteger)");
         }
         assertEquals(union(union(shared, integerBounds), Set.of("Builder allowRadixPrefixes(boolean)",
-                "Builder allowIntegralDecimals(boolean)", "IntegerFormat build()")),
+                "Builder allowIntegralDecimals(boolean)", "Builder size(IntegerSize)", "IntegerFormat build()")),
                 surface(IntegerFormat.Builder.class));
         assertEquals(union(union(shared, fractions), Set.of("Builder min(BigDecimal)",
                 "Builder exclusiveMin(BigDecimal)", "Builder max(BigDecimal)", "Builder exclusiveMax(BigDecimal)",

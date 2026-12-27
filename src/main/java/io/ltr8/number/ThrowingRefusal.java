@@ -23,6 +23,11 @@ final class ThrowingRefusal implements NumberRefusal<Object> {
     }
 
     @Override
+    public Object size(CharSequence text, int begin, int end, IntegerSize size) {
+        throw new NumberConstraintException(size);
+    }
+
+    @Override
     public Object limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit, long bound,
                         int index) {
         throw new NumberLimitException(limit, bound, index);

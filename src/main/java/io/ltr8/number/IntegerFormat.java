@@ -20,10 +20,20 @@ import java.util.OptionalLong;
  * {@code [from, to)} of one. It reads RFC 8259's integer, {@code -} and digits with no leading zero, and what the
  * builder's switches add: a {@code +}, separators, a radix prefix, leading zeros, and with
  * {@link Builder#allowIntegralDecimals} a decimal whose value is an integer. A text of a length the options refuse is
- * refused first, then one that is no integer, then a value past the read's type, as the limit
+ * refused first, then one that is no integer, then a value outside the format's {@link Builder#size size}, as the
+ * constraint {@link NumberConstraintException.Constraint#SIZE}, then a value past the read's type, as the limit
  * {@link NumberLimitException.Limit#RANGE} whose bound is the end of that type's range it is past, and then a value
  * the bounds or the step refuse. A read of a {@code byte}, a {@code short}, an {@code int} or a {@code long} boxes
  * nothing, and refuses through the format's {@link ReadRefusal}.
+ *
+ * <p>{@link #readUnsignedLong} and {@link #readUnsignedInt} read an unsigned {@code long} and an unsigned {@code int},
+ * 0 to 2^64 - 1 and 0 to 2^32 - 1, and answer the value's bits in the signed type, as {@link Long#parseUnsignedLong}
+ * does: {@code 18446744073709551615} is {@code -1L}. {@link #writeUnsigned(StringBuilder, long)} and
+ * {@link #writeUnsigned(StringBuilder, int)} write such bits as the unsigned value, and {@code write} of the same
+ * {@code -1L} writes {@code -1}. The two of each shape are apart by their names alone: a caller that binds a read or a
+ * write by its parameters and its answer meets both, and tells them apart by the name or by a wrapper of its own. The
+ * size judges the value read, and no size changes what a signed read or write answers: under an unsigned size of 64
+ * bits {@code write(sink, -1L)} is refused {@code SIZE} and never writes {@code 18446744073709551615}.
  *
  * <p>A write appends the value's digits, and a {@code -} before a negative one, which every read of a type that holds
  * the value reads back to it. It refuses where such a read would refuse that text, through the format's
@@ -50,10 +60,14 @@ public final class IntegerFormat {
 
     private static final long LEAST_INT = Integer.MIN_VALUE;
     private static final long GREATEST_INT = Integer.MAX_VALUE;
+    /** The upper end of an unsigned {@code int}'s range, 2^32 - 1. */
+    private static final long GREATEST_UNSIGNED_INT = 0xffff_ffffL;
 
     private final NumberGrammar grammar;
     /** Null where no bound and no step is set, so that such a format judges nothing. */
     private final Bounds bounds;
+    /** Null where no size is set. */
+    private final SizeRange size;
     /** The format's read refusal, bound to it, as the parsers and the judging call it. */
     private final Formats.Refusals reads;
     /** The format's write refusal, bound to it. */
@@ -63,6 +77,8 @@ public final class IntegerFormat {
     private final NumberParser ints;
     private final NumberParser shorts;
     private final NumberParser bytes;
+    /** A parser of the same reading, whose unsigned read's refusal names an unsigned {@code int}'s range. */
+    private final NumberParser unsignedInts;
     /**
      * A parser of the same reading for the check and the try reads, whose refusal reports the verdict apart from the
      * value ({@link Formats#checking()}): one scan of a text, and none again for a refused text or the value 0.
@@ -92,6 +108,11 @@ public final class IntegerFormat {
         }
 
         @Override
+        public RuntimeException size(CharSequence text, int from, int to, IntegerFormat format, IntegerSize size) {
+            return Formats.THROWING.size(text, from, to, size);
+        }
+
+        @Override
         public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit,
                 long bound) {
             return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
@@ -114,6 +135,11 @@ public final class IntegerFormat {
                 BigInteger bound) {
             return Formats.THROWING.constraint(text, 0, 0, constraint);
         }
+
+        @Override
+        public RuntimeException size(CharSequence text, IntegerFormat format, IntegerSize size) {
+            return Formats.THROWING.size(text, 0, 0, size);
+        }
     };
 
     /**
@@ -125,27 +151,32 @@ public final class IntegerFormat {
     /** The options the format was built of, which no caller holds. */
     private final Builder options;
 
-    private IntegerFormat(Builder builder, NumberGrammar grammar, Bounds bounds) {
+    private IntegerFormat(Builder builder, NumberGrammar grammar, Bounds bounds, SizeRange size) {
         this.options = builder.copy();
         this.grammar = grammar;
         this.bounds = bounds;
+        this.size = size;
         this.reads = reads(builder.readRefusal);
         this.writes = writes(builder.writeRefusal);
-        this.longs = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .longRefusal(Formats.reading(reads)).bigIntegerRefusal(Formats.reading(reads)).build();
-        this.ints = narrower(builder, grammar, LEAST_INT, GREATEST_INT);
-        this.shorts = narrower(builder, grammar, Short.MIN_VALUE, Short.MAX_VALUE);
-        this.bytes = narrower(builder, grammar, Byte.MIN_VALUE, Byte.MAX_VALUE);
-        this.checks = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .longRefusal(Formats.checking()).bigIntegerRefusal(Formats.checking()).build();
-        this.written = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .bigIntegerRefusal(Formats.reading(writes)).build();
+        this.longs = parser(builder, grammar).longRefusal(Formats.reading(reads))
+                .bigIntegerRefusal(Formats.reading(reads)).build();
+        this.ints = parser(builder, grammar).longRefusal(Formats.narrowing(reads, LEAST_INT, GREATEST_INT)).build();
+        this.shorts = parser(builder, grammar).longRefusal(Formats.narrowing(reads, Short.MIN_VALUE, Short.MAX_VALUE))
+                .build();
+        this.bytes = parser(builder, grammar).longRefusal(Formats.narrowing(reads, Byte.MIN_VALUE, Byte.MAX_VALUE))
+                .build();
+        this.unsignedInts = parser(builder, grammar)
+                .longRefusal(Formats.narrowingUnsigned(reads, GREATEST_UNSIGNED_INT)).build();
+        this.checks = parser(builder, grammar).longRefusal(Formats.checking()).bigIntegerRefusal(Formats.checking())
+                .build();
+        this.written = parser(builder, grammar).bigIntegerRefusal(Formats.reading(writes)).build();
         this.integralDecimals = builder.integralDecimals;
     }
 
-    private NumberParser narrower(Builder builder, NumberGrammar grammar, long least, long greatest) {
-        return NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals)
-                .longRefusal(Formats.narrowing(reads, least, greatest)).build();
+    /** A parser of the grammar and the size, with no bound: the format judges the bounds itself, after the range. */
+    private static NumberParser.Builder parser(Builder builder, NumberGrammar grammar) {
+        NumberParser.Builder parser = NumberParser.builder(grammar).allowIntegralDecimals(builder.integralDecimals);
+        return builder.size == null ? parser : parser.size(builder.size);
     }
 
     /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
@@ -168,6 +199,11 @@ public final class IntegerFormat {
             @Override
             public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
                 return refusal.bound(text, from, to, IntegerFormat.this, constraint, option(constraint));
+            }
+
+            @Override
+            public RuntimeException size(CharSequence text, int from, int to, IntegerSize size) {
+                return refusal.size(text, from, to, IntegerFormat.this, size);
             }
 
             @Override
@@ -197,6 +233,11 @@ public final class IntegerFormat {
             @Override
             public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
                 return refusal.bound(text, IntegerFormat.this, constraint, option(constraint));
+            }
+
+            @Override
+            public RuntimeException size(CharSequence text, int from, int to, IntegerSize size) {
+                return refusal.size(text, IntegerFormat.this, size);
             }
 
             @Override
@@ -287,6 +328,11 @@ public final class IntegerFormat {
         return Optional.ofNullable(options.multipleOf);
     }
 
+    /** The size every value admitted is within, where given: as {@link Builder#size} was given. */
+    public Optional<IntegerSize> size() {
+        return Optional.ofNullable(options.size);
+    }
+
     /** As {@link #readByte(CharSequence, int, int)}, of the whole of {@code text}. */
     public byte readByte(CharSequence text) {
         return readByte(text, 0, Formats.length(text));
@@ -359,6 +405,66 @@ public final class IntegerFormat {
     public long readLong(CharSequence text, int from, int to) {
         long value = longs.parseLong(text, from, to);
         Constraint broken = bounds == null ? null : bounds.judge(value);
+        if (broken != null) {
+            throw reads.constraint(text, from, to, broken);
+        }
+        return value;
+    }
+
+    /** As {@link #readUnsignedInt(CharSequence, int, int)}, of the whole of {@code text}. */
+    public int readUnsignedInt(CharSequence text) {
+        return readUnsignedInt(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The unsigned {@code int} {@code [from, to)} of {@code text} names, 0 to 4,294,967,295, as its 32 bits: so
+     * {@code 4294967295} is -1, as {@link Integer#toUnsignedLong} reads it back. A negative value is past the range's
+     * lower end, the limit {@link Limit#RANGE} of the figure 0, and {@code -0} is 0; one past 2<sup>32</sup> - 1 is
+     * past its upper end, of the figure 4,294,967,295. A value outside the format's size is refused
+     * {@link Constraint#SIZE} before the range is judged, so {@code -1} is that under an unsigned size. The bounds and
+     * the step judge the unsigned value. With
+     * {@code allowIntegralDecimals}, the grammar's {@code maxLength} holds the text alone, as {@link #readInt} does.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is past an unsigned {@code int}'s
+     *         range
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public int readUnsignedInt(CharSequence text, int from, int to) {
+        long value = unsignedInts.parseUnsignedLong(text, from, to);
+        if (Long.compareUnsigned(value, GREATEST_UNSIGNED_INT) > 0) {
+            throw reads.limit(text, from, to, Limit.RANGE, GREATEST_UNSIGNED_INT, from);
+        }
+        Constraint broken = bounds == null ? null : bounds.judge(value);
+        if (broken != null) {
+            throw reads.constraint(text, from, to, broken);
+        }
+        return (int) value;
+    }
+
+    /** As {@link #readUnsignedLong(CharSequence, int, int)}, of the whole of {@code text}. */
+    public long readUnsignedLong(CharSequence text) {
+        return readUnsignedLong(text, 0, Formats.length(text));
+    }
+
+    /**
+     * The unsigned {@code long} {@code [from, to)} of {@code text} names, 0 to 2<sup>64</sup> - 1, as its 64 bits: so
+     * {@code 18446744073709551615} is -1, as {@link Long#toUnsignedString(long)} writes it back. A negative value is
+     * past the range's lower end, the limit {@link Limit#RANGE} of the figure 0, and {@code -0} is 0; one past
+     * 2<sup>64</sup> - 1 is past its upper end, whose figure is that end's bits, -1, since no {@code long} holds the
+     * end. A value outside the format's size is refused {@link Constraint#SIZE} before the range is judged, so
+     * {@code -1} is that under an unsigned size. The bounds and the step judge the unsigned value. With
+     * {@code allowIntegralDecimals}, the grammar's
+     * {@code maxLength} holds the text alone, as {@link #readLong} does.
+     *
+     * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
+     *         {@link NumberParserException}, where the text is refused or its value is past an unsigned
+     *         {@code long}'s range
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public long readUnsignedLong(CharSequence text, int from, int to) {
+        long value = longs.parseUnsignedLong(text, from, to);
+        Constraint broken = bounds == null ? null : bounds.judgeUnsigned(value);
         if (broken != null) {
             throw reads.constraint(text, from, to, broken);
         }
@@ -566,6 +672,49 @@ public final class IntegerFormat {
         }
     }
 
+    /** As {@link #tryReadUnsignedInt(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalInt tryReadUnsignedInt(CharSequence text) {
+        return tryReadUnsignedInt(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readUnsignedInt(CharSequence, int, int)} answers, its 32 bits, and empty where it would refuse,
+     * with no exception made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalInt tryReadUnsignedInt(CharSequence text, int from, int to) {
+        try {
+            long value = checks.parseUnsignedLong(text, from, to);
+            return Long.compareUnsigned(value, GREATEST_UNSIGNED_INT) <= 0
+                    && (bounds == null || bounds.judge(value) == null) ? OptionalInt.of((int) value)
+                    : OptionalInt.empty();
+        } catch (Formats.Refused refused) {
+            return OptionalInt.empty();
+        }
+    }
+
+    /** As {@link #tryReadUnsignedLong(CharSequence, int, int)}, of the whole of {@code text}. */
+    public OptionalLong tryReadUnsignedLong(CharSequence text) {
+        return tryReadUnsignedLong(text, 0, Formats.length(text));
+    }
+
+    /**
+     * What {@link #readUnsignedLong(CharSequence, int, int)} answers, its 64 bits, and empty where it would refuse,
+     * with no exception made and no refusal called.
+     *
+     * @throws IndexOutOfBoundsException if the range is not within {@code text}
+     */
+    public OptionalLong tryReadUnsignedLong(CharSequence text, int from, int to) {
+        try {
+            long value = checks.parseUnsignedLong(text, from, to);
+            return bounds == null || bounds.judgeUnsigned(value) == null ? OptionalLong.of(value)
+                    : OptionalLong.empty();
+        } catch (Formats.Refused refused) {
+            return OptionalLong.empty();
+        }
+    }
+
     /** As {@link #tryReadBigInteger(CharSequence, int, int)}, of the whole of {@code text}. */
     public Optional<BigInteger> tryReadBigInteger(CharSequence text) {
         return tryReadBigInteger(text, 0, Formats.length(text));
@@ -663,6 +812,55 @@ public final class IntegerFormat {
         writeLong(Objects.requireNonNull(sink, "sink"), value, writes);
     }
 
+    /**
+     * Appends the digits of the unsigned value of {@code bits}, 0 to 4,294,967,295, to {@code sink}: so -1 is written
+     * {@code 4294967295}, which {@link #readUnsignedInt} reads back to -1. It refuses where that read would refuse the
+     * text, and the sink is then as it was. It is named apart from {@link #write(StringBuilder, int)}, which writes
+     * -1 as {@code -1}, since the two take the same types.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where a read would refuse the text or the value
+     * @throws NullPointerException if {@code sink} is null
+     */
+    public void writeUnsigned(StringBuilder sink, int bits) {
+        writeLong(Objects.requireNonNull(sink, "sink"), Integer.toUnsignedLong(bits), writes);
+    }
+
+    /**
+     * Appends the digits of the unsigned value of {@code bits}, 0 to 2<sup>64</sup> - 1, to {@code sink}: so -1 is
+     * written {@code 18446744073709551615}, which {@link #readUnsignedLong} reads back to -1. It refuses where that
+     * read would refuse the text, and the sink is then as it was. It is named apart from
+     * {@link #write(StringBuilder, long)}, which writes -1 as {@code -1}, since the two take the same types.
+     *
+     * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
+     *         {@link NumberParserException}, where a read would refuse the text or the value
+     * @throws NullPointerException if {@code sink} is null
+     */
+    public void writeUnsigned(StringBuilder sink, long bits) {
+        writeUnsignedLong(Objects.requireNonNull(sink, "sink"), bits, writes);
+    }
+
+    /**
+     * Whether {@link #writeUnsigned(StringBuilder, int)} would write {@code bits}: true exactly where it would, and
+     * false where its refusal would be called. No text is made, no refusal is called, and nothing is allocated.
+     */
+    public boolean isWritableUnsigned(int bits) {
+        return isWritable(Integer.toUnsignedLong(bits));
+    }
+
+    /**
+     * Whether {@link #writeUnsigned(StringBuilder, long)} would write {@code bits}: true exactly where it would, and
+     * false where its refusal would be called. No text is made, no refusal is called, and nothing is allocated.
+     */
+    public boolean isWritableUnsigned(long bits) {
+        try {
+            writeUnsignedLong(null, bits, Formats.QUIET);
+            return true;
+        } catch (Formats.Refused refused) {
+            return false;
+        }
+    }
+
     /** As {@link #isWritable(long)}. */
     public boolean isWritable(byte value) {
         return isWritable((long) value);
@@ -723,12 +921,51 @@ public final class IntegerFormat {
         if (refused != NumberScanner.MATCH) {
             throw Formats.refused(grammar, refusal, text, refused, length);
         }
+        if (size != null && !size.holds(value)) {
+            CharSequence spelled = Formats.spelled(refusal, value);
+            throw refusal.size(spelled, 0, spelled.length(), size.size);
+        }
         Constraint broken = bounds == null ? null : bounds.judge(value);
         if (broken != null) {
             throw Formats.constraint(refusal, Formats.spelled(refusal, value), broken);
         }
         if (sink != null) {
             sink.append(value);
+        }
+    }
+
+    /**
+     * The write of the unsigned value of {@code bits} through {@code refusal}, into {@code sink}, or into nothing where
+     * it is null. A value a {@code long} holds is the {@code long}'s write.
+     */
+    private void writeUnsignedLong(StringBuilder sink, long bits, Formats.Refusals refusal) {
+        if (bits >= 0) {
+            writeLong(sink, bits, refusal);
+            return;
+        }
+        // 2^63 or more: a tenth of it, which a long holds, and its last digit, so that nothing is made to write it.
+        long tenth = Long.divideUnsigned(bits, 10);
+        long last = Long.remainderUnsigned(bits, 10);
+        int digits = Formats.characters(tenth) + 1;
+        int refused = Formats.length(grammar, digits);
+        String text = null;
+        if (refused == NumberScanner.MATCH && grammar.digitBounds && digits > grammar.integerDigits) {
+            text = Long.toUnsignedString(bits);
+            refused = Formats.asRead(grammar, text);
+        }
+        if (refused != NumberScanner.MATCH) {
+            throw Formats.refused(grammar, refusal, text, refused, digits);
+        }
+        if (size != null && !size.holdsUnsigned(bits)) {
+            CharSequence spelled = refusal.spells() ? Long.toUnsignedString(bits) : "";
+            throw refusal.size(spelled, 0, spelled.length(), size.size);
+        }
+        Constraint broken = bounds == null ? null : bounds.judgeUnsigned(bits);
+        if (broken != null) {
+            throw Formats.constraint(refusal, refusal.spells() ? Long.toUnsignedString(bits) : "", broken);
+        }
+        if (sink != null) {
+            sink.append(tenth).append(last);
         }
     }
 
@@ -764,6 +1001,9 @@ public final class IntegerFormat {
         }
         if (refused != NumberScanner.MATCH) {
             throw Formats.refused(grammar, refusal, text, refused, text.length());
+        }
+        if (size != null && !size.holds(value)) {
+            throw refusal.size(text, 0, text.length(), size.size);
         }
         Constraint broken = bounds == null ? null : value.bitLength() < Long.SIZE ? bounds.judge(value.longValue())
                 : bounds.judge(value);
@@ -842,6 +1082,44 @@ public final class IntegerFormat {
             return null;
         }
 
+        /**
+         * The first constraint the unsigned value of {@code bits}, 0 to 2^64 - 1, breaks, or null. A value of 2^63 or
+         * more is above every option a {@code long} holds, and is compared with a wider one by its bits, so that this
+         * allocates nothing.
+         */
+        Constraint judgeUnsigned(long bits) {
+            if (bits >= 0) {
+                return judge(bits);
+            }
+            if (min != null && above(min, bits) > 0) {
+                return Constraint.MIN;
+            }
+            if (exclusiveMin != null && above(exclusiveMin, bits) >= 0) {
+                return Constraint.EXCLUSIVE_MIN;
+            }
+            if (max != null && above(max, bits) < 0) {
+                return Constraint.MAX;
+            }
+            if (exclusiveMax != null && above(exclusiveMax, bits) <= 0) {
+                return Constraint.EXCLUSIVE_MAX;
+            }
+            if (step == null) {
+                return null;
+            }
+            // A step below 2^64 that is 2^63 or more divides such a value only where it is the value.
+            boolean multiple = fits(step) ? Long.remainderUnsigned(bits, stepLong) == 0
+                    : step.bitLength() == Long.SIZE && step.longValue() == bits;
+            return multiple ? null : Constraint.MULTIPLE_OF;
+        }
+
+        /** The sign of {@code option} less the unsigned value of {@code bits}, which is 2^63 or more. */
+        private static int above(BigInteger option, long bits) {
+            if (option.signum() < 0 || fits(option)) {
+                return -1;
+            }
+            return option.bitLength() > Long.SIZE ? 1 : Long.compareUnsigned(option.longValue(), bits);
+        }
+
         Constraint judge(BigInteger value) {
             if (min != null && value.compareTo(min) < 0) {
                 return Constraint.MIN;
@@ -898,9 +1176,19 @@ public final class IntegerFormat {
                 BigInteger bound);
 
         /**
+         * The exception for {@code [from, to)} of {@code text}, whose value is outside the format's
+         * {@link Builder#size}, the constraint {@link Constraint#SIZE}: {@code size} is that option, its bits and its
+         * signedness. It is judged after the form and before the range of the type read, the bounds and the step, so
+         * that a value past the size and past an {@code int} is refused here by {@link #readInt}.
+         */
+        RuntimeException size(CharSequence text, int from, int to, IntegerFormat format, IntegerSize size);
+
+        /**
          * The exception for {@code [from, to)} of {@code text}, whose value is past the range of the type read, the
          * limit {@link Limit#RANGE}, which no option moves: {@code bound} is the end of that range it is past,
-         * {@link Integer#MAX_VALUE} for an {@code int}. The library's exception names {@code from} as its index.
+         * {@link Integer#MAX_VALUE} for an {@code int}, 0 for an unsigned type's lower end, 4,294,967,295 for an
+         * unsigned {@code int}'s upper, and -1, the bits of 2<sup>64</sup> - 1, for an unsigned {@code long}'s. The
+         * library's exception names {@code from} as its index.
          */
         RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format, Limit limit, long bound);
 
@@ -943,6 +1231,13 @@ public final class IntegerFormat {
          */
         RuntimeException bound(CharSequence text, IntegerFormat format, Constraint constraint, BigInteger bound);
 
+        /**
+         * The exception for {@code text}, whose value is outside the format's {@link Builder#size}, as
+         * {@link ReadRefusal#size} is handed it: {@code size} is that option. Of an unsigned write, {@code text} is the
+         * unsigned value's digits.
+         */
+        RuntimeException size(CharSequence text, IntegerFormat format, IntegerSize size);
+
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static WriteRefusal throwing() {
             return THROWING_WRITE;
@@ -969,6 +1264,7 @@ public final class IntegerFormat {
         private BigInteger max;
         private BigInteger exclusiveMax;
         private BigInteger multipleOf;
+        private IntegerSize size;
         private ReadRefusal readRefusal = ReadRefusal.throwing();
         private WriteRefusal writeRefusal = WriteRefusal.throwing();
 
@@ -991,6 +1287,7 @@ public final class IntegerFormat {
             copy.max = max;
             copy.exclusiveMax = exclusiveMax;
             copy.multipleOf = multipleOf;
+            copy.size = size;
             copy.readRefusal = readRefusal;
             copy.writeRefusal = writeRefusal;
             return copy;
@@ -1102,6 +1399,20 @@ public final class IntegerFormat {
             return this;
         }
 
+        /**
+         * The size every value read or written is within, {@link IntegerSize#signed(long)} or
+         * {@link IntegerSize#unsigned(long)}, of 1 to 3,401 bits; unset until given, and while unset no value is held
+         * to one. A value outside it is refused {@link Constraint#SIZE}, through {@link ReadRefusal#size} and
+         * {@link WriteRefusal#size}, after the text's length, its form and the bounds on digits, and before the range of
+         * the type read, the bounds and the step. It judges the value and not the bits of a text: {@code 0xff} is 255,
+         * and {@code -1} is outside every unsigned size. It changes no answer of a value within it, and a read of a
+         * type narrower than the size meets that type's range as it does with none.
+         */
+        public Builder size(IntegerSize size) {
+            this.size = Objects.requireNonNull(size, "size");
+            return this;
+        }
+
         /** What a read throws in place of a value it refuses. */
         public Builder readRefusal(ReadRefusal refusal) {
             readRefusal = Objects.requireNonNull(refusal, "refusal");
@@ -1119,7 +1430,9 @@ public final class IntegerFormat {
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
          *         ({@link NumberGrammar.Builder#build()}), where a bound or the step has more than 1,024 digits, where
-         *         {@code multipleOf} is not greater than zero, or where the options admit no value
+         *         {@code multipleOf} is not greater than zero, where the options admit no value, where the size's bits
+         *         are 0 or below, or above 3,401, where a bound, exclusive or not, lies outside the size's range, or
+         *         where the bounds and the size leave no value, or no multiple of the step, between them
          */
         public IntegerFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
@@ -1129,7 +1442,12 @@ public final class IntegerFormat {
             if (integerDigits != null) {
                 grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));
             }
+            SizeRange range = size == null ? null : SizeRange.of(size);
             Formats.step(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax), decimal(multipleOf));
+            if (range != null) {
+                range.requireCoherent(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax),
+                        decimal(multipleOf));
+            }
             BigInteger least = tighter(min, exclusiveMin == null ? null : exclusiveMin.add(BigInteger.ONE), 1);
             BigInteger greatest = tighter(max, exclusiveMax == null ? null : exclusiveMax.subtract(BigInteger.ONE), -1);
             if (least != null && greatest != null && least.compareTo(greatest) > 0) {
@@ -1137,7 +1455,7 @@ public final class IntegerFormat {
             }
             Bounds bounds = min == null && exclusiveMin == null && max == null && exclusiveMax == null
                     && multipleOf == null ? null : new Bounds(min, exclusiveMin, max, exclusiveMax, multipleOf);
-            return new IntegerFormat(this, grammar.build(), bounds);
+            return new IntegerFormat(this, grammar.build(), bounds, range);
         }
 
         private static BigInteger tighter(BigInteger a, BigInteger b, int sign) {

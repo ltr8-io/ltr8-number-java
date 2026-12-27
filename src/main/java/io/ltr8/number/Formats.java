@@ -35,6 +35,15 @@ final class Formats {
         RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index);
 
         /**
+         * A value outside {@code size}, the constraint {@link Constraint#SIZE}, of an integer format alone: the
+         * library's own is its {@link NumberConstraintException} of the size's figure, and an integer format's refusal
+         * hands it on with the format.
+         */
+        default RuntimeException size(CharSequence text, int from, int to, IntegerSize size) {
+            return new NumberConstraintException(size);
+        }
+
+        /**
          * A value no text of the format spells, for {@code reason}, handed nothing of the value: of a float format's
          * writes alone. The library's own is its {@link NumberTextException}; a float format's write refusal hands it
          * on with the format.
@@ -112,6 +121,11 @@ final class Formats {
             }
 
             @Override
+            public T size(CharSequence text, int from, int to, IntegerSize size) {
+                throw refusal.size(text, from, to, size);
+            }
+
+            @Override
             public T limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
                 throw refusal.limit(text, from, to, limit, bound, index);
             }
@@ -177,8 +191,42 @@ final class Formats {
             }
 
             @Override
+            public Long size(CharSequence text, int from, int to, IntegerSize size) {
+                return rest.size(text, from, to, size);
+            }
+
+            @Override
             public Long limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
                 throw refusal.limit(text, from, to, limit, bound < 0 ? least : greatest, index);
+            }
+        };
+    }
+
+    /**
+     * As {@link #narrowing}, for an unsigned read narrower than a {@code long}'s 64 bits: a text below 0 is past its
+     * lower end, 0, and one past an unsigned {@code long}'s upper end, whose figure is -1, past {@code greatest}.
+     */
+    static NumberRefusal<Long> narrowingUnsigned(Refusals refusal, long greatest) {
+        NumberRefusal<Long> rest = reading(refusal);
+        return new NumberRefusal<>() {
+            @Override
+            public Long syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return rest.syntax(text, from, to, reason, index);
+            }
+
+            @Override
+            public Long constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
+                return rest.constraint(text, from, to, constraint, bound);
+            }
+
+            @Override
+            public Long size(CharSequence text, int from, int to, IntegerSize size) {
+                return rest.size(text, from, to, size);
+            }
+
+            @Override
+            public Long limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                throw refusal.limit(text, from, to, limit, bound == 0 ? 0 : greatest, index);
             }
         };
     }
@@ -390,6 +438,11 @@ final class Formats {
             }
 
             @Override
+            public T size(CharSequence text, int from, int to, IntegerSize size) {
+                return value;
+            }
+
+            @Override
             public T limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
                 return value;
             }
@@ -435,6 +488,11 @@ final class Formats {
         }
 
         @Override
+        public Object size(CharSequence text, int from, int to, IntegerSize size) {
+            throw REFUSED;
+        }
+
+        @Override
         public Object limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
             throw limit == Limit.RANGE ? PAST : REFUSED;
         }
@@ -460,6 +518,11 @@ final class Formats {
 
         @Override
         public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+            return REFUSED;
+        }
+
+        @Override
+        public RuntimeException size(CharSequence text, int from, int to, IntegerSize size) {
             return REFUSED;
         }
 

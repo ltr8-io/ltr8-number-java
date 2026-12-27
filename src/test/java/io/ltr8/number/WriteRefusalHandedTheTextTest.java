@@ -74,6 +74,11 @@ class WriteRefusalHandedTheTextTest {
         }
 
         @Override
+        public RuntimeException size(CharSequence text, IntegerFormat format, IntegerSize size) {
+            return record(text, format, "size", Constraint.SIZE, size);
+        }
+
+        @Override
         public RuntimeException syntax(CharSequence text, DecimalFormat format, Reason reason, int index) {
             return record(text, format, "syntax", reason, (long) index);
         }
@@ -388,10 +393,12 @@ class WriteRefusalHandedTheTextTest {
                         "bound(" + text + "IntegerFormat, Constraint, BigInteger)",
                         "length(" + text + "IntegerFormat, Constraint, long, long)",
                         "limit(" + text + "IntegerFormat, Limit, long)",
+                        "size(" + text + "IntegerFormat, IntegerSize)",
                         "syntax(" + text + "IntegerFormat, Reason, int)"),
                 IntegerFormat.WriteRefusal.class, List.of(
                         "bound(CharSequence, IntegerFormat, Constraint, BigInteger)",
                         "length(IntegerFormat, Constraint, long, long)",
+                        "size(CharSequence, IntegerFormat, IntegerSize)",
                         "syntax(CharSequence, IntegerFormat, Reason, int)"),
                 DecimalFormat.ReadRefusal.class, List.of(
                         "bound(" + text + "DecimalFormat, Constraint, BigDecimal)",

@@ -242,7 +242,7 @@ receiver must do:
 | Kind | The receiver | Carries |
 |---|---|---|
 | `NumberSyntaxException` | changes the text: it is no number the read takes | `reason()`, `index()` |
-| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, and -1 for any other constraint |
+| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, a `SIZE`'s bits, and -1 for any other constraint; `signed()`: a `SIZE`'s signedness, and false for any other |
 | `NumberLimitException` | stores the value another way, or reads it with another read: no option moves it ([below](#the-limits)) | `limit()`, `bound()`, `index()` |
 
 A caller catches the one type and switches over it with no `default`, which the compiler checks covers the three, or
@@ -304,9 +304,9 @@ number, so the scan commits to the exponent and finds it missing.
 
 **A refusal holds nothing of the text, and is safe to log**: no character of it and no value read from it. A
 `NumberSyntaxException`'s message states the reason and the index, counted in the caller's own sequence, as `a
-character out of place at index 4`; a `NumberConstraintException`'s the option, and a length's figure, as `the value
-is greater than max`; a `NumberLimitException`'s the limit and its figure. A refusal has no cause. A caller that
-wants to show its text quotes it itself, with ltr8-unicode-units' `io.ltr8.unicode.units.Quote`.
+character out of place at index 4`; a `NumberConstraintException`'s the option, and a length's or a size's figure, as
+`the value is greater than max`; a `NumberLimitException`'s the limit and its figure. A refusal has no cause. A caller
+that wants to show its text quotes it itself, with ltr8-unicode-units' `io.ltr8.unicode.units.Quote`.
 
 ### The bound on a text's length
 
@@ -401,7 +401,7 @@ whose `bound()` is the end of its range the value is past.
 | `limit()` | Read | What it holds | `bound()` | `index()` |
 |---|---|---|---|---|
 | `EXPONENT` | a decimal format's `readBigDecimal` and its writes, a complex format's parts, and `NumberForms.toBigDecimal` | the power of ten of a non-zero value's leading digit, as IEEE 754 decimal128 holds it: -6,176 to 6,144 | -6,176 or 6,144 | -1 |
-| `RANGE` | an integer format's `readLong`, `readInt`, `readShort` and `readByte` | the value, as the type holds it: -2^63 to 2^63 - 1 for a `long` | the end of the type's range it is past, `127` for a `byte` | the number's first character |
+| `RANGE` | an integer format's `readLong`, `readInt`, `readShort`, `readByte`, `readUnsignedLong` and `readUnsignedInt` | the value, as the type holds it: -2^63 to 2^63 - 1 for a `long`, 0 to 2^64 - 1 for an unsigned `long` | the end of the type's range it is past, `127` for a `byte`; 0 below an unsigned type, -1 above an unsigned `long`, the bits of 2^64 - 1, and 4294967295 above an unsigned `int` | the number's first character |
 | `WIDTH` | a float format's `readFloat` under `BINARY64` | the value, as a `float` holds it exactly | 32 | the number's first character |
 
 A minor version may add a limit; a caller that matches every limit keeps a default arm.
@@ -524,7 +524,7 @@ Each builder has only the switches that mean something for its family, named as 
 
 | Builder | Switches and bounds |
 |---|---|
-| `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
+| `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
 | `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
 | `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
 
@@ -631,7 +631,7 @@ as an infinity where `refuseOverflow` is off, which a format that allows no infi
 0, the refusal of `.inf`. A real alone read as a complex number, `42`, is written `42+0i`, three code points more, so
 one within three of `maxLength` is the length bound's exception too. `readString` with `write(String)` always goes
 both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
-own under 27 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
+own under 29 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
 
 Each format has a `ReadRefusal` and a `WriteRefusal` of its own, nested in it, `IntegerFormat.ReadRefusal` and the
 rest, and its builder takes one of each. They answer the exception a refused read or write throws, so that the caller
@@ -647,12 +647,13 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength` | report the count and the bound in force, each a `long` |
 | `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
 | `constraint` | of a float format alone, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report the option that refused |
+| `size` | of an integer format alone, a value outside its `size`, on a read or a write | report the size, its bits and its signedness, an `IntegerSize` |
 | `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long` |
 | `unwritable` | of a float format's writes alone, a value no value of its width holds exactly, so that no text of the format spells it | report the `NumberTextException.Reason`, `WIDTH`; the width is the format's `width()` |
 
 | Format | `ReadRefusal` | `WriteRefusal` | The bound's type |
 |---|---|---|---|
-| `IntegerFormat` | `syntax`, `length`, `bound`, `limit` (`RANGE`) | `syntax`, `length`, `bound` | `BigInteger` |
+| `IntegerFormat` | `syntax`, `length`, `bound`, `size`, `limit` (`RANGE`) | `syntax`, `length`, `bound`, `size` | `BigInteger` |
 | `DecimalFormat` | `syntax`, `length`, `bound`, `limit` (`EXPONENT`) | `syntax`, `length`, `bound`, `limit` (`EXPONENT`) | `BigDecimal` |
 | `FloatFormat` | `syntax`, `length`, `bound`, `constraint`, `limit` (`WIDTH`) | `syntax`, `length`, `bound`, `constraint`, `unwritable` (`WIDTH`) | `double`, rounded to the width |
 | `RationalFormat` | `syntax`, `length`, `bound` | `syntax`, `length`, `bound` | `Rational` |
@@ -684,6 +685,64 @@ fraction's parts and its slash, or a float's digits once, beside the exception t
 `WriteRefusal.throwing()` of each format are the library's exceptions, which a format given none throws, and which hold
 nothing of the text or the value. No method of either interface has a default. A format is as safe to share between
 threads as its refusals are.
+
+### The size of an integer, and its unsigned reads and writes
+
+An integer format may hold every value to a size of a fixed width, as a schema's `int32` or `uint8` is: `size` takes
+an `IntegerSize`, of `bits` and `signed`. A signed size of N bits holds -2^(N-1) to 2^(N-1) - 1, and an unsigned one 0
+to 2^N - 1. The bits are 1 to 3,401, the hub's ceiling: 2^3401 - 1 has 1,024 digits, the greatest `maxLength`.
+The size is unset until given, `size()` answers it as given, empty where unset, and a format built again from its
+accessors judges every text as the first.
+
+The size judges the value read, and not the bits a text spells: under `IntegerSize.unsigned(8)` the text `0xff` is 255
+and admitted, and `-1` is refused; under `IntegerSize.signed(8)` `0xff` is refused, since 255 is above 127. `-0` is 0,
+within every size. A value outside the size is refused as the constraint `SIZE`, by every read, try read, check and
+write, of every type: after the text's length, its form, the bounds on digits and a fraction refused as `DECIMAL`, and
+before the range of the type read, the bounds and the step. So `4294967296` read as a `long` under a signed size of 32
+is `SIZE`, and `9223372036854775808` read as a `long` under a signed size of 128 is the `long`'s `RANGE`: a read of a
+type narrower than the size meets its own range as it does with none. A refusal from the text's digits alone, of a
+value past a `long` or of an exponent past any size, is still `SIZE`, judged on the value's digits and not on those
+written, so leading zeros count for nothing. The library's exception answers
+`SIZE` as its `constraint()`, the bits as its `bound()` and the signedness as `signed()`, and a caller's refusal is
+handed the `IntegerSize`. A size changes no answer of a value within it.
+
+`build()` refuses, with an `IllegalArgumentException` that names the option, a size of fewer than 1 bit or more than
+3,401, a `min`, `exclusiveMin`, `max`, `exclusiveMax` or `multipleOf` outside the size, and bounds and a step that,
+with the size, leave no value: an end of the size stands in for a bound not given, so `exclusiveMax(0)` under an
+unsigned size leaves none, and `min(1)` and `multipleOf(256)` under an unsigned size of 8 leave none. The step itself
+need not be within the size: `multipleOf(256)` alone under `IntegerSize.unsigned(8)` admits 0.
+
+`readUnsignedLong` and `readUnsignedInt` read the unsigned types of 64 and 32 bits, 0 to 2^64 - 1 and 0 to 2^32 - 1,
+and answer the value's bits in a `long` and an `int`, as `Long.parseUnsignedLong` does: `18446744073709551615` is
+`-1L`. Each has a range form and a `tryRead` form. A negative value is the limit `RANGE` of the figure 0, `-0` is 0,
+and a value past the upper end is `RANGE` of that end's bits, -1 for an unsigned `long`, since no `long` holds 2^64 -
+1, and 4294967295 for an unsigned `int`. A size is judged before the range, so `-1` under an unsigned size is `SIZE`,
+and under `IntegerSize.signed(8)` `-1` is `RANGE` and `-129` is `SIZE`. The bounds and the step judge the unsigned
+value. `writeUnsigned(StringBuilder, long)` and `writeUnsigned(StringBuilder, int)` write such bits as the unsigned
+value, `isWritableUnsigned` beside each, and refuse where the unsigned read of their text would, writing nothing.
+
+A signed read or write is unchanged by any size: under `IntegerSize.unsigned(64)`, `readLong("18446744073709551615")`
+is `RANGE`, and `write(sink, -1L)` is refused `SIZE`, and never writes `18446744073709551615`. The signed and the
+unsigned of each type have the same parameters and answer, `(CharSequence)long` and `(StringBuilder, long)void`, so a
+caller that binds a read or a write by its shape alone meets two and cannot tell them apart by the shape: it tells them
+apart by the name, `Unsigned` in it, or by a wrapper of its own.
+
+```java
+IntegerFormat octet = IntegerFormat.builder().allowRadixPrefixes(true).size(IntegerSize.unsigned(8)).build();
+int b = octet.readInt("0xff");                                   // 255; "-1" and "256" are refused SIZE
+octet.write(sink, 255);                                          // 255; 256 is refused SIZE, and nothing is written
+
+IntegerFormat u64 = IntegerFormat.builder().size(IntegerSize.unsigned(64)).build();
+long bits = u64.readUnsignedLong("18446744073709551615");        // -1L, the value's bits
+u64.writeUnsigned(sink, bits);                                   // 18446744073709551615
+boolean signed = u64.isWritable(bits);                           // false: -1 is outside the size
+
+try {
+    IntegerFormat.builder().size(IntegerSize.signed(16)).build().readInt("40000");
+} catch (NumberConstraintException e) {
+    // e.constraint() is SIZE, e.bound() 16 and e.signed() true
+}
+```
 
 ### A fraction and a complex number
 
@@ -876,7 +935,7 @@ each is measured.
 | the same, a range | `BigInteger` (288) | 72: the range as a `String`, which `new BigInteger` takes | | 0 |
 | `parseBigDecimal`, an integer a `long` holds | `BigDecimal` (40) | 0 | | 0 |
 | `parseBigDecimal`, `-122.4194155`, whole or ranged | `BigDecimal` (40) | 40: the characters copied for the JDK's constructor, as `new BigDecimal(String)` copies them | | 0 |
-| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,800, refused by a constraint | 0 |
+| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,808, refused by a constraint | 0 |
 | `parseDouble` under bounds, the value not at a bound's `double` | `double` | 64, as without them | | |
 | `parseDouble` at a bound's `double`, or under a `multipleOf` | `double` | 184 and 456 in all: the 64, and the text's exact value to settle the verdict | | |
 | `parseBigInteger` under bounds, a value a `long` holds | `BigInteger` (64) | 0 | | |
@@ -886,7 +945,7 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,896 for a text past the bound | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,904 for a text past the bound | |
 | `parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |

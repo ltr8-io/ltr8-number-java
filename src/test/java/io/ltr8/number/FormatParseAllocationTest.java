@@ -124,6 +124,14 @@ class FormatParseAllocationTest {
     private static final FloatFormat HELD_FLOATS = FloatFormat.builder().readRefusal(HOLDS).writeRefusal(WRITES_HELD)
             .build();
 
+    private static final IntegerFormat SIZED = IntegerFormat.builder().allowRadixPrefixes(true)
+            .size(IntegerSize.signed(48)).build();
+    private static final IntegerFormat UNSIGNED = IntegerFormat.builder().size(IntegerSize.unsigned(64)).build();
+    private static final IntegerFormat HELD_SIZED = IntegerFormat.builder().size(IntegerSize.unsigned(32))
+            .readRefusal(HOLDS).writeRefusal(WRITES_HELD).build();
+    private static final IntegerFormat HELD_WIDE_SIZE = IntegerFormat.builder().size(IntegerSize.signed(128))
+            .readRefusal(HOLDS).build();
+
     private static final String BUFFER = "[1234567890123,127,-122.4194155,0x1.8p3]";
     private static final StringBuilder SINK = new StringBuilder(64);
     private static final BigInteger WIDE = new BigInteger("123456789012345678901234567890");
@@ -162,6 +170,27 @@ class FormatParseAllocationTest {
             SINK.setLength(0);
             INTEGERS.write(SINK, (byte) -128);
         });
+        // A size is judged with nothing allocated, of the value or of its digits past a long, signed or unsigned.
+        ledger.none("readLong \"1234567890123\", sized", () -> longSink = SIZED.readLong("1234567890123"));
+        ledger.none("readInt \"0x7fffffff\", sized", () -> longSink = SIZED.readInt("0x7fffffff"));
+        ledger.none("readUnsignedLong \"18446744073709551615\", sized",
+                () -> longSink = UNSIGNED.readUnsignedLong("18446744073709551615"));
+        ledger.none("readUnsignedLong ranged", () -> longSink = INTEGERS.readUnsignedLong(BUFFER, 1, 14));
+        ledger.none("readUnsignedInt \"4_294_967_295\"", () -> longSink = INTEGERS.readUnsignedInt("4_294_967_295"));
+        ledger.none("write long, sized", () -> {
+            SINK.setLength(0);
+            SIZED.write(SINK, 1234567890123L);
+        });
+        ledger.none("writeUnsigned long of 2^64 - 1, sized", () -> {
+            SINK.setLength(0);
+            UNSIGNED.writeUnsigned(SINK, -1L);
+        });
+        ledger.none("writeUnsigned int of 2^32 - 1", () -> {
+            SINK.setLength(0);
+            INTEGERS.writeUnsigned(SINK, -1);
+        });
+        ledger.none("isWritableUnsigned long of 2^64 - 1, sized",
+                () -> sink = UNSIGNED.isWritableUnsigned(-1L) ? null : SINK);
         ledger.noneBeyond("write BigInteger of 30 digits", () -> {
             SINK.setLength(0);
             INTEGERS.write(SINK, WIDE);
@@ -175,6 +204,16 @@ class FormatParseAllocationTest {
         ledger.none("readByte \"128\" past a byte", () -> refused(() -> longSink = HELD_INTEGERS.readByte("128")));
         ledger.none("readInt \"1001\" past max", () -> refused(() -> longSink = HELD_INTEGERS.readInt("1001")));
         ledger.none("readDouble \"1.\" refused", () -> refused(() -> doubleSink = HELD_FLOATS.readDouble("1.")));
+        ledger.none("readLong \"4294967296\" past the size",
+                () -> refused(() -> longSink = HELD_SIZED.readLong("4294967296")));
+        ledger.none("readUnsignedLong \"-1\" past the size",
+                () -> refused(() -> longSink = HELD_SIZED.readUnsignedLong("-1")));
+        ledger.none("readUnsignedInt of 25 digits past the size",
+                () -> refused(() -> longSink = HELD_SIZED.readUnsignedInt("1234567890123456789012345")));
+        ledger.none("readLong of 40 digits past the size",
+                () -> refused(() -> longSink = HELD_WIDE_SIZE.readLong("1234567890123456789012345678901234567890")));
+        ledger.none("readLong of 25 digits within the size, past a long",
+                () -> refused(() -> longSink = HELD_WIDE_SIZE.readLong("1234567890123456789012345")));
         // A caller's refusal is handed the text the write would have appended, made only to be handed: a long's
         // digits, a fraction's parts and its slash, and a special value's text, which is a constant.
         ledger.sameAs("write int past max", () -> refused(() -> HELD_INTEGERS.write(SINK, 1001)),

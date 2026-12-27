@@ -65,6 +65,7 @@ class RefusalHoldsNothingOfTheTextTest {
         NumberParser exclusive = NumberParser.builder(NumberGrammar.JSON).exclusiveMin(new BigDecimal("100"))
                 .exclusiveMax(new BigDecimal("1000")).build();
         NumberParser even = NumberParser.builder(NumberGrammar.JSON).multipleOf(new BigDecimal("2")).build();
+        NumberParser sized = NumberParser.builder(NumberGrammar.JSON).size(IntegerSize.unsigned(8)).build();
         return List.of(
                 new Case("7654x", () -> ALL_ON.parse("7654x"), (t, b, e, r) -> ALL_ON.parse(t, b, e)),
                 new Case("7654e", () -> ALL_ON.parse("7654e"), (t, b, e, r) -> ALL_ON.parse(t, b, e)),
@@ -109,6 +110,11 @@ class RefusalHoldsNothingOfTheTextTest {
                         (t, b, e, r) -> bound(exclusive).bigIntegerRefusal(as(r)).build().parseBigInteger(t, b, e)),
                 new Case("777", () -> even.parseBinary32("777"),
                         (t, b, e, r) -> bound(even).floatRefusal(as(r)).build().parseBinary32(t, b, e)),
+                // A size, judged from a long's value and from the digits of one past an unsigned long.
+                new Case("7777", () -> sized.parseLong("7777"),
+                        (t, b, e, r) -> bound(sized).longRefusal(as(r)).build().parseLong(t, b, e)),
+                new Case("777777777777777777777", () -> sized.parseUnsignedLong("777777777777777777777"),
+                        (t, b, e, r) -> bound(sized).longRefusal(as(r)).build().parseUnsignedLong(t, b, e)),
                 // The two constraints of a FloatFormat alone, which takes no NumberRefusal.
                 new Case("7e-322", () -> REFUSING.readDouble("7e-322"), (t, b, e, r) -> REFUSING.readDouble(t, b, e)),
                 new Case("-0e-7", () -> REFUSING.readFloat("-0e-7"), (t, b, e, r) -> REFUSING.readFloat(t, b, e)),
@@ -147,7 +153,7 @@ class RefusalHoldsNothingOfTheTextTest {
         // A writer's MAX_INTEGER_DIGITS is no read's: aWritersRefusalHoldsNothingOfTheValue has it.
         assertEquals(EnumSet.complementOf(EnumSet.of(Constraint.MAX_INTEGER_DIGITS)), constraints);
         assertEquals(EnumSet.allOf(Limit.class), limits);
-        assertEquals(135, refusals);
+        assertEquals(145, refusals);
     }
 
     /** A writer's refusal holds nothing of the value: its figure alone, and no cause. */
@@ -253,9 +259,11 @@ class RefusalHoldsNothingOfTheTextTest {
             } catch (ReflectiveOperationException e) {
                 throw new AssertionError(method.toString(), e);
             }
+            // A boolean is a size's signedness, the option's: one bit, which spells no three characters of a text.
             if (answer instanceof String string) {
                 said.add(string);
-            } else if (!(answer instanceof Enum<?>) && !(answer instanceof Integer) && !(answer instanceof Long)) {
+            } else if (!(answer instanceof Enum<?>) && !(answer instanceof Integer) && !(answer instanceof Long)
+                    && !(answer instanceof Boolean)) {
                 fail(method + " answers " + answer + ", which may be made from the input");
             }
         }

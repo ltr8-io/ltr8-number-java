@@ -59,6 +59,11 @@ class NumberParseAllocationTest {
         }
 
         @Override
+        public T size(CharSequence text, int begin, int end, IntegerSize size) {
+            return constraint(text, begin, end, NumberConstraintException.Constraint.SIZE, (int) size.bits());
+        }
+
+        @Override
         public T limit(CharSequence text, int begin, int end, NumberLimitException.Limit limit, long bound, int index) {
             return value;
         }
@@ -168,7 +173,7 @@ class NumberParseAllocationTest {
         ledger.none("parseLong refused by max, a held sentinel",
                 () -> longSink = BELOW_INTEGER_HELD.parseLong(BUFFER, INTEGER_BEGIN, INTEGER_END));
         ledger.throwsAtMost("parseLong refused by max", NumberConstraintException.class,
-                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_800);
+                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_808);
         ledger.sameAs("parseDouble, bounds", () -> doubleSink = BOUNDED.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
         BigDecimal bound = new BigDecimal(DECIMAL);
@@ -248,7 +253,7 @@ class NumberParseAllocationTest {
             ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
         }
         ledger.throwsAtMost("parse refused for its length", NumberConstraintException.class,
-                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_896);
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_904);
     }
 
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
@@ -357,6 +362,11 @@ class NumberParseAllocationTest {
                             int bound) {
             this.constraint = constraint;
             return held;
+        }
+
+        @Override
+        public T size(CharSequence text, int begin, int end, IntegerSize size) {
+            return constraint(text, begin, end, NumberConstraintException.Constraint.SIZE, (int) size.bits());
         }
 
         @Override

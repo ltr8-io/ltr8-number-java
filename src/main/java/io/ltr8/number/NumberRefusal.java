@@ -53,6 +53,15 @@ interface NumberRefusal<T> {
     T constraint(CharSequence text, int begin, int end, Constraint constraint, int bound);
 
     /**
+     * Answers {@code [begin, end)} of {@code text}, an integer whose value is outside {@code size}, the parser's
+     * {@link NumberParser.Builder#size}: the constraint {@link Constraint#SIZE}, whose figure is the size, its bits
+     * and its signedness.
+     *
+     * @return the read's result
+     */
+    T size(CharSequence text, int begin, int end, IntegerSize size);
+
+    /**
      * Answers {@code [begin, end)} of {@code text}, a number whose value is past {@code limit}, which no option moves.
      *
      * @param bound the end of the limit's range the value is past: {@link NumberLimitException#bound()}
@@ -63,7 +72,8 @@ interface NumberRefusal<T> {
 
     /**
      * The refusal that calls {@code syntax} for a text the read cannot take, {@code constraint} for one an option
-     * refuses and {@code limit} for a value past a limit, passing what the method it answers receives. A kind the
+     * refuses and {@code limit} for a value past a limit, passing what the method it answers receives; a value outside
+     * the size is handed to {@code constraint} as {@link Constraint#SIZE}, of the size's bits. A kind the
      * caller does not answer itself it passes on to {@link #throwing()}'s, as
      * {@code NumberRefusal.<T>throwing()::limit}.
      */
@@ -81,6 +91,11 @@ interface NumberRefusal<T> {
             @Override
             public T constraint(CharSequence text, int begin, int end, Constraint option, int bound) {
                 return constraint.constraint(text, begin, end, option, bound);
+            }
+
+            @Override
+            public T size(CharSequence text, int begin, int end, IntegerSize size) {
+                return constraint.constraint(text, begin, end, Constraint.SIZE, (int) size.bits());
             }
 
             @Override
