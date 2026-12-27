@@ -708,6 +708,18 @@ class NumberConstraintsTest {
         assertRefusedBuild(binary64().min(aboveOne).max(aboveOne).multipleOf(d("1").add(new BigDecimal(0x1p-53))),
                 "the bounds leave no multiple of multipleOf " + d("1").add(new BigDecimal(0x1p-53)) + " whose binary64 is "
                         + "between them, once rounded to it");
+        // Past the greatest finite value, a value rounds to it up to halfway to the next power of two, 2^1024 or
+        // 2^128, which is excluded: the greatest's word is odd.
+        for (FloatFormat.Width width : FloatFormat.Width.values()) {
+            boolean b32 = width == FloatFormat.Width.BINARY32;
+            BigDecimal top = new BigDecimal(b32 ? Float.MAX_VALUE : Double.MAX_VALUE);
+            BigDecimal half = new BigDecimal(BigInteger.TWO.pow(b32 ? 103 : 970));
+            BigDecimal within = top.add(half.divide(BigDecimal.TWO));
+            all().floatWidth(width).min(top).max(top).multipleOf(within).build();
+            assertThrows(IllegalArgumentException.class, () -> all().floatWidth(width).min(top).max(top)
+                    .multipleOf(top.add(half)).build());
+            all().floatWidth(width).min(top.negate()).max(top.negate()).multipleOf(within).build();
+        }
         // A step with one bound is not judged so: a min of the greatest double and a step of 1e300 reads nothing.
         binary64().min(d("1.7976931348623157e308")).multipleOf(d("1e300")).build();
         // A size changes neither rule.
