@@ -437,8 +437,11 @@ of more digits than the bound, and a decimal whose exponent is outside decimal12
 within the bound whose integer has more digits than it written out is refused `MAX_LENGTH` by `readBigInteger`, and
 by `readString`, `isValid`, `isWritable(CharSequence)` and `write(StringBuilder, String)`, which judge a text as it
 does. `readLong`, `readInt`, `readShort`, `readByte` and their `tryRead` reads hold the bound to the text alone, and
-admit it: `777E12` under a `maxLength` of 9 is 777000000000000 to `readLong`, and `-4E+14` under 10 is
--400000000000000. A write of that value is then refused `MAX_LENGTH`, for its text is the digits. It is the hub's
+admit it where the value is of their type: `777E12` under a `maxLength` of 9 is 777000000000000 to `readLong`, and
+`-4E+14` under 10 is -400000000000000; `2E9` under 3 is 2000000000 to `readInt`; and `1E4` under 3 is 10000 to
+`readShort`. Each of the narrower reads refuses `777E12` as the limit `RANGE`. A byte's read never parts: a text with
+an exponent has at least as many code points as a byte written out, so `1E2` under 3 is 100 to every read. A write
+of a value that parts is then refused `MAX_LENGTH`, for its text is the digits. It is the hub's
 rule, under which an `integer`'s `max_length` holds the value's digits and an `int64`'s does not. Without
 `allowIntegralDecimals` a text's length is its digits', and every read of the format agrees.
 

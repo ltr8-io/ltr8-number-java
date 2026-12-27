@@ -758,7 +758,7 @@ final class NumberParser {
      * The options of a {@link NumberParser}, each off or unset until given, and its refusals, each
      * {@link NumberRefusal#throwing()} until given; an option or a refusal given twice is the second.
      */
-    public static final class Builder {
+    static final class Builder {
 
         private final NumberGrammar grammar;
         private boolean integralDecimals;

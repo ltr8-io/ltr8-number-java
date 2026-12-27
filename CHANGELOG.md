@@ -88,7 +88,9 @@ gains, loses and must change.
   `BigDecimal`, or a `Rational`, where the parser took a `BigDecimal` for every read. A `FloatFormat` judges a value
   of its width against each bound rounded once to that width, where the parser judged the text's exact value; so under
   `BINARY32` the text `0.1` is within a `max` of `0.1`. A `double` bound that is NaN or an infinity is refused at
-  `build()`.
+  `build()`. Every option is judged at `build()` and not when given, so a bound given again before it is judged as the
+  second alone, and `max(Double.NaN).max(2)` builds; no order among the refusals at `build()` is promised, and it does
+  not follow the order in which the setters were called.
 - Must change: `NumberConstraintException.bound()` answers a `long`, where it answered an `int`. A caller that stores
   it in an `int` no longer compiles until it casts.
 - Gained: a format refuses a special value it does not read for what it is, `NAN` or `INFINITY` at the number's start,

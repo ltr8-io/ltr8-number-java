@@ -294,8 +294,9 @@ public final class IntegerFormat {
 
     /**
      * The {@code byte} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
-     * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
-     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
+     * {@code maxLength} holds the text and not the value's digits written out, but a byte's read never parts from
+     * {@link #readBigInteger} (the class's note): a text with an exponent has at least as many code points as a byte
+     * written out, so {@code 1E2} under a {@code maxLength} of 3 is 100 to both.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code byte}'s range
@@ -313,7 +314,7 @@ public final class IntegerFormat {
     /**
      * The {@code short} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
      * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
-     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
+     * {@code 1E4} under a {@code maxLength} of 3 that {@link #readBigInteger} refuses (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code short}'s range
@@ -332,7 +333,7 @@ public final class IntegerFormat {
     /**
      * The {@code int} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
      * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
-     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
+     * {@code 2E9} under a {@code maxLength} of 3 that {@link #readBigInteger} refuses (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past an {@code int}'s range

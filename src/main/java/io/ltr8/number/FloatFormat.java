@@ -1026,6 +1026,11 @@ public final class FloatFormat {
      * The options of a {@link FloatFormat}, each off or unset until given, and its refusals, each the library's until
      * given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so may
      * {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     *
+     * <p>Every option is judged at {@link #build()}, and not when given, so a value given and then given again is judged
+     * as the second alone: {@code max(Double.NaN).max(2)} builds, of a {@code max} of 2. Where more than one option
+     * would be refused, which is named is not promised: no order among the refusals at {@code build()} is, and it does
+     * not follow the order in which the setters were called.
      */
     public static final class Builder {
 
