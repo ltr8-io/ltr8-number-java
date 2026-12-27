@@ -792,6 +792,48 @@ class TsonTieTest {
         return bySignature(format, methodType(boolean.class, type));
     }
 
+    /**
+     * The tie finds each read, write and check by its signature alone, and every host type of every format has exactly
+     * one method of each shape: a read {@code (CharSequence)T} and {@code (CharSequence, int, int)T}, a write
+     * {@code (StringBuilder, T)void} and a check {@code (T)boolean}, so that no name is made from the type's. A
+     * {@code String} is checked by its text, {@code (CharSequence)boolean}, which two methods answer alike,
+     * {@code isValid} and {@code isWritable}, and the tie refuses that shape as it refuses any shape of two.
+     */
+    @Test
+    void everyHostTypeOfEveryFormatHasExactlyOneMethodOfEachShapeFoundBySignature() throws Exception {
+        Object[][] formats = {
+            {IntegerFormat.STANDARD, List.of(byte.class, short.class, int.class, long.class, BigInteger.class)},
+            {DecimalFormat.STANDARD, List.of(BigDecimal.class)},
+            {FloatFormat.STANDARD, List.of(double.class, BigDecimal.class)},
+            {FloatFormat.builder().width(FloatFormat.Width.BINARY32).build(),
+                List.of(float.class, double.class, BigDecimal.class)},
+            {RationalFormat.STANDARD, List.of(Rational.class)},
+            {ComplexFormat.STANDARD, List.of(Complex.class)}};
+        int found = 0;
+        for (Object[] entry : formats) {
+            Object format = entry[0];
+            @SuppressWarnings("unchecked")
+            List<Class<?>> types = (List<Class<?>>) entry[1];
+            for (Class<?> type : types) {
+                Tie tie = tie(format, type);
+                assertEquals(methodType(type, CharSequence.class), tie.read().type());
+                assertEquals(methodType(type, CharSequence.class, int.class, int.class), tie.slice().type());
+                assertEquals(methodType(void.class, StringBuilder.class, type), tie.write().type());
+                assertEquals(methodType(boolean.class, type), check(format, type).type());
+                found += 4;
+            }
+            Tie text = tie(format, String.class);
+            assertEquals(methodType(String.class, CharSequence.class), text.read().type());
+            assertEquals(methodType(void.class, StringBuilder.class, String.class), text.write().type());
+            NoSuchMethodException two = assertThrows(NoSuchMethodException.class,
+                    () -> bySignature(format, methodType(boolean.class, CharSequence.class)));
+            assertTrue(two.getMessage().contains("isValid") && two.getMessage().contains("isWritable"),
+                    two::getMessage);
+            found += 3;
+        }
+        assertEquals(4 * 13 + 3 * 6, found);
+    }
+
     @Test
     void aHostValueIsValidatedWithNoTextMade() throws Throwable {
         IntegerFacets percent = new IntegerFacets(Optional.of(INT32), Optional.of(BigInteger.ZERO), Optional.empty(),

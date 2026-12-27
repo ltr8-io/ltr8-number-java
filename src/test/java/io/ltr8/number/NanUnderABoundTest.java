@@ -199,6 +199,90 @@ class NanUnderABoundTest {
         }
     }
 
+    /**
+     * The rule moves no option: {@code allowNan()} and {@code allowInfinity()} answer what was given, a bound set or
+     * not, and each bound answers what was given, alone and with the others.
+     */
+    @Test
+    void theOptionsAreAnsweredAsGivenWhereABoundIsSet() {
+        BigDecimal zero = BigDecimal.ZERO;
+        BigDecimal ten = BigDecimal.TEN;
+        for (FloatFormat.Width width : FloatFormat.Width.values()) {
+            for (boolean nan : new boolean[] {false, true}) {
+                for (boolean infinity : new boolean[] {false, true}) {
+                    UnaryOperator<FloatFormat.Builder> base = b -> b.width(width).allowNan(nan).allowInfinity(infinity);
+                    List<FloatFormat> formats = List.of(base.apply(FloatFormat.builder()).min(0).build(),
+                            base.apply(FloatFormat.builder()).exclusiveMin(zero).build(),
+                            base.apply(FloatFormat.builder()).max(10).build(),
+                            base.apply(FloatFormat.builder()).exclusiveMax(ten).build(),
+                            base.apply(FloatFormat.builder()).min(-1).exclusiveMin(-2).max(10).exclusiveMax(11).build(),
+                            base.apply(FloatFormat.builder()).build());
+                    String name = width + " allowNan " + nan + " allowInfinity " + infinity;
+                    for (FloatFormat format : formats) {
+                        assertEquals(nan, format.allowNan(), name);
+                        assertEquals(infinity, format.allowInfinity(), name);
+                    }
+                    assertEquals(Optional.of(new BigDecimal("0.0")), formats.get(0).min(), name);
+                    assertEquals(Optional.empty(), formats.get(0).exclusiveMin(), name);
+                    assertEquals(Optional.empty(), formats.get(0).max(), name);
+                    assertEquals(Optional.empty(), formats.get(0).exclusiveMax(), name);
+                    assertEquals(Optional.of(zero), formats.get(1).exclusiveMin(), name);
+                    assertEquals(Optional.empty(), formats.get(1).min(), name);
+                    assertEquals(Optional.of(new BigDecimal("10.0")), formats.get(2).max(), name);
+                    assertEquals(Optional.of(ten), formats.get(3).exclusiveMax(), name);
+                    FloatFormat all = formats.get(4);
+                    assertEquals(Optional.of(new BigDecimal("-1.0")), all.min(), name);
+                    assertEquals(Optional.of(new BigDecimal("-2.0")), all.exclusiveMin(), name);
+                    assertEquals(Optional.of(new BigDecimal("10.0")), all.max(), name);
+                    assertEquals(Optional.of(new BigDecimal("11.0")), all.exclusiveMax(), name);
+                    FloatFormat none = formats.get(5);
+                    assertEquals(Optional.empty(), none.min(), name);
+                    assertEquals(Optional.empty(), none.exclusiveMin(), name);
+                    assertEquals(Optional.empty(), none.max(), name);
+                    assertEquals(Optional.empty(), none.exclusiveMax(), name);
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code refuseSubnormal} and {@code refuseNegativeZero} are no bounds: a format with only those reads, checks and
+     * writes NaN where {@code allowNan} admits it, and refuses it as {@code NAN} where it does not, as with neither.
+     */
+    @Test
+    void theSubnormalAndNegativeZeroRefusalsAreNoBounds() {
+        List<UnaryOperator<FloatFormat.Builder>> options = List.of(b -> b.refuseSubnormal(true),
+                b -> b.refuseNegativeZero(true), b -> b.refuseSubnormal(true).refuseNegativeZero(true));
+        for (FloatFormat.Width width : FloatFormat.Width.values()) {
+            for (UnaryOperator<FloatFormat.Builder> option : options) {
+                for (boolean infinity : new boolean[] {false, true}) {
+                    FloatFormat format = option.apply(FloatFormat.builder().width(width).allowNan(true)
+                            .allowInfinity(infinity)).build();
+                    String name = width + " " + format.refuseSubnormal() + " " + format.refuseNegativeZero() + " "
+                            + infinity;
+                    assertTrue(Double.isNaN(format.readDouble(".nan")), name);
+                    assertTrue(Float.isNaN(format.readFloat(".nan")), name);
+                    assertEquals(".nan", format.readString(".nan"), name);
+                    assertTrue(format.isValid(".nan"), name);
+                    assertTrue(Double.isNaN(format.tryReadDouble("[.nan]", 1, 5).orElseThrow()), name);
+                    assertEquals("SPECIAL_VALUE 0", refused(() -> format.readBigDecimal(".nan")),
+                            name + ": a NaN read, which no decimal holds");
+                    assertTrue(format.isWritable(Double.NaN), name);
+                    assertTrue(format.isWritable(Float.NaN), name);
+                    StringBuilder sink = new StringBuilder();
+                    format.write(sink, Double.NaN);
+                    format.write(sink, Float.NaN);
+                    format.write(sink, ".nan");
+                    assertEquals(".nan.nan.nan", sink.toString(), name);
+                    FloatFormat noNan = option.apply(FloatFormat.builder().width(width).allowInfinity(infinity))
+                            .build();
+                    assertEquals("NAN 0", refused(() -> noNan.readDouble(".nan")), name);
+                    assertEquals("NAN 0", refused(() -> noNan.write(new StringBuilder(), Double.NaN)), name);
+                }
+            }
+        }
+    }
+
     /** The other formats read no NaN, bound or not: each refuses {@code .nan} under a bound as it does with none. */
     @Test
     void theOtherFormatsAnswerANaNUnderABoundAsTheyDoWithNone() {

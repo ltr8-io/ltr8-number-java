@@ -7,14 +7,18 @@ ltr8 library, and on nothing outside the family. It has one, ltr8-unicode-units 
 of it. Where the JDK answers one of those questions alike and faster,
 ltr8-unicode-units takes the JDK's answer itself; this library does not go round it.
 
-`NumberGrammar` reads a text of a bounded length against a grammar of seven switches and three
-bounds on digits, whole or as a range of a larger `CharSequence`, to the forms as written
-(`NumberForm`, `RationalForm`, `ComplexForm`), or a scan's end; `NumberForms` reads a form to its
-exact value; `NumberParser` reads a text straight to a `long`, `double`, `float`, `BigInteger` or
-`BigDecimal`, and a hex float to a `double` or a `float`, under bounds and a step; `DecimalWriter`
-writes a `BigDecimal` to a number of places; `Rational` and `Complex` are the exact values the JDK
-lacks. The library is written and confirmed first within the TSON implementations for Java and
-TypeScript, and imported here from the Java one. What it answers is settled at the hub.
+`NumberGrammar` reads a text of a bounded length against a grammar of seven switches and three bounds on digits,
+whole or as a range of a larger `CharSequence`, to the forms as written (`NumberForm`, `RationalForm`, `ComplexForm`),
+or a scan's end; `NumberForms` reads a form to its exact value. Five formats, each built by its own builder under one
+set of options, read a text straight to a host type and write the value back as text: `IntegerFormat` a `byte`, a
+`short`, an `int`, a `long` and a `BigInteger`; `DecimalFormat` a `BigDecimal`; `FloatFormat` a `float` and a
+`double` of one IEEE 754 width, and a hex float; `RationalFormat` a `Rational`; and `ComplexFormat` a `Complex`. Each
+has `STANDARD`, the format of no option set, and nests its own `ReadRefusal` and `WriteRefusal`. `RationalValue` and
+`ComplexValue` make a caller's own type of the parts a read admits. `DecimalWriter` writes a `BigDecimal` to a number
+of places; `Rational` and `Complex` are the exact values the JDK lacks. `NumberParser` and `NumberRefusal` are
+package-private: the formats read through them, and no caller sees them. The library is written and confirmed first
+within the TSON implementations for Java and TypeScript, and imported here from the Java one. What it answers is
+settled at the hub.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this repository keeps no list
 of its own.
@@ -55,7 +59,7 @@ pull request such a message names is that repository's (`litterat/ltr8-io-tson-j
 scripts/fetch-suite.sh           # the conformance suite at the hub commit SUITE_PIN names, into .suite/
 ./gradlew build                  # compiles, generates the Javadoc (doclint) and runs the tests
 ./gradlew test --tests "io.ltr8.number.<a test class>"
-./gradlew parseAllocation        # NumberParseAllocationTest alone, in the interpreter; `test` runs it
+./gradlew parseAllocation        # the two *ParseAllocationTest classes alone, in the interpreter; `test` runs them
 ./gradlew publishToMavenLocal    # unsigned, and needs no key
 scripts/check-line-length.sh     # lines this working tree adds over 125 characters
 ```
@@ -178,22 +182,26 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle written from the hub's ABNF for each of the
   128 grammars of the seven switches, forms and refusal indexes alike.
-- **A text's length comes before every other refusal, and every read but `scan` has a bound**, 128
-  code points until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal
-  is the constraint `MIN_LENGTH` or `MAX_LENGTH` through every read, never a syntax refusal, has
-  no index, and carries the option's figure as `bound()`. `parseBigInteger` holds `maxLength` on the
-  digits of a decimal's integer written out, after `DECIMAL` and before the bounds. `LengthBoundTest`
-  holds each, and the figure the README states.
+- **A text's length comes before every other refusal, and every read but `scan` has a bound**, 128 code points
+  until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal is the constraint `MIN_LENGTH`
+  or `MAX_LENGTH` through every read, never a syntax refusal, has no index, and carries the option's figure as
+  `bound()`; a format's refusal is handed it by `length`, with the count. `IntegerFormat.readBigInteger`, through the
+  parser's `parseBigInteger`, holds `maxLength` on the digits of an integral decimal's integer written out, after
+  `DECIMAL` and before the bounds, and `readLong` and the narrower reads hold it to the text alone, as the hub's rule
+  does for an `int64`; the README states where the two part. `LengthBoundTest` holds each, and the figure the README
+  states, and
+  `FormatCheckAndOptionsTest.underIntegralDecimalsTheLongReadsHoldMaxLengthToTheTextAndTheBigIntegerReadToTheDigits`
+  the parting.
 - **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must
   change, a constraint where an option moves it, and a limit where none does (ltr8-io-standards'
   `docs/limits.md`). The sealed `NumberParserException` permits exactly the three, and the limits
   are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its range it is past
   (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, and every case of
   `HubVectorsTest`, by its kind and figure).
-- **A decimal's size is its exponent, not its digits written out.** `parseBigDecimal` and
-  `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to decimal128's, subnormals
-  included, -6,176 to 6,144, judged from the text before a value is made, after the length and before
-  the bounds, as the limit `EXPONENT`, which no option moves. A zero is read whatever its
+- **A decimal's size is its exponent, not its digits written out.** `DecimalFormat.readBigDecimal`, through the
+  parser's `parseBigDecimal`, and `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to
+  decimal128's, subnormals included, -6,176 to 6,144, judged from the text before a value is made, after the length
+  and before the bounds, as the limit `EXPONENT`, which no option moves. A zero is read whatever its
   exponent, its scale held to 0 to 6,176 (`DecimalExponentTest`).
 - **A text's length is asked before its scan, as two questions**: ltr8-unicode-units' `CodePoints.isShorterThan`
   and `CodePoints.isLongerThan`, a lone surrogate one code point and a pair one. Neither answers a number. Each
@@ -209,27 +217,53 @@ Each is easy to break silently; the test that holds it is named.
   one form (`NumberGrammarSwitchesTest`).
 - **A form is the text as written; a value is the number's.** `NumberGrammar` and `NumberForm` convert nothing; the
   value read from a form makes `255` and `0xFF`, `2/4` and `1/2` equal (`NumberGrammarTest`, `RationalTest`), and every
-  typed read agrees with its form's value under every grammar (`NumberParserTest`).
+  typed read of the parser beneath the formats agrees with its form's value under every grammar (`NumberParserTest`).
 - **A refusal of a text the grammar or the target cannot take is a reason and an index into the
   caller's sequence**, a range's counted from the start of the caller's buffer; the message is this
   port's own (`NumberSyntaxExceptionTest`, and every case of `HubVectorsTest`, read whole and as a range).
 - **A refusal holds nothing of the text, and is safe to log**: no message or accessor holds a character of it or a
   value read from it, a syntax refusal's, a constraint's and a limit's alike, and there is no cause, no suppressed
   exception and no host exception's message (`RefusalHoldsNothingOfTheTextTest`).
-- **No method of `NumberRefusal` has a default**, so a refusal of lambdas throws only where they do; `of` makes one of
-  a function for each (`LengthBoundTest.everyRefusalMethodIsRequired`).
-- **A parser's refusals are bound on its builder, one for each type a read answers**, and a read, whole or ranged,
-  refuses through its own type's and no other: the hex float reads through the `double` and `float` ones. No read
-  takes a refusal, and the parser is not generic, so a `long`, `double` or `float` read boxes nothing on success
-  (`BoundRefusalTest`, `PublicSurfaceTest`).
+- **The caller's surface is the formats, and the parser is not part of it.** `NumberParser` and `NumberRefusal` are
+  package-private, and no public method takes or answers either
+  (`PublicSurfaceTest.theParserAndItsRefusalAreNotPublicAndNoPublicMethodNamesThem`). Within the package, the
+  parser's refusals are bound on its builder, one for each type a read answers, and none has a default
+  (`BoundRefusalTest`, `LengthBoundTest.everyRefusalMethodIsRequired`).
+- **A format's refusals are its own, given to its builder, one for reads and one for writes**:
+  `IntegerFormat.ReadRefusal` and `IntegerFormat.WriteRefusal` and the like, each method handed that format, of its own
+  type, and none with a default. No read or write takes a refusal, and no format is generic, so a read of a primitive
+  boxes nothing on success. A refusal answers the exception the format throws; a format given none throws the library's
+  own (`FormatWriteTest.aRefusalBoundAtConfigurationIsWhatAReadAndAWriteThrow` and
+  `theLibrarysRefusalIsWhatAFormatGivenNoneThrows`). A read's refusal is handed the caller's very sequence and the
+  range; a write's is handed text and never the value; and a bound broken is handed in the format's type, the step for
+  `MULTIPLE_OF` (`ReadRefusalHandedTheTextTest`, `WriteRefusalHandedTheTextTest`, each for every constraint of every
+  format).
+- **A write appends a text that the same format's read of the value's type reads back to the same value, and refuses
+  where that read would refuse the text**, with the same kind and figure; a refused write leaves the sink as it was.
+  The exceptions, a bound on the text's length or on a run of digits and an infinity read from a finite text, are the
+  README's and held to exactly their cases (`FormatWriteTest.everyWriteAnswersWhatAReadOfItsTextAnswers`,
+  `WriteRuleHoldsTest`, over every text of the suite).
+- **Every read, quiet read, check and write of a format gives the one verdict on a value**, `readString`, `isValid`,
+  `tryRead`, `isWritable` and `write(StringBuilder, String)` among them, at the edges of every host type too, a bound or
+  a step past it included (`FormatTextAndCheckTest.eachFormatsStringReadCheckAndTryReadsAgreeWithItsRead`,
+  `HostTypeEdgeTest`). The one parting is the README's, of `allowIntegralDecimals` and `maxLength` above.
+- **A format's reads, writes and checks are found by their signatures**, one of each shape for each host type, so
+  that a caller binds a field's type to its read and write without a name (`tie.TsonTieTest`,
+  `FormatWriteTest.eachHostTypeHasOneReadAndOneWriteOfEachPlainShape`).
 - **A read to a `double` or a `float` answers the nearest, rounded once from the exact value**: a `float` never through
   a `double`, and an infinity where that is the nearest. `refuseOverflow` refuses that infinity alone, as the
   constraint `REFUSE_OVERFLOW`, after the text's form and before the bounds, and never a special value or a zero
   (`FloatReadsTest`).
+- **A NaN is compared with no bound.** Where a `FloatFormat` has a bound, or the parser a bound or a step, `.nan` is
+  refused as the syntax `NAN` at the number's start, after the length and before `refuseOverflow` and the bounds, by
+  every read, check and write, and a write of NaN is refused `NAN` at 0, handed `.nan`. No `bound` refusal is handed a
+  NaN, and `refuseSubnormal` and `refuseNegativeZero` are no bounds (`NanUnderABoundTest`, `NumberConstraintsTest`;
+  the hub's rule, ltr8-io/ltr8-number#85).
 - **A read of a `number` takes no hex float**, and a hex float is read by its own two reads (`FloatReadsTest`).
-- **A constraint judges the exact value the text writes**, whatever the read's target, so the reads of one text
-  agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
-  `FloatReadsTest` for a hex float).
+- **The parser's constraint judges the exact value the text writes**, whatever the read's target, so its reads of one
+  text agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
+  `FloatReadsTest` for a hex float). A `FloatFormat` judges instead a value of its width, each bound rounded once to
+  it (`FormatWriteTest.aFloatIsJudgedAsTheValueOfItsType` and `aBoundIsRoundedOnceToTheWidthStraightFromItsDecimal`).
 - **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
   multiplies none, and a constraint none past what its own size settles. That is 10^3402 at most for
   a decimal, and for a hex float fewer than 31,400 decimal places, as many as its digits and the
@@ -246,14 +280,16 @@ Each is easy to break silently; the test that holds it is named.
   text whose length an option refuses, a text that is no number of the grammar, a special value, a
   decimal where integral decimals are not allowed, one whose exponent `parseBigDecimal` does not take,
   and, in `parseLong`, an integer past a `long` or refused by a bound. Any other costs the
-  conversion it follows (`NumberParseAllocationTest`).
-- **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes none,
-  for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them beside
-  each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change to what a
-  read allocates measures them again and changes the table in the same change. Where an exception is raised, the test
-  holds the README's figure as a ceiling, since a figure guards against a regression and a JDK that allocates less has
-  made none: the stack is made up to `AllocationProbe.CALLER_DEPTH` frames, since the runner's is not fixed, and
-  `parseAllocation` sets one object layout, since JDK 27's default differs. A refusal's message is built without
+  conversion it follows (`NumberParseAllocationTest`). An integer format's read and write of a primitive, a check of a
+  text refused, and a read and a write of a rational's two `long` parts allocate nothing, and a format's refusal
+  nothing where the caller's refusal holds its exception (`FormatParseAllocationTest`).
+- **A read allocates exactly what the JDK calls and the copies it is made of allocate**, and nothing where it makes
+  none, for the texts `NumberParseAllocationTest` measures, in the interpreter (`parseAllocation`). The test makes them
+  beside each read, so it holds on every JDK, and does not hold the README's figures, which are JDK 25.0.2's: a change
+  to what a read allocates measures them again and changes the table in the same change. Where an exception is raised,
+  the test holds the README's figure as a ceiling, since a figure guards against a regression and a JDK that allocates
+  less has made none: the stack is made up to `AllocationProbe.CALLER_DEPTH` frames, since the runner's is not fixed,
+  and `parseAllocation` sets one object layout, since JDK 27's default differs. A refusal's message is built without
   `String.format`, whose `Formatter` allocates differently on each JDK.
 - **The module requires `java.base` and `io.ltr8.unicode.units` alone, neither transitively**, and exports the one
   package: no type of ltr8-unicode-units is in the surface (`ModuleTest`).

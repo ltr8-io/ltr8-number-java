@@ -215,7 +215,7 @@ class RefusalHoldsNothingOfTheTextTest {
     void aMessageStatesTheReasonTheIndexAndTheFigureAlone() {
         assertEquals("a character out of place at index 4", message(() -> ALL_ON.parse("7654x")));
         assertEquals("a character out of place at index 5", message(() -> ALL_ON.parse("«7654x»", 1, 6)));
-        assertEquals("a special value at index 1 that is no number, which the grammar does not read",
+        assertEquals("a special value at index 1 that is no number, which the grammar or a bound does not read",
                 message(() -> NumberGrammar.JSON.parse("«.nan»", 1, 5)));
         assertEquals("an unbounded special value at index 0, which the grammar does not read",
                 message(() -> JSON.parseLong("-.inf")));

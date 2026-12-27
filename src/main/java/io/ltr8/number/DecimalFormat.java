@@ -23,9 +23,10 @@ import java.util.OptionalLong;
  * exponent where its scale is negative or its first digit's power of ten is below -6, as {@link BigDecimal#toString()}
  * has it but for a lowercase {@code e}: {@code 19.90}, {@code 1e+3}, {@code 1.23e-7}. A read gives back the scale. With
  * {@code refuseExponent} the text is plain, and a negative scale's zeros are written out: {@code 1e+3} is written
- * {@code 1000}, which reads back as the same number of scale 0. A zero is written of the scale a read gives it. A write
- * refuses where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it
- * was.
+ * {@code 1000}, which reads back as the same number of scale 0. A zero is written of the scale a read gives it, 0 to
+ * 6,176: {@code 0E+17} is written {@code 0}, and {@code 0E-7000} {@code 0e-6176}, or under {@code refuseExponent} is
+ * refused for its length. A write refuses where the read would refuse that text, through the format's
+ * {@link WriteRefusal}, and the sink is then as it was.
  *
  * <p>{@link #readString} judges a text as the read of a {@link java.math.BigDecimal} does and answers it as given, and
  * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may

@@ -52,10 +52,14 @@ public final class NumberSyntaxException extends NumberParserException {
         SPECIAL_VALUE,
 
         /**
-         * {@code .nan}, where the grammar reads no NaN: a text that the grammar with the special values allowed, every
-         * other option as it is, would read whole as {@code .nan}, or a {@link NumberGrammar#scan} that it would end
-         * after one. The index is the number's first character. A text that only begins like one, or goes on past
-         * it, {@code -.nan}, which no grammar reads, and {@code .NaN} are refused as {@code CHARACTER} or {@code END}.
+         * {@code .nan}, where it is not read. Where the grammar reads no NaN: a text that the grammar with the special
+         * values allowed, every other option as it is, would read whole as {@code .nan}, or a
+         * {@link NumberGrammar#scan} that it would end after one. And where a {@link FloatFormat} has a bound,
+         * {@code min}, {@code exclusiveMin}, {@code max} or {@code exclusiveMax}: a {@code .nan} its options read, which
+         * is compared with no bound, by every read, check and write of the format, {@code readBigDecimal} among them,
+         * after the length and before {@code refuseOverflow} and the bounds; a write of NaN is refused so at 0. The
+         * index is the number's first character. A text that only begins like one, or goes on past it, {@code -.nan},
+         * which no grammar reads, and {@code .NaN} are refused as {@code CHARACTER} or {@code END}.
          */
         NAN,
 
@@ -77,7 +81,8 @@ public final class NumberSyntaxException extends NumberParserException {
             case DECIMAL -> "a decimal, written so at index " + index + ", where an integer is read";
             case SPECIAL_VALUE -> "a special value at index " + index + ", which the target does not hold";
             // Neither names the value as the text spells it, which a refusal would then hold.
-            case NAN -> "a special value at index " + index + " that is no number, which the grammar does not read";
+            case NAN -> "a special value at index " + index
+                    + " that is no number, which the grammar or a bound does not read";
             case INFINITY -> "an unbounded special value at index " + index + ", which the grammar does not read";
         });
         this.reason = reason;
