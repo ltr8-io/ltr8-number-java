@@ -38,7 +38,7 @@ class FormatParseAllocationTest {
     private static final RuntimeException HELD = new RuntimeException("refused", null, false, false) {
     };
 
-    private static final ReadRefusal HOLDS = new TestRefusals.Reads() {
+    private static final TestRefusals.Reads HOLDS = new TestRefusals.Reads() {
         @Override
         RuntimeException syntax(CharSequence text, int begin, int end, Reason reason, int index) {
             return HELD;
@@ -55,7 +55,7 @@ class FormatParseAllocationTest {
         }
     };
 
-    private static final WriteRefusal WRITES_HELD = new TestRefusals.Writes() {
+    private static final TestRefusals.Writes WRITES_HELD = new TestRefusals.Writes() {
         @Override
         RuntimeException syntax(Reason reason, int index) {
             return HELD;
@@ -73,10 +73,10 @@ class FormatParseAllocationTest {
     };
 
     /**
-     * As {@link #WRITES_HELD}, and handed each value a write of a primitive refuses, which it reads: so that handing it
-     * over is shown to box nothing.
+     * As {@link #WRITES_HELD}, and reads the text each method of a write is handed: so that what a refused write makes
+     * to hand it is shown, and nothing beyond it.
      */
-    private static final WriteRefusal WRITES_HELD_HANDED = new TestRefusals.Writes() {
+    private static final TestRefusals.Writes WRITES_HELD_HANDED = new TestRefusals.Writes() {
         @Override
         RuntimeException syntax(Reason reason, int index) {
             return HELD;
@@ -93,65 +93,8 @@ class FormatParseAllocationTest {
         }
 
         @Override
-        public RuntimeException syntax(long value, NumberFormat format, Reason reason, int index) {
-            longSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException length(long value, NumberFormat format, Constraint constraint, long count, long bound) {
-            longSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException constraint(long value, NumberFormat format, Constraint constraint) {
-            longSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException syntax(double value, NumberFormat format, Reason reason, int index) {
-            doubleSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException length(double value, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            doubleSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException constraint(double value, NumberFormat format, Constraint constraint) {
-            doubleSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException limit(double value, NumberFormat format, Limit limit, long bound, int index) {
-            doubleSink = value;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException syntax(long first, long second, NumberFormat format, Reason reason, int index) {
-            longSink = first + second;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException length(long first, long second, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            longSink = first + second;
-            return HELD;
-        }
-
-        @Override
-        public RuntimeException constraint(long first, long second, NumberFormat format, Constraint constraint) {
-            longSink = first + second;
-            return HELD;
+        void handed(CharSequence text) {
+            longSink = text.length();
         }
     };
 
@@ -222,19 +165,26 @@ class FormatParseAllocationTest {
         ledger.none("readByte \"128\" past a byte", () -> refused(() -> longSink = HELD_INTEGERS.readByte("128")));
         ledger.none("readInt \"1001\" past max", () -> refused(() -> longSink = HELD_INTEGERS.readInt("1001")));
         ledger.none("readDouble \"1.\" refused", () -> refused(() -> doubleSink = HELD_FLOATS.readDouble("1.")));
-        ledger.none("write int past max", () -> refused(() -> HELD_INTEGERS.write(SINK, 1001)));
+        // A caller's refusal is handed the text the write would have appended, made only to be handed: a long's
+        // digits, a fraction's parts and its slash, and a special value's text, which is a constant.
+        ledger.sameAs("write int past max", () -> refused(() -> HELD_INTEGERS.write(SINK, 1001)),
+                () -> sink = Long.toString(1001));
         ledger.none("write NaN refused", () -> refused(() -> HELD_FLOATS.write(SINK, Double.NaN)));
-        // The refusal is handed the value, and reads it.
-        ledger.none("write long past max, handed", () -> refused(() -> HANDED_INTEGERS.write(SINK, 1001L)));
-        ledger.none("write int past max, handed", () -> refused(() -> HANDED_INTEGERS.write(SINK, 1001)));
-        // A double's text is made before its bounds are judged, as a read judges its length first: nothing beyond it.
+        ledger.sameAs("write long past max, handed", () -> refused(() -> HANDED_INTEGERS.write(SINK, 1001L)),
+                () -> sink = Long.toString(1001L));
+        // A double's text is made before its bounds are judged, as a read judges its length first, and spelled once.
         ledger.sameAs("write double past max, handed", () -> refused(() -> HANDED_FLOATS.write(SINK, 1000.5)),
-                () -> sink = NumberText.ofDouble(1000.5, false));
+                () -> sink = NumberText.ofDouble(1000.5, false).toString());
         ledger.sameAs("write float past max, handed", () -> refused(() -> HANDED_FLOATS.write(SINK, 1000.5f)),
-                () -> sink = NumberText.ofDouble(1000.5, false));
+                () -> sink = NumberText.ofDouble(1000.5, false).toString());
         ledger.none("write NaN refused, handed", () -> refused(() -> HANDED_FLOATS.write(SINK, Double.NaN)));
+        // No text of a binary32 format spells a double no float holds, and none is made.
         ledger.none("write 0.1 to binary32, handed", () -> refused(() -> HANDED_FLOATS32.write(SINK, 0.1)));
-        ledger.none("write 3/0 by longs, handed", () -> refused(() -> HANDED_FRACTIONS.write(SINK, 3L, 0L)));
+        long three = 3;
+        long zero = 0;
+        ledger.sameAs("write 3/0 by longs, handed", () -> refused(() -> HANDED_FRACTIONS.write(SINK, 3L, 0L)),
+                () -> sink = three + "/" + zero);
+        // A length is handed no text.
         ledger.none("write 12-5i by longs past maxLength, handed",
                 () -> refused(() -> HANDED_COMPLEXES.write(SINK, 12L, -5L)));
     }

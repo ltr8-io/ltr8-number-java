@@ -11,224 +11,102 @@ import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
- * What the formats share: the refusals they are given where none is, a read refusal as the refusal of a
- * {@link NumberParser} they read through, and the judging of a text a write is to write, as a read of it would judge
- * it.
+ * What the formats share: a format's refusal as the library calls it, the library's own refusal, a refusal as the
+ * refusal of a {@link NumberParser} a format reads through, and the judging of a text a write is to write, as a read of
+ * it would judge it.
  */
 final class Formats {
 
-    static final ReadRefusal READ = new ReadRefusal() {
-        @Override
-        public RuntimeException syntax(CharSequence text, int from, int to, NumberFormat format, Reason reason,
-                int index) {
-            return new NumberSyntaxException(reason, index);
-        }
-
-        @Override
-        public RuntimeException length(CharSequence text, int from, int to, NumberFormat format, Constraint constraint,
-                long count, long bound) {
-            return new NumberConstraintException(constraint, (int) bound);
-        }
-
-        @Override
-        public RuntimeException constraint(CharSequence text, int from, int to, NumberFormat format,
-                Constraint constraint) {
-            return new NumberConstraintException(constraint, -1);
-        }
-
-        @Override
-        public RuntimeException limit(CharSequence text, int from, int to, NumberFormat format, Limit limit, long bound,
-                int index) {
-            return new NumberLimitException(limit, bound, index);
-        }
-    };
-
-    static final WriteRefusal WRITE = new Kinds() {
-        @Override
-        RuntimeException syntaxOf(NumberFormat format, Reason reason, int index) {
-            return new NumberSyntaxException(reason, index);
-        }
-
-        @Override
-        RuntimeException lengthOf(NumberFormat format, Constraint constraint, long count, long bound) {
-            return new NumberConstraintException(constraint, (int) bound);
-        }
-
-        @Override
-        RuntimeException constraintOf(NumberFormat format, Constraint constraint) {
-            return new NumberConstraintException(constraint, -1);
-        }
-
-        @Override
-        RuntimeException limitOf(NumberFormat format, Limit limit, long bound, int index) {
-            return new NumberLimitException(limit, bound, index);
-        }
-    };
-
     /**
-     * A write refusal of the library's own, which answers alike whatever value it is handed: each of its methods hands
-     * the format, the kind and the figures to one of four.
+     * A format's refusal, of a read or of a write, bound to the format, as the parsers and the formats' own judging
+     * call it: each format makes one of its own {@code ReadRefusal} and one of its {@code WriteRefusal}, which hand
+     * each call on with the format, and a value's bound with its constraint. On a write the text is what the write was
+     * given or would have appended, from 0; a write's length is handed none of it, and may be handed null.
      */
-    abstract static class Kinds implements WriteRefusal {
+    interface Refusals {
 
-        abstract RuntimeException syntaxOf(NumberFormat format, Reason reason, int index);
+        RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index);
 
-        abstract RuntimeException lengthOf(NumberFormat format, Constraint constraint, long count, long bound);
+        RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count, long bound);
 
-        abstract RuntimeException constraintOf(NumberFormat format, Constraint constraint);
+        /** A constraint on the value: a bound or the step, which the format hands with its figure, or another. */
+        RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint);
 
-        abstract RuntimeException limitOf(NumberFormat format, Limit limit, long bound, int index);
+        RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index);
 
+        /**
+         * Whether the refusal reads the text of a value it is handed: the library's own refusals read none, so that a
+         * write spells no value for them, and a check none.
+         */
+        default boolean spells() {
+            return true;
+        }
+    }
+
+    /** The library's own exceptions, which hold nothing of the text: the refusal of a format given none. */
+    static final Refusals THROWING = new Refusals() {
         @Override
-        public RuntimeException syntax(long value, NumberFormat format, Reason reason, int index) {
-            return syntaxOf(format, reason, index);
+        public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+            return new NumberSyntaxException(reason, index);
         }
 
         @Override
-        public RuntimeException syntax(double value, NumberFormat format, Reason reason, int index) {
-            return syntaxOf(format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(Number value, NumberFormat format, Reason reason, int index) {
-            return syntaxOf(format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(long first, long second, NumberFormat format, Reason reason, int index) {
-            return syntaxOf(format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(Number first, Number second, NumberFormat format, Reason reason, int index) {
-            return syntaxOf(format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(CharSequence text, NumberFormat format, Reason reason, int index) {
-            return syntaxOf(format, reason, index);
-        }
-
-        @Override
-        public RuntimeException length(long value, NumberFormat format, Constraint constraint, long count, long bound) {
-            return lengthOf(format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(double value, NumberFormat format, Constraint constraint, long count, long bound) {
-            return lengthOf(format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(Number value, NumberFormat format, Constraint constraint, long count, long bound) {
-            return lengthOf(format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(long first, long second, NumberFormat format, Constraint constraint, long count,
+        public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
                 long bound) {
-            return lengthOf(format, constraint, count, bound);
+            return new NumberConstraintException(constraint, bound);
         }
 
         @Override
-        public RuntimeException length(Number first, Number second, NumberFormat format, Constraint constraint, long count,
-                long bound) {
-            return lengthOf(format, constraint, count, bound);
+        public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+            return new NumberConstraintException(constraint, -1);
         }
 
         @Override
-        public RuntimeException length(CharSequence text, NumberFormat format, Constraint constraint, long count,
-                long bound) {
-            return lengthOf(format, constraint, count, bound);
+        public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+            return new NumberLimitException(limit, bound, index);
         }
 
         @Override
-        public RuntimeException constraint(long value, NumberFormat format, Constraint constraint) {
-            return constraintOf(format, constraint);
+        public boolean spells() {
+            return false;
         }
+    };
 
-        @Override
-        public RuntimeException constraint(double value, NumberFormat format, Constraint constraint) {
-            return constraintOf(format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(Number value, NumberFormat format, Constraint constraint) {
-            return constraintOf(format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(long first, long second, NumberFormat format, Constraint constraint) {
-            return constraintOf(format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(Number first, Number second, NumberFormat format, Constraint constraint) {
-            return constraintOf(format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(CharSequence text, NumberFormat format, Constraint constraint) {
-            return constraintOf(format, constraint);
-        }
-
-        @Override
-        public RuntimeException limit(double value, NumberFormat format, Limit limit, long bound, int index) {
-            return limitOf(format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException limit(Number value, NumberFormat format, Limit limit, long bound, int index) {
-            return limitOf(format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException limit(Number first, Number second, NumberFormat format, Limit limit, long bound, int index) {
-            return limitOf(format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException limit(CharSequence text, NumberFormat format, Limit limit, long bound, int index) {
-            return limitOf(format, limit, bound, index);
-        }
+    /** The index the library's {@link NumberLimitException} names for {@code limit} at {@code from}: -1 for none. */
+    static int limitIndex(Limit limit, int from) {
+        return limit == Limit.EXPONENT ? -1 : from;
     }
 
     private Formats() {
     }
 
     /**
-     * {@code refusal} as the refusal of a parser {@code format} reads through: it throws what {@code refusal} answers,
-     * handed the format, and a length broken through {@link ReadRefusal#length}. The library's own throwing refusal
-     * stands for the library's own exceptions, whose messages it words best.
+     * {@code refusal} as the refusal of a parser a format reads through: it throws what {@code refusal} answers, and a
+     * length broken through {@link Refusals#length}, of the range's code points. The library's own refusal stands for
+     * the parser's own exceptions, whose messages it words best.
      */
-    static <T> NumberRefusal<T> reading(NumberFormat format, ReadRefusal refusal) {
-        if (refusal == READ) {
+    static <T> NumberRefusal<T> reading(Refusals refusal) {
+        if (refusal == THROWING) {
             return NumberRefusal.throwing();
         }
         return new NumberRefusal<>() {
             @Override
             public T syntax(CharSequence text, int from, int to, Reason reason, int index) {
-                throw refusal.syntax(text, from, to, format, reason, index);
+                throw refusal.syntax(text, from, to, reason, index);
             }
 
             @Override
             public T constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
-                throw broken(refusal, format, text, from, to, constraint, bound);
+                throw constraint == Constraint.MIN_LENGTH || constraint == Constraint.MAX_LENGTH
+                        ? refusal.length(text, from, to, constraint, codePoints(text, from, to), bound)
+                        : refusal.constraint(text, from, to, constraint);
             }
 
             @Override
             public T limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                throw refusal.limit(text, from, to, format, limit, bound, index);
+                throw refusal.limit(text, from, to, limit, bound, index);
             }
         };
-    }
-
-    /** What {@code refusal} answers for {@code constraint}, which a parser gives: a length through its own method. */
-    private static RuntimeException broken(ReadRefusal refusal, NumberFormat format, CharSequence text, int from,
-            int to, Constraint constraint, long bound) {
-        return constraint == Constraint.MIN_LENGTH || constraint == Constraint.MAX_LENGTH
-                ? refusal.length(text, from, to, format, constraint, codePoints(text, from, to), bound)
-                : refusal.constraint(text, from, to, format, constraint);
     }
 
     /**
@@ -276,8 +154,8 @@ final class Formats {
      * As {@link #reading}, for a read of an integer narrower than a {@code long}, whose range a text past a
      * {@code long}'s is past too: its limit names the narrower range's end.
      */
-    static NumberRefusal<Long> narrowing(NumberFormat format, ReadRefusal refusal, long least, long greatest) {
-        NumberRefusal<Long> rest = reading(format, refusal);
+    static NumberRefusal<Long> narrowing(Refusals refusal, long least, long greatest) {
+        NumberRefusal<Long> rest = reading(refusal);
         return new NumberRefusal<>() {
             @Override
             public Long syntax(CharSequence text, int from, int to, Reason reason, int index) {
@@ -291,7 +169,7 @@ final class Formats {
 
             @Override
             public Long limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                throw refusal.limit(text, from, to, format, limit, bound < 0 ? least : greatest, index);
+                throw refusal.limit(text, from, to, limit, bound < 0 ? least : greatest, index);
             }
         };
     }
@@ -352,63 +230,37 @@ final class Formats {
 
     /**
      * The exception {@code refusal} answers for {@code refused}, what {@link #length(NumberGrammar, long)} or
-     * {@link #asRead} answered of a text of {@code count} code points that a write of {@code value} by {@code format}
-     * would write, other than {@link NumberScanner#MATCH}: it is handed the value. Where the text is too long to be
-     * made, {@code count} is the fewest code points it would have, which is past the bound. There is one for each shape
-     * of value a write hands its refusal.
+     * {@link #asRead} answered of a text of {@code count} code points that a write would append, other than
+     * {@link NumberScanner#MATCH}: a syntax refusal is handed {@code text}, that text, and a length none of it. Where
+     * the text is too long to be made, {@code count} is the fewest code points it would have, which is past the bound,
+     * and {@code text} is null.
      */
-    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, NumberFormat format, long value,
-            int refused, long count) {
-        return isSyntax(refused) ? refusal.syntax(value, format, reason(refused, count), index(refused))
-                : refusal.length(value, format, length(refused), count, bound(grammar, refused));
+    static RuntimeException refused(NumberGrammar grammar, Refusals refusal, CharSequence text, int refused,
+            long count) {
+        if (refused >= 0) {
+            return refusal.syntax(text, 0, text.length(), refused == count ? Reason.END : Reason.CHARACTER, refused);
+        }
+        return refusal.length(null, 0, 0, length(refused), count, bound(grammar, refused));
     }
 
-    /** As {@link #refused(NumberGrammar, WriteRefusal, NumberFormat, long, int, long)}, of a {@code double}. */
-    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, NumberFormat format, double value,
-            int refused, long count) {
-        return isSyntax(refused) ? refusal.syntax(value, format, reason(refused, count), index(refused))
-                : refusal.length(value, format, length(refused), count, bound(grammar, refused));
+    /** As {@link #refused(NumberGrammar, Refusals, CharSequence, int, long)}, of a text made, spelled for syntax. */
+    static RuntimeException refused(NumberGrammar grammar, Refusals refusal, NumberText text, int refused) {
+        return refused(grammar, refusal, refused >= 0 ? spelled(refusal, text) : null, refused, text.length());
     }
 
-    /**
-     * As {@link #refused(NumberGrammar, WriteRefusal, NumberFormat, long, int, long)}, of a {@code BigInteger} or a
-     * {@code BigDecimal}.
-     */
-    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, NumberFormat format, Number value,
-            int refused, long count) {
-        return isSyntax(refused) ? refusal.syntax(value, format, reason(refused, count), index(refused))
-                : refusal.length(value, format, length(refused), count, bound(grammar, refused));
+    /** The text of {@code text} as {@code refusal} is handed it: spelled where it reads it, and empty where not. */
+    static CharSequence spelled(Refusals refusal, NumberText text) {
+        return refusal.spells() ? text.toString() : "";
     }
 
-    /** As {@link #refused(NumberGrammar, WriteRefusal, NumberFormat, long, int, long)}, of two {@code long} parts. */
-    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, NumberFormat format, long first,
-            long second,
-            int refused, long count) {
-        return isSyntax(refused) ? refusal.syntax(first, second, format, reason(refused, count), index(refused))
-                : refusal.length(first, second, format, length(refused), count, bound(grammar, refused));
+    /** As {@link #spelled(Refusals, NumberText)}, of a {@code long}'s digits. */
+    static CharSequence spelled(Refusals refusal, long value) {
+        return refusal.spells() ? Long.toString(value) : "";
     }
 
-    /** As {@link #refused(NumberGrammar, WriteRefusal, NumberFormat, long, int, long)}, of two parts. */
-    static RuntimeException refused(NumberGrammar grammar, WriteRefusal refusal, NumberFormat format, Number first,
-            Number second,
-            int refused, long count) {
-        return isSyntax(refused) ? refusal.syntax(first, second, format, reason(refused, count), index(refused))
-                : refusal.length(first, second, format, length(refused), count, bound(grammar, refused));
-    }
-
-    /** Whether {@code refused}, of a text a write would write, is a syntax refusal and not its length's. */
-    private static boolean isSyntax(int refused) {
-        return refused >= 0;
-    }
-
-    /** The reason of {@code refused}, a syntax refusal of a text of {@code count} characters. */
-    private static Reason reason(int refused, long count) {
-        return refused == count ? Reason.END : Reason.CHARACTER;
-    }
-
-    /** The index of {@code refused}, a syntax refusal, from the start of the text. */
-    private static int index(int refused) {
-        return refused;
+    /** The exception {@code refusal} answers for a write of {@code text} whose value breaks {@code constraint}. */
+    static RuntimeException constraint(Refusals refusal, CharSequence text, Constraint constraint) {
+        return refusal.constraint(text, 0, text.length(), constraint);
     }
 
     /** The constraint of {@code refused}, a refusal of the text's length. */
@@ -423,15 +275,14 @@ final class Formats {
 
     /**
      * The exception {@code refusal} answers for what {@link NumberGrammar#refusal} found of {@code [from, to)}: a
-     * syntax refusal at an index, or the length bound broken.
+     * syntax refusal at an index, or the length bound broken, of the range's code points.
      */
-    static RuntimeException refuse(NumberGrammar grammar, ReadRefusal refusal, NumberFormat format, CharSequence text,
-            int from, int to, int refused) {
+    static RuntimeException refuse(NumberGrammar grammar, Refusals refusal, CharSequence text, int from, int to,
+            int refused) {
         if (refused >= from) {
-            return refusal.syntax(text, from, to, format, refused == to ? Reason.END : Reason.CHARACTER, refused);
+            return refusal.syntax(text, from, to, refused == to ? Reason.END : Reason.CHARACTER, refused);
         }
-        return refusal.length(text, from, to, format, length(refused), codePoints(text, from, to),
-                bound(grammar, refused));
+        return refusal.length(text, from, to, length(refused), codePoints(text, from, to), bound(grammar, refused));
     }
 
     /**
@@ -535,38 +386,6 @@ final class Formats {
     }
 
     /**
-     * A read's refusal for a {@code String} a write was given, read by the same format: each refusal is handed the
-     * text, through the methods of {@link WriteRefusal} that take it, and an index into it.
-     */
-    static ReadRefusal asWrittenText(WriteRefusal refusal) {
-        return new ReadRefusal() {
-            @Override
-            public RuntimeException syntax(CharSequence text, int from, int to, NumberFormat format, Reason reason,
-                    int index) {
-                return refusal.syntax(text, format, reason, index);
-            }
-
-            @Override
-            public RuntimeException length(CharSequence text, int from, int to, NumberFormat format,
-                    Constraint constraint, long count, long bound) {
-                return refusal.length(text, format, constraint, count, bound);
-            }
-
-            @Override
-            public RuntimeException constraint(CharSequence text, int from, int to, NumberFormat format,
-                    Constraint constraint) {
-                return refusal.constraint(text, format, constraint);
-            }
-
-            @Override
-            public RuntimeException limit(CharSequence text, int from, int to, NumberFormat format, Limit limit,
-                    long bound, int index) {
-                return refusal.limit(text, format, limit, bound, index);
-            }
-        };
-    }
-
-    /**
      * What a check throws inside a format, in place of a refusal: one exception, made once, of no stack trace, so that
      * a check allocates nothing for it, refused or not. Nothing holds what was refused.
      */
@@ -610,63 +429,34 @@ final class Formats {
         }
     };
 
-    /** The write refusal of a check of a value: every kind answers {@link #REFUSED}. */
-    static final WriteRefusal QUIET = new Kinds() {
+    /** The refusal of a check of a value: every kind answers {@link #REFUSED}, and no text is spelled for it. */
+    static final Refusals QUIET = new Refusals() {
         @Override
-        RuntimeException syntaxOf(NumberFormat format, Reason reason, int index) {
+        public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
             return REFUSED;
         }
 
         @Override
-        RuntimeException lengthOf(NumberFormat format, Constraint constraint, long count, long bound) {
+        public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                long bound) {
             return REFUSED;
         }
 
         @Override
-        RuntimeException constraintOf(NumberFormat format, Constraint constraint) {
+        public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
             return REFUSED;
         }
 
         @Override
-        RuntimeException limitOf(NumberFormat format, Limit limit, long bound, int index) {
+        public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
             return REFUSED;
+        }
+
+        @Override
+        public boolean spells() {
+            return false;
         }
     };
-
-    /**
-     * A read's refusal that answers what {@code refusal} answers for the same fault in a text a write of two parts has
-     * made, by a read of the whole of it: each refusal is handed the parts, and the index, into that text.
-     */
-    static ReadRefusal asWritten(WriteRefusal refusal, Number first, Number second) {
-        return new ReadRefusal() {
-            @Override
-            public RuntimeException syntax(CharSequence text, int from, int to, NumberFormat format, Reason reason,
-                    int index) {
-                return refusal.syntax(first, second, format, reason, index);
-            }
-
-            @Override
-            public RuntimeException length(CharSequence text, int from, int to, NumberFormat format,
-                    Constraint constraint, long count, long bound) {
-                return refusal.length(first, second, format, constraint, count, bound);
-            }
-
-            @Override
-            public RuntimeException constraint(CharSequence text, int from, int to, NumberFormat format,
-                    Constraint constraint) {
-                return refusal.constraint(first, second, format, constraint);
-            }
-
-            @Override
-            public RuntimeException limit(CharSequence text, int from, int to, NumberFormat format, Limit limit,
-                    long bound, int index) {
-                return refusal.limit(first, second, format, limit, bound, index);
-            }
-        };
-    }
-
-    /** {@link #QUIET} as a read's refusal, for a write that judges the text it made by a read of it. */
-    static final ReadRefusal QUIET_READ = asWritten(QUIET, null, null);
 
     /** The text {@code [from, to)} of {@code text}, as written: {@code text} itself where it is a whole String. */
     static String string(CharSequence text, int from, int to) {

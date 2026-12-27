@@ -112,6 +112,19 @@ port; its patch is this port's own.
 - On the same branch, `NumberConstraintException.bound()` is a `long`, as every format's builder
   takes a length and every refusal is handed one. A caller that stores it in an `int` no longer
   compiles until it casts.
+- On the same branch, the second pass. `NumberFormat` is removed, and so are the top-level
+  `ReadRefusal` and `WriteRefusal`: each format has a `ReadRefusal` and a `WriteRefusal` of its
+  own, nested in it, each method handed that format, of its own type. A method is kept only for a
+  kind of refusal the format's reads or writes reach: an integer's and a fraction's write refusal
+  have 3 methods, a decimal's and a complex number's 4, a float's 5; the read refusals have 4, 4,
+  5, 3 and 3. A value's bound broken is `bound`, handed the bound in the format's type for it, a
+  `BigInteger`, a `BigDecimal`, a `double` rounded to the width or a `Rational`, the step for
+  `MULTIPLE_OF`; `constraint` is left to a float format's three options with no figure. A read's
+  `limit` names no index, which was always `from` or none. A write's refusal is handed text and
+  not the value: of a `String`, the caller's own; of a value, the text the write would have
+  appended had it not refused, made only to be handed; of a value no text of a float format
+  spells, none. A write's `length` is handed no text. A write's `WIDTH` names the index -1, where
+  it named 0. A caller's refusal of the earlier shape no longer compiles.
 
 ## 1.0.0 - 2026-12-17
 

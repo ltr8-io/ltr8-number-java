@@ -14,15 +14,12 @@ import io.ltr8.number.FloatFormat;
 import io.ltr8.number.IntegerFormat;
 import io.ltr8.number.NumberConstraintException;
 import io.ltr8.number.NumberConstraintException.Constraint;
-import io.ltr8.number.NumberFormat;
 import io.ltr8.number.NumberLimitException;
 import io.ltr8.number.NumberParserException;
 import io.ltr8.number.NumberSyntaxException;
 import io.ltr8.number.Rational;
 import io.ltr8.number.RationalFormat;
 import io.ltr8.number.RationalValue;
-import io.ltr8.number.ReadRefusal;
-import io.ltr8.number.WriteRefusal;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -100,11 +97,11 @@ class TsonTieTest {
 
     /** TSON's grammar, as each family's builder takes it: four switches on and its bound of 1,024. */
     static IntegerFormat configure(IntegerFacets facets) {
-        return configure(facets, WriteRefusal.throwing());
+        return configure(facets, IntegerFormat.WriteRefusal.throwing());
     }
 
     /** As {@link #configure(IntegerFacets)}, the format's writes refused through {@code writes}. */
-    static IntegerFormat configure(IntegerFacets facets, WriteRefusal writes) {
+    static IntegerFormat configure(IntegerFacets facets, IntegerFormat.WriteRefusal writes) {
         if (facets.members().isPresent()) {
             throw new UnsupportedOperationException("members: no option of the library holds a set");
         }
@@ -433,149 +430,6 @@ class TsonTieTest {
         }
     }
 
-    /**
-     * A caller's write refusal, as TSON would write one: each of the 22 methods words what it is handed as a string,
-     * and hands it, the format and the kind to one of four.
-     */
-    abstract static class Diagnostics implements WriteRefusal {
-
-        abstract RuntimeException refusedSyntax(String value, NumberFormat format, NumberSyntaxException.Reason reason,
-                int index);
-
-        abstract RuntimeException refusedLength(String value, NumberFormat format, Constraint constraint, long count,
-                long bound);
-
-        abstract RuntimeException refusedConstraint(String value, NumberFormat format, Constraint constraint);
-
-        abstract RuntimeException refusedLimit(String value, NumberFormat format, NumberLimitException.Limit limit,
-                long bound, int index);
-
-        @Override
-        public RuntimeException syntax(long value, NumberFormat format,
-                NumberSyntaxException.Reason reason, int index) {
-            return refusedSyntax(String.valueOf(value), format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(double value, NumberFormat format,
-                NumberSyntaxException.Reason reason, int index) {
-            return refusedSyntax(String.valueOf(value), format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(Number value, NumberFormat format,
-                NumberSyntaxException.Reason reason, int index) {
-            return refusedSyntax(String.valueOf(value), format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(long first, long second, NumberFormat format,
-                NumberSyntaxException.Reason reason, int index) {
-            return refusedSyntax(first + ", " + second, format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(Number first, Number second, NumberFormat format,
-                NumberSyntaxException.Reason reason, int index) {
-            return refusedSyntax(first + ", " + second, format, reason, index);
-        }
-
-        @Override
-        public RuntimeException syntax(CharSequence text, NumberFormat format,
-                NumberSyntaxException.Reason reason, int index) {
-            return refusedSyntax(text.toString(), format, reason, index);
-        }
-
-        @Override
-        public RuntimeException length(long value, NumberFormat format, Constraint constraint, long count, long bound) {
-            return refusedLength(String.valueOf(value), format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(double value, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            return refusedLength(String.valueOf(value), format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(Number value, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            return refusedLength(String.valueOf(value), format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(long first, long second, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            return refusedLength(first + ", " + second, format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(Number first, Number second, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            return refusedLength(first + ", " + second, format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException length(CharSequence text, NumberFormat format,
-                Constraint constraint, long count, long bound) {
-            return refusedLength(text.toString(), format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException constraint(long value, NumberFormat format, Constraint constraint) {
-            return refusedConstraint(String.valueOf(value), format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(double value, NumberFormat format, Constraint constraint) {
-            return refusedConstraint(String.valueOf(value), format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(Number value, NumberFormat format, Constraint constraint) {
-            return refusedConstraint(String.valueOf(value), format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(long first, long second, NumberFormat format, Constraint constraint) {
-            return refusedConstraint(first + ", " + second, format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(Number first, Number second, NumberFormat format, Constraint constraint) {
-            return refusedConstraint(first + ", " + second, format, constraint);
-        }
-
-        @Override
-        public RuntimeException constraint(CharSequence text, NumberFormat format, Constraint constraint) {
-            return refusedConstraint(text.toString(), format, constraint);
-        }
-
-        @Override
-        public RuntimeException limit(double value, NumberFormat format,
-                NumberLimitException.Limit limit, long bound, int index) {
-            return refusedLimit(String.valueOf(value), format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException limit(Number value, NumberFormat format,
-                NumberLimitException.Limit limit, long bound, int index) {
-            return refusedLimit(String.valueOf(value), format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException limit(Number first, Number second, NumberFormat format,
-                NumberLimitException.Limit limit, long bound, int index) {
-            return refusedLimit(first + ", " + second, format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException limit(CharSequence text, NumberFormat format,
-                NumberLimitException.Limit limit, long bound, int index) {
-            return refusedLimit(text.toString(), format, limit, bound, index);
-        }
-    }
-
     @Test
     void aRefusalThroughAHandleIsTheCallersOwnWhereTheFormatIsGivenOne() throws Throwable {
         Tie plain = tie(configure(IntegerFacets.of(INT64)), long.class);
@@ -584,53 +438,47 @@ class TsonTieTest {
                 () -> { long unused = (long) plain.read().invokeExact((CharSequence) "x"); });
         assertEquals(NumberSyntaxException.class, e.getClass());
 
-        ReadRefusal reads = new ReadRefusal() {
+        IntegerFormat.ReadRefusal reads = new IntegerFormat.ReadRefusal() {
             @Override
-            public RuntimeException syntax(CharSequence text, int begin, int end, NumberFormat format,
+            public RuntimeException syntax(CharSequence text, int from, int to, IntegerFormat format,
                     NumberSyntaxException.Reason reason, int index) {
-                return new Diagnostic("number.syntax." + reason + " at " + (index - begin));
+                return new Diagnostic("number.syntax." + reason + " at " + (index - from));
             }
 
             @Override
-            public RuntimeException length(CharSequence text, int begin, int end, NumberFormat format,
+            public RuntimeException length(CharSequence text, int from, int to, IntegerFormat format,
                     Constraint constraint, long count, long bound) {
                 return new Diagnostic("number.length." + constraint + " " + count + " of " + bound);
             }
 
             @Override
-            public RuntimeException constraint(CharSequence text, int begin, int end, NumberFormat format,
-                    Constraint constraint) {
-                return new Diagnostic("number.facet." + constraint);
+            public RuntimeException bound(CharSequence text, int from, int to, IntegerFormat format,
+                    Constraint constraint, BigInteger bound) {
+                return new Diagnostic("number.facet." + constraint + " " + bound);
             }
 
             @Override
-            public RuntimeException limit(CharSequence text, int begin, int end, NumberFormat format,
-                    NumberLimitException.Limit limit, long bound, int index) {
+            public RuntimeException limit(CharSequence text, int from, int to, IntegerFormat format,
+                    NumberLimitException.Limit limit, long bound) {
                 return new Diagnostic("number.limit." + limit + " " + bound);
             }
         };
-        WriteRefusal writes = new Diagnostics() {
+        IntegerFormat.WriteRefusal writes = new IntegerFormat.WriteRefusal() {
             @Override
-            RuntimeException refusedSyntax(String value, NumberFormat format, NumberSyntaxException.Reason reason,
-                    int index) {
+            public RuntimeException syntax(CharSequence text, IntegerFormat format,
+                    NumberSyntaxException.Reason reason, int index) {
                 return new Diagnostic("write.syntax." + reason);
             }
 
             @Override
-            RuntimeException refusedLength(String value, NumberFormat format, Constraint constraint, long count,
-                    long bound) {
+            public RuntimeException length(IntegerFormat format, Constraint constraint, long count, long bound) {
                 return new Diagnostic("write.length." + constraint);
             }
 
             @Override
-            RuntimeException refusedConstraint(String value, NumberFormat format, Constraint constraint) {
-                return new Diagnostic("write.facet." + constraint);
-            }
-
-            @Override
-            RuntimeException refusedLimit(String value, NumberFormat format, NumberLimitException.Limit limit,
-                    long bound, int index) {
-                return new Diagnostic("write.limit." + limit);
+            public RuntimeException bound(CharSequence text, IntegerFormat format, Constraint constraint,
+                    BigInteger bound) {
+                return new Diagnostic("write.facet." + constraint + " " + bound);
             }
         };
         IntegerFormat percent = IntegerFormat.builder().min(0).max(100).readRefusal(reads).writeRefusal(writes)
@@ -640,45 +488,37 @@ class TsonTieTest {
                 () -> { byte unused = (byte) tie.slice().invokeExact((CharSequence) "[1x]", 1, 3); }).getMessage());
         assertEquals("number.limit.RANGE 127", assertThrows(Diagnostic.class,
                 () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "128"); }).getMessage());
-        assertEquals("number.facet.MAX", assertThrows(Diagnostic.class,
+        assertEquals("number.facet.MAX 100", assertThrows(Diagnostic.class,
                 () -> { byte unused = (byte) tie.read().invokeExact((CharSequence) "101"); }).getMessage());
-        assertEquals("write.facet.MIN", assertThrows(Diagnostic.class,
+        assertEquals("write.facet.MIN 0", assertThrows(Diagnostic.class,
                 () -> { tie.write().invokeExact(new StringBuilder(), (byte) -1); }).getMessage());
     }
 
     /**
      * A write bound as a handle {@code (StringBuilder, T)void} is refused through the refusal the builder was given,
-     * which is handed the value: so a caller words its message from the value and the facets it configured from.
+     * which is handed the text the write would have appended and the bound broken: so a caller words its message from
+     * them, and keeps no copy of the facets it configured from.
      */
     @Test
-    void aWritesRefusalWordsItsMessageFromTheValueItIsHanded() throws Throwable {
+    void aWritesRefusalWordsItsMessageFromTheTextAndTheBoundItIsHanded() throws Throwable {
         IntegerFacets facets = IntegerFacets.of(UINT8);
-        // The maximum is read back from the format the refusal is handed, which keeps no copy of the facets.
-        WriteRefusal writes = new Diagnostics() {
+        IntegerFormat.WriteRefusal writes = new IntegerFormat.WriteRefusal() {
             @Override
-            RuntimeException refusedSyntax(String value, NumberFormat format, NumberSyntaxException.Reason reason,
-                    int index) {
+            public RuntimeException syntax(CharSequence text, IntegerFormat format,
+                    NumberSyntaxException.Reason reason, int index) {
                 return new Diagnostic("write.syntax." + reason);
             }
 
             @Override
-            RuntimeException refusedLength(String value, NumberFormat format, Constraint constraint, long count,
-                    long bound) {
+            public RuntimeException length(IntegerFormat format, Constraint constraint, long count, long bound) {
                 return new Diagnostic("write.length." + constraint);
             }
 
             @Override
-            RuntimeException refusedConstraint(String value, NumberFormat format, Constraint constraint) {
-                if (constraint == Constraint.MAX && format instanceof IntegerFormat integers) {
-                    return new Diagnostic(value + " is above the maximum " + integers.max().orElseThrow());
-                }
-                return new Diagnostic("write.facet." + constraint);
-            }
-
-            @Override
-            RuntimeException refusedLimit(String value, NumberFormat format, NumberLimitException.Limit limit,
-                    long bound, int index) {
-                return new Diagnostic("write.limit." + limit);
+            public RuntimeException bound(CharSequence text, IntegerFormat format, Constraint constraint,
+                    BigInteger bound) {
+                return new Diagnostic(constraint == Constraint.MAX ? text + " is above the maximum " + bound
+                        : "write.facet." + constraint);
             }
         };
         IntegerFormat format = configure(facets, writes);

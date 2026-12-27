@@ -2,6 +2,7 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberLimitException.Limit;
+import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,7 +33,7 @@ import java.util.OptionalLong;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class DecimalFormat implements NumberFormat {
+public final class DecimalFormat {
 
     private final NumberGrammar grammar;
     private final BigDecimal min;
@@ -41,16 +42,67 @@ public final class DecimalFormat implements NumberFormat {
     private final BigDecimal exclusiveMax;
     /** Null where no step is set. */
     private final NumberConstraints step;
-    private final ReadRefusal readRefusal;
-    private final WriteRefusal writeRefusal;
+    /** The format's read refusal, bound to it, as the parsers and the judging call it. */
+    private final Formats.Refusals reads;
+    /** The format's write refusal, bound to it. */
+    private final Formats.Refusals writes;
     private final NumberParser decimals;
     /** A parser of the same reading whose refusals answer {@link #NO_DECIMAL} and throw nothing. */
     private final NumberParser checks;
-    /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
+    /** A parser of the same reading whose refusals answer what {@link #writes} does: a write of a text. */
     private final NumberParser written;
 
     /** What {@link #checks} answers for a text refused: no read answers this instance. */
     private static final BigDecimal NO_DECIMAL = new BigDecimal(java.math.BigInteger.ZERO, 0);
+
+    private static final ReadRefusal THROWING_READ = new ReadRefusal() {
+        @Override
+        public RuntimeException syntax(CharSequence text, int from, int to, DecimalFormat format, Reason reason,
+                int index) {
+            return Formats.THROWING.syntax(text, from, to, reason, index);
+        }
+
+        @Override
+        public RuntimeException length(CharSequence text, int from, int to, DecimalFormat format,
+                Constraint constraint, long count, long bound) {
+            return Formats.THROWING.length(text, from, to, constraint, count, bound);
+        }
+
+        @Override
+        public RuntimeException bound(CharSequence text, int from, int to, DecimalFormat format,
+                Constraint constraint, BigDecimal bound) {
+            return Formats.THROWING.constraint(text, from, to, constraint);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, int from, int to, DecimalFormat format, Limit limit,
+                long bound) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+        }
+    };
+
+    private static final WriteRefusal THROWING_WRITE = new WriteRefusal() {
+        @Override
+        public RuntimeException syntax(CharSequence text, DecimalFormat format, Reason reason, int index) {
+            return Formats.THROWING.syntax(text, 0, 0, reason, index);
+        }
+
+        @Override
+        public RuntimeException length(DecimalFormat format, Constraint constraint, long count, long bound) {
+            return Formats.THROWING.length(null, 0, 0, constraint, count, bound);
+        }
+
+        @Override
+        public RuntimeException bound(CharSequence text, DecimalFormat format, Constraint constraint,
+                BigDecimal bound) {
+            return Formats.THROWING.constraint(text, 0, 0, constraint);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound) {
+            return Formats.THROWING.limit(text, 0, 0, limit, bound, -1);
+        }
+    };
 
     /**
      * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
@@ -69,12 +121,81 @@ public final class DecimalFormat implements NumberFormat {
         this.max = builder.max;
         this.exclusiveMax = builder.exclusiveMax;
         this.step = step;
-        this.readRefusal = builder.readRefusal;
-        this.writeRefusal = builder.writeRefusal;
-        this.decimals = NumberParser.builder(grammar).bigDecimalRefusal(Formats.reading(this, readRefusal)).build();
+        this.reads = reads(builder.readRefusal);
+        this.writes = writes(builder.writeRefusal);
+        this.decimals = NumberParser.builder(grammar).bigDecimalRefusal(Formats.reading(reads)).build();
         this.checks = NumberParser.builder(grammar).bigDecimalRefusal(Formats.answering(NO_DECIMAL)).build();
         this.written = NumberParser.builder(grammar)
-                .bigDecimalRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal))).build();
+                .bigDecimalRefusal(Formats.reading(writes)).build();
+    }
+
+    /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
+    private Formats.Refusals reads(ReadRefusal refusal) {
+        if (refusal == THROWING_READ) {
+            return Formats.THROWING;
+        }
+        return new Formats.Refusals() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, from, to, DecimalFormat.this, reason, index);
+            }
+
+            @Override
+            public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                    long bound) {
+                return refusal.length(text, from, to, DecimalFormat.this, constraint, count, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+                return refusal.bound(text, from, to, DecimalFormat.this, constraint, option(constraint));
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(text, from, to, DecimalFormat.this, limit, bound);
+            }
+        };
+    }
+
+    /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
+    private Formats.Refusals writes(WriteRefusal refusal) {
+        if (refusal == THROWING_WRITE) {
+            return Formats.THROWING;
+        }
+        return new Formats.Refusals() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, DecimalFormat.this, reason, index);
+            }
+
+            @Override
+            public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                    long bound) {
+                return refusal.length(DecimalFormat.this, constraint, count, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+                return refusal.bound(text, DecimalFormat.this, constraint, option(constraint));
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(text, DecimalFormat.this, limit, bound);
+            }
+        };
+    }
+
+    /** The option {@code constraint}, a bound or the step, names: the bound a value broke. */
+    private BigDecimal option(Constraint constraint) {
+        return switch (constraint) {
+            case MIN -> options.min;
+            case EXCLUSIVE_MIN -> options.exclusiveMin;
+            case MAX -> options.max;
+            case EXCLUSIVE_MAX -> options.exclusiveMax;
+            default -> options.multipleOf;
+        };
     }
 
     /** A builder of RFC 8259's {@code number}, every switch off, no bound and no step, and the library's refusals. */
@@ -123,13 +244,11 @@ public final class DecimalFormat implements NumberFormat {
     }
 
     /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
-    @Override
     public long minLength() {
         return Formats.inForce(options.minLength, 0);
     }
 
     /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
-    @Override
     public long maxLength() {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
@@ -175,7 +294,7 @@ public final class DecimalFormat implements NumberFormat {
         BigDecimal value = decimals.parseBigDecimal(text, from, to);
         Constraint broken = judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, this, broken);
+            throw reads.constraint(text, from, to, broken);
         }
         return value;
     }
@@ -258,7 +377,7 @@ public final class DecimalFormat implements NumberFormat {
         BigDecimal value = written.parseBigDecimal(text, 0, Formats.length(text));
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(text, this, broken);
+            throw Formats.constraint(writes, text, broken);
         }
         sink.append(text);
     }
@@ -271,7 +390,7 @@ public final class DecimalFormat implements NumberFormat {
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, BigDecimal value) {
-        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
+        write(Objects.requireNonNull(sink, "sink"), value, writes);
     }
 
     /**
@@ -292,11 +411,11 @@ public final class DecimalFormat implements NumberFormat {
     }
 
     /** The write of {@code value} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
-    private void write(StringBuilder sink, BigDecimal value, WriteRefusal refusal) {
+    private void write(StringBuilder sink, BigDecimal value, Formats.Refusals refusal) {
         int precision = value.precision();
         // Every text of the value writes each of its digits.
         if (precision > grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, this, value, Formats.length(grammar, Long.MAX_VALUE),
+            throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
                     Formats.fewest(value));
         }
         long scale = value.scale();
@@ -307,19 +426,20 @@ public final class DecimalFormat implements NumberFormat {
                 grammar.exponentRefused);
         int refused = Formats.text(grammar, text);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
+            throw Formats.refused(grammar, refusal, text, refused);
         }
         if (value.signum() != 0) {
             long leading = precision - scale - 1;
             if (leading < NumberParser.LEAST_EXPONENT || leading > NumberParser.GREATEST_EXPONENT) {
-                throw refusal.limit(value, this, Limit.EXPONENT,
+                CharSequence spelled = Formats.spelled(refusal, text);
+                throw refusal.limit(spelled, 0, spelled.length(), Limit.EXPONENT,
                         leading < NumberParser.LEAST_EXPONENT ? NumberParser.LEAST_EXPONENT
                                 : NumberParser.GREATEST_EXPONENT, -1);
             }
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, this, broken);
+            throw Formats.constraint(refusal, Formats.spelled(refusal, text), broken);
         }
         if (sink != null) {
             text.appendTo(sink);
@@ -340,6 +460,99 @@ public final class DecimalFormat implements NumberFormat {
             return Constraint.EXCLUSIVE_MAX;
         }
         return step == null ? null : step.judge(value);
+    }
+
+    /**
+     * What a read of a {@code DecimalFormat} throws in place of a value it refuses: the format is built with one, and
+     * throws what it answers, so that the caller owns the refusal's type and its wording. It is called only where a
+     * read refuses, and answers the exception to throw, which must not be null.
+     *
+     * <p>Each method is handed the text the read was given, the very sequence and not a copy, with the range read; then
+     * the format, whose options a caller may read back; then why it refused and the figures of what was broken. The
+     * sequence must not be retained past the call. An index is into the sequence, counted from its start and not from
+     * {@code from}. No read of a decimal refuses for a constraint without a figure, so there is no method for one.
+     */
+    public interface ReadRefusal {
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason} at
+         * {@code index}. A run of digits past a bound on digits is refused here, as the syntax {@code CHARACTER} at
+         * its first digit past the bound.
+         */
+        RuntimeException syntax(CharSequence text, int from, int to, DecimalFormat format, Reason reason, int index);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, of {@code count} code points, whose length breaks
+         * {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force
+         * {@code bound}.
+         */
+        RuntimeException length(CharSequence text, int from, int to, DecimalFormat format, Constraint constraint,
+                long count, long bound);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, the first of the
+         * bounds and the step it breaks in that order: {@link Constraint#MIN}, {@link Constraint#EXCLUSIVE_MIN},
+         * {@link Constraint#MAX}, {@link Constraint#EXCLUSIVE_MAX} or {@link Constraint#MULTIPLE_OF}. {@code bound} is
+         * that option as the builder was given it, the step for the last.
+         */
+        RuntimeException bound(CharSequence text, int from, int to, DecimalFormat format, Constraint constraint,
+                BigDecimal bound);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, whose value's first digit has a power of ten past
+         * decimal128's, the limit {@link Limit#EXPONENT}, which no option moves: {@code bound} is the end it is past,
+         * -6,176 or 6,144. The library's exception names no index.
+         */
+        RuntimeException limit(CharSequence text, int from, int to, DecimalFormat format, Limit limit, long bound);
+
+        /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
+        static ReadRefusal throwing() {
+            return THROWING_READ;
+        }
+    }
+
+    /**
+     * What a write of a {@code DecimalFormat} throws in place of a value it refuses: the format is built with one, and
+     * throws what it answers. A write refuses where the format's read would refuse the text it writes, and the sink is
+     * then as it was. It answers the exception to throw, which must not be null.
+     *
+     * <p>A method is handed text, not the value: of a write of a {@code String}, the caller's own; of a write of a
+     * value, the text the write would have appended had it not refused, laid out by the format's own options, plain
+     * with {@code refuseExponent}, and not changed by its bounds. That text is made only where this refusal is called,
+     * and never by {@link #throwing()} or a check. An index is into the text handed, from 0. A length is handed no
+     * text, since a value of many digits is a large one. The text must not be retained past the call.
+     */
+    public interface WriteRefusal {
+
+        /**
+         * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}: of
+         * a value, a run of digits past a bound on digits, the syntax {@code CHARACTER} at the first past it.
+         */
+        RuntimeException syntax(CharSequence text, DecimalFormat format, Reason reason, int index);
+
+        /**
+         * The exception for a text of {@code count} code points, which breaks {@code constraint},
+         * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}. Of a
+         * value of more digits than the bound, whose text is not made, {@code count} is the fewest it would have.
+         */
+        RuntimeException length(DecimalFormat format, Constraint constraint, long count, long bound);
+
+        /**
+         * The exception for {@code text}, whose value breaks {@code constraint}, a bound or the step, as
+         * {@link ReadRefusal#bound} is handed it: {@code bound} is that option.
+         */
+        RuntimeException bound(CharSequence text, DecimalFormat format, Constraint constraint, BigDecimal bound);
+
+        /**
+         * The exception for {@code text}, whose value's first digit has a power of ten past decimal128's, the limit
+         * {@link Limit#EXPONENT}: {@code bound} is the end it is past.
+         */
+        RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound);
+
+        /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
+        static WriteRefusal throwing() {
+            return THROWING_WRITE;
+        }
     }
 
     /**

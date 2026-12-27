@@ -603,7 +603,7 @@ admit or refuse the special values. `width()` answers the width.
 `readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
 as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as
 the limit `WIDTH`, of bound 32 and the number's start as its index, before the bounds, as a narrower integer's read
-is held to its range. A write of a `double` to a `BINARY32` format is refused the same way where no `float` holds it,
+is held to its range. A write of a `double` to a `BINARY32` format is refused as `WIDTH` where no `float` holds it,
 and written in the `float`'s own fewest digits where one does; a write of a `float` to a `BINARY64` format writes the
 `double` it widens to, so `0.1f` is `0.10000000149011612`. A `readString`, a check, a try read and a `String` write
 judge a text as the read of the format's own type does. A hex float is read as `parseHexFloat32` or `parseHexFloat`
@@ -612,14 +612,14 @@ reads it, by the width, and a special value is the same in each.
 A float format reads and writes a `BigDecimal` too, for a caller that holds a float's value as a decimal.
 `readBigDecimal` answers the exact decimal of the value of the width a text rounds to, so `0.1` under `BINARY64` is
 `0.1000000000000000055511151231257827021181583404541015625`, of scale 0 where the value is integral; NaN and the
-infinities, which no `BigDecimal` holds, are refused as the syntax `CHARACTER` at the number's start, as a decimal
-read refuses their text. `write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width holds it
+infinities, which no `BigDecimal` holds, are refused as the syntax `CHARACTER` at the number's start, as a decimal read
+refuses their text. `write(StringBuilder, BigDecimal)` writes a decimal only where a value of the width holds it
 exactly, judged by its value and not its scale, as that value is written, so `0.50` is `0.5`; any other is refused as
-the limit `WIDTH`, whose bound is the width in bits, 64 or 32, and its refusal is handed the `BigDecimal` as it was
-given. `tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds, without a refusal of the
-type: under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float` only where it holds the
-value; under `BINARY32`, all three read; a write takes a `double` and a `float` under `BINARY64`, and a `float` under
-`BINARY32`, and any other only where the width holds it exactly.
+the limit `WIDTH`, whose bound is the width in bits, 64 or 32, and whose refusal is handed no text, since no text of the
+format spells the value. `tryReadBigDecimal` and `isWritable(BigDecimal)` are beside them. So each width holds, without
+a refusal of the type: under `BINARY64`, a `double` and a `BigDecimal` of any finite value read, and a `float` only
+where it holds the value; under `BINARY32`, all three read; a write takes a `double` and a `float` under `BINARY64`, and
+a `float` under `BINARY32`, and any other only where the width holds it exactly.
 
 `refuseSubnormal` and `refuseNegativeZero`, each off until given, refuse a subnormal and a negative zero, as the
 constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, judged on the value of the width, after the bounds and so
@@ -658,48 +658,54 @@ as an infinity where `refuseOverflow` is off, which a format that allows no infi
 with `write(String)` always goes both ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its
 own under 27 formats, writes each value read and reads the text back, and holds these three to exactly their cases.
 
-Each builder takes a `ReadRefusal` and a `WriteRefusal`, which answer the exception a refused read or write throws,
-so that the caller owns its type and its wording. Each is called only where a read or a write refuses. Each method is
-handed what was read or written, then the format that refused, then the kind and its figures, so that a caller's
-refusal reads the options back from the format. The five formats share one small interface, `NumberFormat`, sealed,
-which carries what they share: `allowPlusSign()`, `allowSeparators()`, `allowLeadingZeros()`, `minLength()` and
-`maxLength()`; a caller matches on the format for the rest. There are four kinds, each a method of its own:
+Each format has a `ReadRefusal` and a `WriteRefusal` of its own, nested in it, `IntegerFormat.ReadRefusal` and the
+rest, and its builder takes one of each. They answer the exception a refused read or write throws, so that the caller
+owns its type and its wording, and each is called only where a read or a write refuses. Each method is handed the
+format that refused, of its own type, so that a caller reads the options back with no cast, and the figures of what was
+broken, each in its own type: a count and a length's bound as a `long`, and a bound on the value as the format holds
+it, a `BigInteger`, a `BigDecimal`, a `double` or a `Rational`. A method is kept only for a kind of refusal that the
+format's reads or writes reach, so the formats' refusals differ in their methods:
 
-| Kind | Handed, after what was read or written and the format |
-|---|---|
-| `syntax` | the `Reason` and the index, into the text as it was given |
-| `length` | `MIN_LENGTH` or `MAX_LENGTH`, the count of code points, and the bound in force, each a `long` |
-| `constraint` | the `Constraint` of the value, which the format's accessor of that option answers the figure of |
-| `limit` | the `Limit`, the end of its range the value is past, a `long`, and the index |
+| Method | Reached by | A caller uses it to |
+|---|---|---|
+| `syntax` | a text the grammar does not read, a run of digits past a bound on digits, and a write whose text the read would refuse so | word where the text went wrong: the `Reason` and the index |
+| `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength` | report the count and the bound in force, each a `long` |
+| `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
+| `constraint` | of a float format alone, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report the option that refused |
+| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or `WIDTH` | report the limit and the end of its range, a `long` |
 
-A read's refusal has four methods, handed the text and the range `[from, to)`; every index counts from the start of
-the text and not from `from`. `ReadRefusal.throwing()` and `WriteRefusal.throwing()` are the library's exceptions,
-which a format given none throws, and no method of either interface has a default. A refusal that answers an exception
-it holds, of no stack trace, allocates nothing. A format is as safe to share between threads as its refusals are.
+| Format | `ReadRefusal` | `WriteRefusal` | The bound's type |
+|---|---|---|---|
+| `IntegerFormat` | `syntax`, `length`, `bound`, `limit` (`RANGE`) | `syntax`, `length`, `bound` | `BigInteger` |
+| `DecimalFormat` | `syntax`, `length`, `bound`, `limit` (`EXPONENT`) | `syntax`, `length`, `bound`, `limit` (`EXPONENT`) | `BigDecimal` |
+| `FloatFormat` | `syntax`, `length`, `bound`, `constraint`, `limit` (`WIDTH`) | `syntax`, `length`, `bound`, `constraint`, `limit` (`WIDTH`) | `double`, rounded to the width |
+| `RationalFormat` | `syntax`, `length`, `bound` | `syntax`, `length`, `bound` | `Rational` |
+| `ComplexFormat` | `syntax`, `length`, `limit` (`EXPONENT`) | `syntax`, `length`, `limit` (`EXPONENT`) | none: it has no bound |
 
-A write's refusal is also handed what the write was asked to write, so that a caller that binds a write as a handle
-`(StringBuilder, T)void`, and gives its refusal to the builder, can word its message from the value: "300 is above the
-maximum 255", reading the maximum from the format it is handed. Each kind has a method for each shape of value a write
-is handed, the value first:
+A float's bound is handed as the format judges by it, rounded once to its width, a `BINARY32` widened, as `roundedMin()`
+answers it; the bound as it was given is the format's `min()`. A read's `limit` names no index: a `RANGE` and a `WIDTH`
+are of the whole number, whose start is `from`, and an `EXPONENT` has none, and the library's exception names the same.
 
-| A write of | The refusal is handed |
-|---|---|
-| a `byte`, a `short`, an `int` or a `long` | a `long`, the value widened |
-| a `float` or a `double` | a `double`, the value widened, which a `float` does exactly, whatever the format's width |
-| a `BigInteger` or a `BigDecimal` | a `Number`, the value as it was given |
-| two `long` parts, of a fraction or a complex number | two `long`s |
-| two `BigInteger` or `BigDecimal` parts, or a `Rational` or a `Complex` | two `Number`s, the parts as given, or those the value holds |
-| a `String` | the text, into which a syntax refusal's index counts |
+A read's refusal is handed the text the read was given, the very sequence and not a copy, with the range
+`[from, to)`, so that a caller may know its call by it; every index counts from the start of the text and not from
+`from`. A write's refusal is handed text and not the value. A write of a `String` hands the caller's own text, the same
+reference. A write of a value hands the text the write would have appended had it not been refused: the format's own
+spelling options apply, a float's width and `refuseExponent` among them, and its bounds are ignored, since the value
+broke one. So a refused `NaN` is handed `.nan`, a refused negative zero `-0`, a fraction of a zero denominator `3/0`,
+and an integer component's part of a positive scale `0.5+1i`, each the text a write of that value would write, refused
+where a read of it stops. Where no text of the format spells the value, a `double` no `float` holds written to a
+`BINARY32` format and a `BigDecimal` no value of the width holds, the limit `WIDTH` is handed none. A write's `length`
+is handed no text, only the count of code points the text would have, or, where a value is too long for its text to be
+made, the fewest it would have, and the bound: a value of many digits is a large one. A write's index is into the text
+it is handed, from 0.
 
-So `WriteRefusal` has 22 methods, each handed one shape and one kind, and none has a default. A shape has a method
-only for a kind it can reach: no limit refuses an integer of a primitive type or two `long` parts, so neither has a
-`limit` method. No fewer would do: the four kinds have figures of their own types, a primitive handed as an object
-would be boxed, and two parts handed as one value would be a new object. A value write's index is into the text it
-would write; a length's count is the code points of that text, or, where a value is too long for its text to be made,
-the fewest it would have. Nothing is boxed or made to hand the
-value over, and a refused write of a primitive through a refusal that answers an exception it holds still allocates
-nothing. The library's own exceptions hold nothing of what they are handed, as they hold nothing of a text. A
-`isWritable(value)` calls no refusal.
+The library spells a value only to hand it: never on a write that succeeds, never in `isWritable`, and never for its own
+refusal, which reads no text. A refused write through a caller's refusal makes that text, a `long`'s digits, a
+fraction's parts and its slash, or a float's digits once, beside the exception the refusal answers; a `BigInteger`, a
+`BigDecimal` and a complex number have made their text already, to judge its length. `ReadRefusal.throwing()` and
+`WriteRefusal.throwing()` of each format are the library's exceptions, which a format given none throws, and which hold
+nothing of the text or the value. No method of either interface has a default. A format is as safe to share between
+threads as its refusals are.
 
 ### A fraction and a complex number
 
@@ -788,9 +794,8 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   write a spelling the format's switches admit beyond the standard's, `+0x1F` under `allowRadixPrefixes`; every other
   write writes the standard's spelling. It holds to the write rule all the same, since `readString` reads the text
   written back to the same text. A text refused is refused through the `WriteRefusal`, with the reason and the index
-  the read gives, from the text's start, and through the methods that are handed the text, so that a caller may quote
-  it. The library's own exceptions hold nothing of the text. A write of a typed value is handed its value in the same
-  way.
+  the read gives, from the text's start, and handed the caller's own text, so that a caller may quote it. The
+  library's own exceptions hold nothing of the text.
 - `isValid(text)` and `isValid(text, from, to)` answer whether `readString`, and so the read of the widest type,
   admits the text. An integer format's says nothing of an `int`'s range: its try read of an `int` does.
 - `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
@@ -811,7 +816,7 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   value, nor for a `float` or a `double` where no bound on the text's length or its digits, and no refused exponent,
   could refuse its text. A `BigInteger` past a `long`, a `BigDecimal` and the parts of a `Complex` have their digits
   made, as the write makes them. A check of a host value is so made with no text: `percent.isWritable(101)` is false.
-  A caller who wants the reason, the figure and the index writes, and its refusal is handed them with the value. A
+  A caller who wants the reason, the figure and the index writes, and its refusal is handed them with the text. A
   `String` needs no `isWritable`: `isValid(text)` is that check.
 
 Every format reads back the options in force, each by the builder's name with no argument. An option with a default
@@ -950,10 +955,12 @@ and a `write` of one, allocate nothing more than the check does. A read of an in
 a write of a `byte`, a `short`, an `int` or a `long` into a sink of room enough allocate nothing; a write of a
 `BigInteger` allocates its digits' `String` and nothing beyond. A read of a `double` or a `float`, hex floats
 included, allocates exactly what the parser's read of the same spelling does. A refused read or write allocates
-nothing where the format's refusal answers an exception it holds, of no stack trace, and it is handed the value: a
-write of an integer of a primitive type, of two `long` parts, of NaN, or of a `double` a binary32 format refuses as
-`WIDTH`. A refused write of a `double` or a `float` past a bound makes its text first, as a read judges its length
-first, and allocates that and nothing beyond. What a write of a `double`, a
+nothing where the format's refusal answers an exception it holds, of no stack trace, but the text it is handed: a
+write of NaN, whose text is a constant, of a `double` a binary32 format refuses as `WIDTH`, which is handed none, and
+of two `long` parts past the length, which is handed none, allocate nothing; a write of an integer of a primitive type
+allocates its digits' `String`, and of two `long` parts its fraction's. A refused write of a `double` or a `float` past
+a bound makes its text first, as a read judges its length first, and allocates that and its `String`, and nothing
+beyond. What a write of a `double`, a
 `float` or a `BigDecimal` allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280
 for the `float` nearest it on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second.
 

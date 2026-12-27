@@ -122,59 +122,34 @@ class FormatCheckAndOptionsTest {
         assertThrows(NullPointerException.class, () -> DecimalFormat.STANDARD.isWritable(null));
     }
 
-    /** A write refusal that keeps the text a {@code String} write hands it, and words the rest as the library does. */
-    private static final class Quoting extends Formats.Kinds {
+    /** A write refusal that keeps the text it is handed, and words the rest as the library does. */
+    private static final class Quoting extends TestRefusals.Writes {
 
-        String quoted;
+        CharSequence quoted;
 
         @Override
-        RuntimeException syntaxOf(NumberFormat format, Reason reason, int index) {
-            return WriteRefusal.throwing().syntax(0L, format, reason, index);
+        void handed(CharSequence text) {
+            quoted = text;
         }
 
         @Override
-        RuntimeException lengthOf(NumberFormat format, Constraint constraint, long count, long bound) {
-            return WriteRefusal.throwing().length(0L, format, constraint, count, bound);
+        RuntimeException syntax(Reason reason, int index) {
+            return new NumberSyntaxException(reason, index);
         }
 
         @Override
-        RuntimeException constraintOf(NumberFormat format, Constraint constraint) {
-            return WriteRefusal.throwing().constraint(0L, format, constraint);
+        RuntimeException constraint(Constraint constraint, int bound) {
+            return new NumberConstraintException(constraint, bound);
         }
 
         @Override
-        RuntimeException limitOf(NumberFormat format, Limit limit, long bound, int index) {
-            return WriteRefusal.throwing().limit(0.0, format, limit, bound, index);
-        }
-
-        @Override
-        public RuntimeException syntax(CharSequence text, NumberFormat format, Reason reason, int index) {
-            quoted = text.toString();
-            return syntaxOf(format, reason, index);
-        }
-
-        @Override
-        public RuntimeException length(CharSequence text, NumberFormat format, Constraint constraint, long count,
-                long bound) {
-            quoted = text.toString();
-            return lengthOf(format, constraint, count, bound);
-        }
-
-        @Override
-        public RuntimeException constraint(CharSequence text, NumberFormat format, Constraint constraint) {
-            quoted = text.toString();
-            return constraintOf(format, constraint);
-        }
-
-        @Override
-        public RuntimeException limit(CharSequence text, NumberFormat format, Limit limit, long bound, int index) {
-            quoted = text.toString();
-            return limitOf(format, limit, bound, index);
+        RuntimeException limit(Limit limit, long bound) {
+            return new NumberLimitException(limit, bound, -1);
         }
     }
 
     @Test
-    void aStringWritesRefusalIsHandedTheTextAndATypedWritesIsNot() {
+    void aStringWritesRefusalIsHandedTheCallersOwnText() {
         Quoting q = new Quoting();
         IntegerFormat integers = IntegerFormat.builder().max(100).writeRefusal(q).build();
         DecimalFormat decimals = DecimalFormat.builder().writeRefusal(q).build();
@@ -199,16 +174,11 @@ class FormatCheckAndOptionsTest {
                 }
             }, text);
             assertEquals(c[2], kind(e), text);
-            assertEquals(text, q.quoted, "the refusal is handed the text: " + text);
+            assertSame(text, q.quoted, "the refusal is handed the caller's own text: " + text);
         }
-        q.quoted = null;
-        assertThrows(NumberConstraintException.class, () -> integers.write(new StringBuilder(), 101));
-        assertThrows(NumberSyntaxException.class, () -> floats.write(new StringBuilder(), Double.NaN));
-        assertEquals(null, q.quoted, "a typed write has no text to hand");
         // The library's own refusal answers the same for the text as for a value.
-        WriteRefusal plain = WriteRefusal.throwing();
-        assertEquals(Constraint.MAX, ((NumberConstraintException) plain.constraint("101", integers, Constraint.MAX))
-                .constraint());
+        assertEquals(Constraint.MAX, ((NumberConstraintException) IntegerFormat.WriteRefusal.throwing()
+                .bound("101", integers, Constraint.MAX, BigInteger.valueOf(100))).constraint());
     }
 
     @Test

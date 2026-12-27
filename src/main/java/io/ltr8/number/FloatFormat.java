@@ -2,6 +2,7 @@ package io.ltr8.number;
 
 import io.ltr8.number.NumberConstraintException.Constraint;
 import io.ltr8.number.NumberLimitException.Limit;
+import io.ltr8.number.NumberSyntaxException.Reason;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
@@ -27,13 +28,13 @@ import java.util.OptionalDouble;
  * zero, after the bounds. A read boxes nothing, and refuses through the format's {@link ReadRefusal}.
  *
  * <p>{@link #readDouble} answers the value read, a binary32 widened, which a {@code double} holds exactly.
- * {@link #readFloat} answers it as a {@code float}: under binary64, only a value a {@code float} holds exactly, and
- * any other is refused as the limit {@link Limit#WIDTH}, before the bounds, as a narrower integer's read refuses past
- * its range. {@link #width()} says which, so that a caller that binds a read to a type knows before its first call.
+ * {@link #readFloat} answers it as a {@code float}: under binary64, only a value a {@code float} holds exactly, and any
+ * other is refused as the limit {@link Limit#WIDTH}, before the bounds, as a narrower integer's read refuses past its
+ * range. {@link #width()} says which, so that a caller that binds a read to a type knows before its first call.
  * {@link #readBigDecimal} answers the exact decimal of the value read, so {@code 0.1} under binary64 is
  * {@code 0.1000000000000000055511151231257827021181583404541015625}, and refuses NaN and the infinities, which no
- * {@code BigDecimal} holds, as the syntax {@link NumberSyntaxException.Reason#CHARACTER CHARACTER} at the number's start,
- * as a decimal read refuses their text.
+ * {@code BigDecimal} holds, as the syntax {@link NumberSyntaxException.Reason#CHARACTER CHARACTER} at the number's
+ * start, as a decimal read refuses their text.
  *
  * <p>So each width's reads hold, without a refusal of the type: under binary64, a {@code double} and a
  * {@code BigDecimal} of any finite value, and a {@code float} only where it holds the value; under binary32, a
@@ -60,7 +61,7 @@ import java.util.OptionalDouble;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class FloatFormat implements NumberFormat {
+public final class FloatFormat {
 
     /** The IEEE 754 type of a format's values. */
     public enum Width {
@@ -88,16 +89,78 @@ public final class FloatFormat implements NumberFormat {
     private final boolean textJudged;
     private final boolean subnormalRefused;
     private final boolean negativeZeroRefused;
-    private final ReadRefusal readRefusal;
-    private final WriteRefusal writeRefusal;
+    /** The format's read refusal, bound to it, as the parsers and the judging call it. */
+    private final Formats.Refusals reads;
+    /** The format's write refusal, bound to it. */
+    private final Formats.Refusals writes;
     private final NumberParser floats;
     /**
      * A parser of the same reading for the check and the try reads, whose refusal reports the verdict apart from the
      * value ({@link Formats#checking()}): one scan of a text, and none again for a refused text or a zero.
      */
     private final NumberParser checks;
-    /** A parser of the same reading whose refusals answer what {@link #writeRefusal} does: a write of a text. */
+    /** A parser of the same reading whose refusals answer what {@link #writes} does: a write of a text. */
     private final NumberParser written;
+
+    private static final ReadRefusal THROWING_READ = new ReadRefusal() {
+        @Override
+        public RuntimeException syntax(CharSequence text, int from, int to, FloatFormat format, Reason reason,
+                int index) {
+            return Formats.THROWING.syntax(text, from, to, reason, index);
+        }
+
+        @Override
+        public RuntimeException length(CharSequence text, int from, int to, FloatFormat format,
+                Constraint constraint, long count, long bound) {
+            return Formats.THROWING.length(text, from, to, constraint, count, bound);
+        }
+
+        @Override
+        public RuntimeException bound(CharSequence text, int from, int to, FloatFormat format,
+                Constraint constraint, double bound) {
+            return Formats.THROWING.constraint(text, from, to, constraint);
+        }
+
+        @Override
+        public RuntimeException constraint(CharSequence text, int from, int to, FloatFormat format,
+                Constraint constraint) {
+            return Formats.THROWING.constraint(text, from, to, constraint);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit,
+                long bound) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+        }
+    };
+
+    private static final WriteRefusal THROWING_WRITE = new WriteRefusal() {
+        @Override
+        public RuntimeException syntax(CharSequence text, FloatFormat format, Reason reason, int index) {
+            return Formats.THROWING.syntax(text, 0, 0, reason, index);
+        }
+
+        @Override
+        public RuntimeException length(FloatFormat format, Constraint constraint, long count, long bound) {
+            return Formats.THROWING.length(null, 0, 0, constraint, count, bound);
+        }
+
+        @Override
+        public RuntimeException bound(CharSequence text, FloatFormat format, Constraint constraint,
+                double bound) {
+            return Formats.THROWING.constraint(text, 0, 0, constraint);
+        }
+
+        @Override
+        public RuntimeException constraint(CharSequence text, FloatFormat format, Constraint constraint) {
+            return Formats.THROWING.constraint(text, 0, 0, constraint);
+        }
+
+        @Override
+        public RuntimeException limit(FloatFormat format, Limit limit, long bound) {
+            return Formats.THROWING.limit(null, 0, 0, limit, bound, -1);
+        }
+    };
 
     /**
      * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
@@ -124,18 +187,92 @@ public final class FloatFormat implements NumberFormat {
         this.exclusiveMax = hasExclusiveMax ? builder.rounded(builder.exclusiveMax, "exclusiveMax") : 0;
         this.subnormalRefused = builder.subnormalRefused;
         this.negativeZeroRefused = builder.negativeZeroRefused;
-        this.readRefusal = builder.readRefusal;
-        this.writeRefusal = builder.writeRefusal;
+        this.reads = reads(builder.readRefusal);
+        this.writes = writes(builder.writeRefusal);
         this.floats = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.reading(this, readRefusal)).floatRefusal(Formats.reading(this, readRefusal)).build();
+                .doubleRefusal(Formats.reading(reads)).floatRefusal(Formats.reading(reads)).build();
         this.checks = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
                 .doubleRefusal(Formats.checking()).floatRefusal(Formats.checking()).build();
         this.written = NumberParser.builder(grammar).refuseOverflow(builder.overflowRefused)
-                .doubleRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal)))
-                .floatRefusal(Formats.reading(this, Formats.asWrittenText(writeRefusal))).build();
+                .doubleRefusal(Formats.reading(writes)).floatRefusal(Formats.reading(writes)).build();
         // No text of a finite value is longer than 25 code points, unless written plain, nor shorter than one.
         this.textJudged = grammar.exponentRefused || grammar.digitBounds || grammar.minLength > 1
                 || grammar.maxLength < 32;
+    }
+
+    /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
+    private Formats.Refusals reads(ReadRefusal refusal) {
+        if (refusal == THROWING_READ) {
+            return Formats.THROWING;
+        }
+        return new Formats.Refusals() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, from, to, FloatFormat.this, reason, index);
+            }
+
+            @Override
+            public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                    long bound) {
+                return refusal.length(text, from, to, FloatFormat.this, constraint, count, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+                return isBound(constraint) ? refusal.bound(text, from, to, FloatFormat.this, constraint,
+                        option(constraint)) : refusal.constraint(text, from, to, FloatFormat.this, constraint);
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(text, from, to, FloatFormat.this, limit, bound);
+            }
+        };
+    }
+
+    /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
+    private Formats.Refusals writes(WriteRefusal refusal) {
+        if (refusal == THROWING_WRITE) {
+            return Formats.THROWING;
+        }
+        return new Formats.Refusals() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, FloatFormat.this, reason, index);
+            }
+
+            @Override
+            public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                    long bound) {
+                return refusal.length(FloatFormat.this, constraint, count, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+                return isBound(constraint) ? refusal.bound(text, FloatFormat.this, constraint, option(constraint))
+                        : refusal.constraint(text, FloatFormat.this, constraint);
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(FloatFormat.this, limit, bound);
+            }
+        };
+    }
+
+    private static boolean isBound(Constraint constraint) {
+        return constraint == Constraint.MIN || constraint == Constraint.EXCLUSIVE_MIN || constraint == Constraint.MAX
+                || constraint == Constraint.EXCLUSIVE_MAX;
+    }
+
+    /** The bound {@code constraint} names, rounded to the width as the format judges by it: the bound a value broke. */
+    private double option(Constraint constraint) {
+        return switch (constraint) {
+            case MIN -> min;
+            case EXCLUSIVE_MIN -> exclusiveMin;
+            case MAX -> max;
+            default -> exclusiveMax;
+        };
     }
 
     /** The IEEE 754 type of the format's values: {@link Width#BINARY64} until given. */
@@ -219,13 +356,11 @@ public final class FloatFormat implements NumberFormat {
     }
 
     /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
-    @Override
     public long minLength() {
         return Formats.inForce(options.minLength, 0);
     }
 
     /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
-    @Override
     public long maxLength() {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
@@ -325,7 +460,7 @@ public final class FloatFormat implements NumberFormat {
         }
         double value = toDouble(floats, text, from, to);
         if (!heldByFloat(value)) {
-            throw readRefusal.limit(text, from, to, this, Limit.WIDTH, 32, from);
+            throw reads.limit(text, from, to, Limit.WIDTH, 32, from);
         }
         judged(value, text, from, to);
         return (float) value;
@@ -334,7 +469,7 @@ public final class FloatFormat implements NumberFormat {
     private void judged(double value, CharSequence text, int from, int to) {
         Constraint broken = judge(value);
         if (broken != null) {
-            throw readRefusal.constraint(text, from, to, this, broken);
+            throw reads.constraint(text, from, to, broken);
         }
     }
 
@@ -382,7 +517,7 @@ public final class FloatFormat implements NumberFormat {
     public BigDecimal readBigDecimal(CharSequence text, int from, int to) {
         double value = readDouble(text, from, to);
         if (!Double.isFinite(value)) {
-            throw readRefusal.syntax(text, from, to, this, NumberSyntaxException.Reason.CHARACTER, from);
+            throw reads.syntax(text, from, to, Reason.CHARACTER, from);
         }
         return new BigDecimal(value);
     }
@@ -541,7 +676,7 @@ public final class FloatFormat implements NumberFormat {
         double value = toDouble(written, text, 0, Formats.length(text));
         Constraint broken = judge(value);
         if (broken != null) {
-            throw writeRefusal.constraint(text, this, broken);
+            throw Formats.constraint(writes, text, broken);
         }
         sink.append(text);
     }
@@ -556,7 +691,7 @@ public final class FloatFormat implements NumberFormat {
      * @throws NullPointerException if {@code sink} is null
      */
     public void write(StringBuilder sink, double value) {
-        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
+        write(Objects.requireNonNull(sink, "sink"), value, writes);
     }
 
     /** As {@link #isWritable(double)}, of the {@code double} {@code value} widens to, as its write writes it. */
@@ -588,11 +723,11 @@ public final class FloatFormat implements NumberFormat {
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
      *         {@link NumberParserException}, where no value of the type holds {@code value} exactly, the limit
      *         {@link Limit#WIDTH} of the width in bits, {@code 0.1} among them, or the read would refuse the text or
-     *         the value; the refusal is handed {@code value} as it was given
+     *         the value; a limit is handed no text, since none of the format spells the value
      * @throws NullPointerException if {@code sink} or {@code value} is null
      */
     public void write(StringBuilder sink, BigDecimal value) {
-        write(Objects.requireNonNull(sink, "sink"), value, writeRefusal);
+        write(Objects.requireNonNull(sink, "sink"), value, writes);
     }
 
     /**
@@ -610,43 +745,39 @@ public final class FloatFormat implements NumberFormat {
         }
     }
 
-    private void write(StringBuilder sink, BigDecimal value, WriteRefusal refusal) {
+    private void write(StringBuilder sink, BigDecimal value, Formats.Refusals refusal) {
         Objects.requireNonNull(value, "value");
         double held = binary32 ? value.floatValue() : value.doubleValue();
         if (!Double.isFinite(held) || new BigDecimal(held).compareTo(value) != 0) {
-            throw refusal.limit(value, this, Limit.WIDTH, binary32 ? 32 : 64, 0);
+            throw refusal.limit(null, 0, 0, Limit.WIDTH, binary32 ? 32 : 64, -1);
         }
-        write(sink, held, value, refusal);
+        writeFinite(sink, held, refusal);
     }
 
     /** The write of {@code value} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
-    private void write(StringBuilder sink, double value, WriteRefusal refusal) {
+    private void write(StringBuilder sink, double value, Formats.Refusals refusal) {
         if (Double.isNaN(value) || Double.isInfinite(value)) {
             writeSpecial(sink, value, refusal);
             return;
         }
         if (binary32 && !heldByFloat(value)) {
-            throw refusal.limit(value, this, Limit.WIDTH, 32, 0);
+            throw refusal.limit(null, 0, 0, Limit.WIDTH, 32, -1);
         }
-        write(sink, value, null, refusal);
+        writeFinite(sink, value, refusal);
     }
 
-    /**
-     * The write of {@code value}, finite and of the format's type, through {@code refusal}, which is handed
-     * {@code given} where a {@code BigDecimal} was given and {@code value} where it is null.
-     */
-    private void write(StringBuilder sink, double value, BigDecimal given, WriteRefusal refusal) {
-        NumberText text = sink == null && !textJudged ? null : binary32
-                ? NumberText.ofFloat((float) value, grammar.exponentRefused)
-                : NumberText.ofDouble(value, grammar.exponentRefused);
+    /** The write of {@code value}, finite and of the format's type, through {@code refusal}. */
+    private void writeFinite(StringBuilder sink, double value, Formats.Refusals refusal) {
+        NumberText text = sink == null && !textJudged ? null : text(value);
         int refused = text == null ? NumberScanner.MATCH : Formats.text(grammar, text);
         if (refused != NumberScanner.MATCH) {
-            throw given == null ? Formats.refused(grammar, refusal, this, value, refused, text.length())
-                    : Formats.refused(grammar, refusal, this, given, refused, text.length());
+            throw Formats.refused(grammar, refusal, text, refused);
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw given == null ? refusal.constraint(value, this, broken) : refusal.constraint(given, this, broken);
+            // A check makes no text, and is spelled none: a caller's refusal is spelled the text a write makes.
+            throw Formats.constraint(refusal, refusal.spells() ? (text == null ? text(value) : text).toString() : "",
+                    broken);
         }
         if (sink != null) {
             text.appendTo(sink);
@@ -667,16 +798,22 @@ public final class FloatFormat implements NumberFormat {
         write(sink, (double) value);
     }
 
-    private void writeSpecial(StringBuilder sink, double value, WriteRefusal refusal) {
+    /** The text a write of {@code value}, finite and of the format's type, appends. */
+    private NumberText text(double value) {
+        return binary32 ? NumberText.ofFloat((float) value, grammar.exponentRefused)
+                : NumberText.ofDouble(value, grammar.exponentRefused);
+    }
+
+    private void writeSpecial(StringBuilder sink, double value, Formats.Refusals refusal) {
         boolean nan = Double.isNaN(value);
         String text = nan ? ".nan" : value > 0 ? ".inf" : "-.inf";
         int refused = Formats.special(grammar, text, nan ? grammar.nan : grammar.infinity);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, this, value, refused, text.length());
+            throw Formats.refused(grammar, refusal, text, refused, text.length());
         }
         Constraint broken = judge(value);
         if (broken != null) {
-            throw refusal.constraint(value, this, broken);
+            throw Formats.constraint(refusal, text, broken);
         }
         if (sink != null) {
             sink.append(text);
@@ -708,6 +845,115 @@ public final class FloatFormat implements NumberFormat {
             return Constraint.REFUSE_NEGATIVE_ZERO;
         }
         return null;
+    }
+
+    /**
+     * What a read of a {@code FloatFormat} throws in place of a value it refuses: the format is built with one, and
+     * throws what it answers, so that the caller owns the refusal's type and its wording. It is called only where a
+     * read refuses, so a read of a primitive boxes nothing either way, and it answers the exception to throw, which
+     * must not be null.
+     *
+     * <p>Each method is handed the text the read was given, the very sequence and not a copy, with the range read; then
+     * the format, whose options a caller may read back; then why it refused and the figures of what was broken. The
+     * sequence must not be retained past the call. An index is into the sequence, counted from its start and not from
+     * {@code from}.
+     */
+    public interface ReadRefusal {
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason} at
+         * {@code index}: a run of digits past a bound on digits as the syntax {@code CHARACTER} at its first digit
+         * past the bound, and a {@code BigDecimal} read of NaN or an infinity as {@code CHARACTER} at {@code from}.
+         */
+        RuntimeException syntax(CharSequence text, int from, int to, FloatFormat format, Reason reason, int index);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, of {@code count} code points, whose length breaks
+         * {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force
+         * {@code bound}.
+         */
+        RuntimeException length(CharSequence text, int from, int to, FloatFormat format, Constraint constraint,
+                long count, long bound);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, the first bound
+         * it breaks in that order: {@link Constraint#MIN}, {@link Constraint#EXCLUSIVE_MIN}, {@link Constraint#MAX} or
+         * {@link Constraint#EXCLUSIVE_MAX}. {@code bound} is that bound as the format judges by it, rounded once to its
+         * width, a binary32 widened, as {@link FloatFormat#roundedMin()} answers it; NaN breaks every bound.
+         */
+        RuntimeException bound(CharSequence text, int from, int to, FloatFormat format, Constraint constraint,
+                double bound);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, an option with
+         * no figure: {@link Constraint#REFUSE_OVERFLOW}, {@link Constraint#REFUSE_SUBNORMAL} or
+         * {@link Constraint#REFUSE_NEGATIVE_ZERO}, judged after the bounds.
+         */
+        RuntimeException constraint(CharSequence text, int from, int to, FloatFormat format, Constraint constraint);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, whose value a {@code float} read of a binary64 format
+         * does not hold exactly, the limit {@link Limit#WIDTH}, which no option moves: {@code bound} is 32. The
+         * library's exception names {@code from} as its index.
+         */
+        RuntimeException limit(CharSequence text, int from, int to, FloatFormat format, Limit limit, long bound);
+
+        /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
+        static ReadRefusal throwing() {
+            return THROWING_READ;
+        }
+    }
+
+    /**
+     * What a write of a {@code FloatFormat} throws in place of a value it refuses: the format is built with one, and
+     * throws what it answers. A write refuses where the format's read would refuse the text it writes, and the sink is
+     * then as it was. It answers the exception to throw, which must not be null.
+     *
+     * <p>A method is handed text, not the value: of a write of a {@code String}, the caller's own; of a write of a
+     * value, the text the write would have appended had it not refused, the fewest digits of the format's width, plain
+     * with {@code refuseExponent}, and {@code .nan}, {@code .inf} or {@code -.inf} for a special value, whether or not
+     * the format admits it. The bounds do not change it. That text is made only where this refusal is called, and never
+     * by {@link #throwing()} or a check. An index is into the text handed, from 0. A length is handed no text. A value
+     * no value of the width holds has no text of the format, and its limit is handed none.
+     */
+    public interface WriteRefusal {
+
+        /**
+         * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}: of
+         * a value, a run of digits past a bound on digits, or a special value the format does not admit, at the index
+         * the read of its text stops at.
+         */
+        RuntimeException syntax(CharSequence text, FloatFormat format, Reason reason, int index);
+
+        /**
+         * The exception for a text of {@code count} code points, which breaks {@code constraint},
+         * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}.
+         */
+        RuntimeException length(FloatFormat format, Constraint constraint, long count, long bound);
+
+        /**
+         * The exception for {@code text}, whose value breaks {@code constraint}, a bound, as {@link ReadRefusal#bound}
+         * is handed it: {@code bound} is that bound rounded to the width.
+         */
+        RuntimeException bound(CharSequence text, FloatFormat format, Constraint constraint, double bound);
+
+        /**
+         * The exception for {@code text}, whose value breaks {@code constraint}, {@link Constraint#REFUSE_SUBNORMAL}
+         * or {@link Constraint#REFUSE_NEGATIVE_ZERO}, and of a {@code String}, {@link Constraint#REFUSE_OVERFLOW} too.
+         */
+        RuntimeException constraint(CharSequence text, FloatFormat format, Constraint constraint);
+
+        /**
+         * The exception for a value no value of the format's width holds exactly, the limit {@link Limit#WIDTH}: a
+         * {@code double} a binary32 format does not hold, of {@code bound} 32, or a {@code BigDecimal} neither width
+         * holds, of {@code bound} the width, 32 or 64. It is handed no text: no text of the format spells the value.
+         */
+        RuntimeException limit(FloatFormat format, Limit limit, long bound);
+
+        /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
+        static WriteRefusal throwing() {
+            return THROWING_WRITE;
+        }
     }
 
     /**
@@ -1008,7 +1254,8 @@ public final class FloatFormat implements NumberFormat {
         public FloatFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
                     .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowLeadingZeros(leadingZeros)
-                    .refuseExponent(exponentRefused).specialValues(nan, infinity).minLength(Formats.figure(minLength, 0))
+                    .refuseExponent(exponentRefused).specialValues(nan, infinity).minLength(Formats.figure(minLength,
+                            0))
                     .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {
                 grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));

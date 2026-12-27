@@ -252,7 +252,7 @@ class FormatWriteTest {
     /** The write of {@code value} answers what a read of its text answers: the text, or the read's own refusal. */
     private static void assertAgrees(Format format, Object value) {
         if (wider(format.format(), value)) {
-            assertEquals("limit WIDTH 32 0", written(format.format(), value), format.name() + ": " + value);
+            assertEquals("limit WIDTH 32 -1", written(format.format(), value), format.name() + ": " + value);
             return;
         }
         String text = expectedText(ofWidth(format.format(), value), format.exponentRefused());
@@ -489,9 +489,9 @@ class FormatWriteTest {
             assertEquals("text " + c[1], written(FLOAT32, (double) (float) c[0]), "a double a float holds");
         }
         assertEquals("text 0.10000000149011612", written(FLOAT, 0.1f), "under binary64, the double it widens to");
-        assertEquals("limit WIDTH 32 0", written(FLOAT32, 0.1), "no float holds the double 0.1");
-        assertEquals("limit WIDTH 32 0", written(FLOAT32, 1e300));
-        assertEquals("limit WIDTH 32 0", written(FLOAT32, Double.MIN_VALUE));
+        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 0.1), "no float holds the double 0.1");
+        assertEquals("limit WIDTH 32 -1", written(FLOAT32, 1e300));
+        assertEquals("limit WIDTH 32 -1", written(FLOAT32, Double.MIN_VALUE));
     }
 
     @Test
@@ -838,7 +838,7 @@ class FormatWriteTest {
         }
     }
 
-    static final ReadRefusal READ = new TestRefusals.Reads() {
+    static final TestRefusals.Reads READ = new TestRefusals.Reads() {
         @Override
         RuntimeException syntax(CharSequence text, int begin, int end, NumberSyntaxException.Reason reason,
                                        int index) {
@@ -858,7 +858,7 @@ class FormatWriteTest {
         }
     };
 
-    static final WriteRefusal WRITE = new TestRefusals.Writes() {
+    static final TestRefusals.Writes WRITE = new TestRefusals.Writes() {
         @Override
         public RuntimeException syntax(NumberSyntaxException.Reason reason, int index) {
             return new Refused("write syntax " + reason + " " + index);
@@ -917,17 +917,19 @@ class FormatWriteTest {
 
     @Test
     void theLibrarysRefusalIsWhatAFormatGivenNoneThrows() {
-        assertEquals(NumberSyntaxException.class, ReadRefusal.throwing().syntax("x", 0, 1, INTEGER,
+        assertEquals(NumberSyntaxException.class, IntegerFormat.ReadRefusal.throwing().syntax("x", 0, 1, INTEGER,
                 NumberSyntaxException.Reason.CHARACTER, 0).getClass());
-        assertEquals("limit WIDTH 32 0", refusal((NumberParserException) WriteRefusal.throwing()
-                .limit(0.1, FloatFormat.STANDARD, NumberLimitException.Limit.WIDTH, 32, 0)));
+        assertEquals("limit WIDTH 32 -1", refusal((NumberParserException) FloatFormat.WriteRefusal.throwing()
+                .limit(FloatFormat.STANDARD, NumberLimitException.Limit.WIDTH, 32)), "a limit of no text has no index");
+        assertEquals("limit RANGE 127 3", refusal((NumberParserException) IntegerFormat.ReadRefusal.throwing()
+                .limit("[[[128", 3, 6, INTEGER, NumberLimitException.Limit.RANGE, 127)), "a range names its start");
         IntegerFormat four = IntegerFormat.builder().maxLength(4).build();
-        assertEquals("constraint MAX_LENGTH 4", refusal((NumberParserException) WriteRefusal.throwing()
-                .length(12345L, four, Constraint.MAX_LENGTH, 5, 4)), "the bound is the format's");
-        assertEquals("constraint MAX_LENGTH 128", refusal((NumberParserException) WriteRefusal.throwing()
-                .length("1".repeat(129), INTEGER, Constraint.MAX_LENGTH, 129, 128)), "the default in force");
-        IntegerFormat given = IntegerFormat.builder().readRefusal(ReadRefusal.throwing())
-                .writeRefusal(WriteRefusal.throwing()).build();
+        assertEquals("constraint MAX_LENGTH 4", refusal((NumberParserException) IntegerFormat.WriteRefusal.throwing()
+                .length(four, Constraint.MAX_LENGTH, 5, 4)), "the bound is the format's");
+        assertEquals("constraint MAX_LENGTH 128", refusal((NumberParserException) IntegerFormat.WriteRefusal
+                .throwing().length(INTEGER, Constraint.MAX_LENGTH, 129, 128)), "the default in force");
+        IntegerFormat given = IntegerFormat.builder().readRefusal(IntegerFormat.ReadRefusal.throwing())
+                .writeRefusal(IntegerFormat.WriteRefusal.throwing()).build();
         assertEquals(read(INTEGER, 0, "1x"), read(given, 0, "1x"));
         assertThrows(NullPointerException.class, () -> IntegerFormat.builder().readRefusal(null));
         assertThrows(NullPointerException.class, () -> FloatFormat.builder().writeRefusal(null));

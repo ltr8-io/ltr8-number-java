@@ -41,7 +41,7 @@ import java.util.OptionalLong;
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
  */
-public final class ComplexFormat implements NumberFormat {
+public final class ComplexFormat {
 
     /** What each part of a complex number is: the reading of its magnitude, and the value it is read to. */
     public enum Component {
@@ -61,12 +61,49 @@ public final class ComplexFormat implements NumberFormat {
 
     private final NumberGrammar grammar;
     private final Component component;
-    private final ReadRefusal readRefusal;
-    private final WriteRefusal writeRefusal;
+    /** The format's read refusal, bound to it, as the judging calls it. */
+    private final Formats.Refusals reads;
+    /** The format's write refusal, bound to it: of a text a write is given or makes, the read's judging of it too. */
+    private final Formats.Refusals writes;
     /** Reads one part, a magnitude, as a {@code number} of the same grammar and no bound on its length but the most. */
     private final NumberParser parts;
-    /** The format's write refusal as a read gives it a {@code String} a write is given, which it is handed. */
-    private final ReadRefusal asWrittenText;
+
+    private static final ReadRefusal THROWING_READ = new ReadRefusal() {
+        @Override
+        public RuntimeException syntax(CharSequence text, int from, int to, ComplexFormat format, Reason reason,
+                int index) {
+            return Formats.THROWING.syntax(text, from, to, reason, index);
+        }
+
+        @Override
+        public RuntimeException length(CharSequence text, int from, int to, ComplexFormat format,
+                Constraint constraint, long count, long bound) {
+            return Formats.THROWING.length(text, from, to, constraint, count, bound);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit,
+                long bound) {
+            return Formats.THROWING.limit(text, from, to, limit, bound, Formats.limitIndex(limit, from));
+        }
+    };
+
+    private static final WriteRefusal THROWING_WRITE = new WriteRefusal() {
+        @Override
+        public RuntimeException syntax(CharSequence text, ComplexFormat format, Reason reason, int index) {
+            return Formats.THROWING.syntax(text, 0, 0, reason, index);
+        }
+
+        @Override
+        public RuntimeException length(ComplexFormat format, Constraint constraint, long count, long bound) {
+            return Formats.THROWING.length(null, 0, 0, constraint, count, bound);
+        }
+
+        @Override
+        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound) {
+            return Formats.THROWING.limit(text, 0, 0, limit, bound, -1);
+        }
+    };
 
     /**
      * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
@@ -81,8 +118,8 @@ public final class ComplexFormat implements NumberFormat {
         this.options = builder.copy();
         this.grammar = grammar;
         this.component = builder.component;
-        this.readRefusal = builder.readRefusal;
-        this.writeRefusal = builder.writeRefusal;
+        this.reads = reads(builder.readRefusal);
+        this.writes = writes(builder.writeRefusal);
         this.parts = NumberParser.builder(NumberGrammar.builder().allowLeadingPoint(builder.leadingPoint)
                 .allowSeparators(builder.separators).allowLeadingZeros(builder.leadingZeros)
                 .refuseExponent(builder.exponentRefused).maxLength(grammar.maxLength).build())
@@ -104,7 +141,64 @@ public final class ComplexFormat implements NumberFormat {
                         return PAST;
                     }
                 }).build();
-        this.asWrittenText = Formats.asWrittenText(writeRefusal);
+    }
+
+    /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
+    private Formats.Refusals reads(ReadRefusal refusal) {
+        if (refusal == THROWING_READ) {
+            return Formats.THROWING;
+        }
+        return new Formats.Refusals() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, from, to, ComplexFormat.this, reason, index);
+            }
+
+            @Override
+            public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                    long bound) {
+                return refusal.length(text, from, to, ComplexFormat.this, constraint, count, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+                throw new AssertionError("no read of a complex number refuses for a constraint");
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(text, from, to, ComplexFormat.this, limit, bound);
+            }
+        };
+    }
+
+    /** {@code refusal} bound to the format: the library's own as the library's exceptions. */
+    private Formats.Refusals writes(WriteRefusal refusal) {
+        if (refusal == THROWING_WRITE) {
+            return Formats.THROWING;
+        }
+        return new Formats.Refusals() {
+            @Override
+            public RuntimeException syntax(CharSequence text, int from, int to, Reason reason, int index) {
+                return refusal.syntax(text, ComplexFormat.this, reason, index);
+            }
+
+            @Override
+            public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
+                    long bound) {
+                return refusal.length(ComplexFormat.this, constraint, count, bound);
+            }
+
+            @Override
+            public RuntimeException constraint(CharSequence text, int from, int to, Constraint constraint) {
+                throw new AssertionError("no write of a complex number refuses for a constraint");
+            }
+
+            @Override
+            public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
+                return refusal.limit(text, ComplexFormat.this, limit, bound);
+            }
+        };
     }
 
     /** A builder of the hub's {@code complex}, every switch off, each part a {@link Component#DECIMAL}. */
@@ -138,13 +232,11 @@ public final class ComplexFormat implements NumberFormat {
     }
 
     /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
-    @Override
     public long minLength() {
         return Formats.inForce(options.minLength, 0);
     }
 
     /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
-    @Override
     public long maxLength() {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
@@ -156,7 +248,7 @@ public final class ComplexFormat implements NumberFormat {
 
     /** As {@link #readComplex(CharSequence, int, int)}, of the whole of {@code text}. */
     public Complex readComplex(CharSequence text) {
-        return (Complex) read(text, 0, Formats.length(text), readRefusal, ComplexValue.complex());
+        return (Complex) read(text, 0, Formats.length(text), reads, ComplexValue.complex());
     }
 
     /**
@@ -167,7 +259,7 @@ public final class ComplexFormat implements NumberFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public Complex readComplex(CharSequence text, int from, int to) {
-        return (Complex) read(text, from, to, readRefusal, ComplexValue.complex());
+        return (Complex) read(text, from, to, reads, ComplexValue.complex());
     }
 
     /** As {@link #readValue(CharSequence, int, int, ComplexValue)}, of the whole of {@code text}. */
@@ -187,7 +279,7 @@ public final class ComplexFormat implements NumberFormat {
      */
     @SuppressWarnings("unchecked")
     public <T> T readValue(CharSequence text, int from, int to, ComplexValue<T> value) {
-        return (T) read(text, from, to, readRefusal, Objects.requireNonNull(value, "value"));
+        return (T) read(text, from, to, reads, Objects.requireNonNull(value, "value"));
     }
 
     /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -204,7 +296,7 @@ public final class ComplexFormat implements NumberFormat {
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public String readString(CharSequence text, int from, int to) {
-        read(text, from, to, readRefusal, Formats.NO_COMPLEX);
+        read(text, from, to, reads, Formats.NO_COMPLEX);
         return Formats.string(text, from, to);
     }
 
@@ -275,13 +367,13 @@ public final class ComplexFormat implements NumberFormat {
      * The read, by {@code value}; where {@code refusal} is null, it throws nothing, and answers {@link Formats#FAULT}
      * for a text it would refuse.
      */
-    private Object read(CharSequence text, int from, int to, ReadRefusal refusal, ComplexValue<?> value) {
+    private Object read(CharSequence text, int from, int to, Formats.Refusals refusal, ComplexValue<?> value) {
         int refused = grammar.refusal(Rule.COMPLEX, text, from, to);
         if (refused != NumberScanner.MATCH) {
             if (refusal == null) {
                 return Formats.FAULT;
             }
-            throw Formats.refuse(grammar, refusal, this, text, from, to, refused);
+            throw Formats.refuse(grammar, refusal, text, from, to, refused);
         }
         char first = NumberScanner.charAt(text, from);
         int s = first == '-' || first == '+' ? from + 1 : from;
@@ -325,14 +417,14 @@ public final class ComplexFormat implements NumberFormat {
      * {@link #FAULTED} where it would be refused and {@code refusal} is null.
      */
     private long integer(CharSequence text, int from, int to, int partFrom, int partTo, boolean negative,
-            ReadRefusal refusal) {
+            Formats.Refusals refusal) {
         for (int i = partFrom; i < partTo; i++) {
             char c = NumberScanner.charAt(text, i);
             if (c == '.' || isExponent(c)) {
                 if (refusal == null) {
                     return FAULTED;
                 }
-                throw refusal.syntax(text, from, to, this, Reason.DECIMAL, i);
+                throw refusal.syntax(text, from, to, Reason.DECIMAL, i);
             }
         }
         long digits = Formats.negatedDigits(text, partFrom, partTo);
@@ -348,7 +440,7 @@ public final class ComplexFormat implements NumberFormat {
      * {@link #PAST} where it would be refused and {@code refusal} is null.
      */
     private BigDecimal part(CharSequence text, int from, int to, int partFrom, int partTo, boolean negative,
-            ReadRefusal refusal) {
+            Formats.Refusals refusal) {
         if (component == Component.INTEGER) {
             for (int i = partFrom; i < partTo; i++) {
                 char c = NumberScanner.charAt(text, i);
@@ -356,7 +448,7 @@ public final class ComplexFormat implements NumberFormat {
                     if (refusal == null) {
                         return PAST;
                     }
-                    throw refusal.syntax(text, from, to, this, Reason.DECIMAL, i);
+                    throw refusal.syntax(text, from, to, Reason.DECIMAL, i);
                 }
             }
         }
@@ -369,7 +461,7 @@ public final class ComplexFormat implements NumberFormat {
             while (!isExponent(NumberScanner.charAt(text, e))) {
                 e++;
             }
-            throw refusal.limit(text, from, to, this, Limit.EXPONENT,
+            throw refusal.limit(text, from, to, Limit.EXPONENT,
                     NumberParser.decimal128EndPast(text, partFrom, e, partTo), -1);
         }
         return negative ? value.negate() : value;
@@ -432,14 +524,14 @@ public final class ComplexFormat implements NumberFormat {
         Objects.requireNonNull(sink, "sink");
         Objects.requireNonNull(real, "real");
         Objects.requireNonNull(imaginary, "imaginary");
-        write(sink, real, imaginary, writeRefusal);
+        write(sink, real, imaginary, writes);
     }
 
     /** The write of two parts through {@code refusal}, into {@code sink}, or into nothing where it is null. */
-    private void write(StringBuilder sink, BigDecimal real, BigDecimal imaginary, WriteRefusal refusal) {
+    private void write(StringBuilder sink, BigDecimal real, BigDecimal imaginary, Formats.Refusals refusal) {
         // Every text of a part writes each of its digits.
         if (real.precision() > grammar.maxLength || imaginary.precision() > grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, this, real, imaginary, Formats.length(grammar, Long.MAX_VALUE),
+            throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
                     Formats.fewest(real) + 1 + Formats.fewest(imaginary.abs()) + 1);
         }
         NumberText realText = text(real);
@@ -447,14 +539,13 @@ public final class ComplexFormat implements NumberFormat {
         long length = realText.length() + 1L + imaginaryText.length() + 1L;
         int refused = Formats.length(grammar, length);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, this, real, imaginary, refused, length);
+            throw Formats.refused(grammar, refusal, null, refused, length);
         }
         if (refusable(real) || refusable(imaginary)) {
+            // The text is judged by the read, whose refusal is handed it: made only on this path, of a part a read
+            // could refuse.
             String text = realText + (imaginary.signum() < 0 ? "-" : "+") + imaginaryText + "i";
-            // The text is judged by the read, whose refusal is handed the parts: made only on this path, which has
-            // made the text already.
-            read(text, 0, text.length(), refusal == Formats.QUIET ? Formats.QUIET_READ
-                    : Formats.asWritten(refusal, real, imaginary), Formats.NO_COMPLEX);
+            read(text, 0, text.length(), refusal, Formats.NO_COMPLEX);
         }
         if (sink == null) {
             return;
@@ -475,7 +566,7 @@ public final class ComplexFormat implements NumberFormat {
      */
     public void write(StringBuilder sink, String text) {
         Objects.requireNonNull(sink, "sink");
-        read(text, 0, Formats.length(text), asWrittenText, Formats.NO_COMPLEX);
+        read(text, 0, Formats.length(text), writes, Formats.NO_COMPLEX);
         sink.append(text);
     }
 
@@ -484,15 +575,15 @@ public final class ComplexFormat implements NumberFormat {
      * component reads: {@code 3-4i}. It refuses only a text of a length the options refuse, and allocates nothing.
      */
     public void write(StringBuilder sink, long real, long imaginary) {
-        write(Objects.requireNonNull(sink, "sink"), real, imaginary, writeRefusal);
+        write(Objects.requireNonNull(sink, "sink"), real, imaginary, writes);
     }
 
     /** The write of two {@code long} parts through {@code refusal}, into {@code sink}, or into nothing where null. */
-    private void write(StringBuilder sink, long real, long imaginary, WriteRefusal refusal) {
+    private void write(StringBuilder sink, long real, long imaginary, Formats.Refusals refusal) {
         long count = Formats.characters(real) + Formats.characters(imaginary) + (imaginary < 0 ? 1L : 2L);
         int refused = Formats.length(grammar, count);
         if (refused != NumberScanner.MATCH) {
-            throw Formats.refused(grammar, refusal, this, real, imaginary, refused, count);
+            throw Formats.refused(grammar, refusal, null, refused, count);
         }
         if (sink == null) {
             return;
@@ -527,6 +618,83 @@ public final class ComplexFormat implements NumberFormat {
         }
         long leading = (long) part.precision() - part.scale() - 1;
         return leading < NumberParser.LEAST_EXPONENT || leading > NumberParser.GREATEST_EXPONENT;
+    }
+
+    /**
+     * What a read of a {@code ComplexFormat} throws in place of a value it refuses: the format is built with one, and
+     * throws what it answers, so that the caller owns the refusal's type and its wording. It is called only where a
+     * read refuses, and answers the exception to throw, which must not be null.
+     *
+     * <p>Each method is handed the text the read was given, the very sequence and not a copy, with the range read; then
+     * the format, whose options a caller may read back; then why it refused and the figures of what was broken. The
+     * sequence must not be retained past the call. An index is into the sequence, counted from its start and not from
+     * {@code from}. A complex number has no bound on its value, so there is no method for a constraint.
+     */
+    public interface ReadRefusal {
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, which the read cannot take, for {@code reason} at
+         * {@code index}: no {@code complex}, and of {@link Component#INTEGER}, a part with a point or an exponent, the
+         * syntax {@code DECIMAL} at it.
+         */
+        RuntimeException syntax(CharSequence text, int from, int to, ComplexFormat format, Reason reason, int index);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, of {@code count} code points, whose length breaks
+         * {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force
+         * {@code bound}.
+         */
+        RuntimeException length(CharSequence text, int from, int to, ComplexFormat format, Constraint constraint,
+                long count, long bound);
+
+        /**
+         * The exception for {@code [from, to)} of {@code text}, a part of which has its first digit's power of ten past
+         * decimal128's, the limit {@link Limit#EXPONENT}, which no option moves: {@code bound} is the end it is past.
+         * The library's exception names no index.
+         */
+        RuntimeException limit(CharSequence text, int from, int to, ComplexFormat format, Limit limit, long bound);
+
+        /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
+        static ReadRefusal throwing() {
+            return THROWING_READ;
+        }
+    }
+
+    /**
+     * What a write of a {@code ComplexFormat} throws in place of a value it refuses: the format is built with one, and
+     * throws what it answers. A write refuses where the format's read would refuse the text it writes, and the sink is
+     * then as it was. It answers the exception to throw, which must not be null.
+     *
+     * <p>A method is handed text, not the value: of a write of a {@code String}, the caller's own; of a write of a
+     * value, the text the write would have appended had it not refused, each part laid out as {@link DecimalFormat}
+     * lays out a decimal, plain with {@code refuseExponent}. That text is made only where this refusal is called, and
+     * never by {@link #throwing()} or a check. An index is into the text handed, from 0. A length is handed no text.
+     */
+    public interface WriteRefusal {
+
+        /**
+         * The exception for {@code text}, which the format's read would refuse for {@code reason} at {@code index}: of
+         * a value, a part of a positive scale to {@link Component#INTEGER}, the syntax {@code DECIMAL} at its point.
+         */
+        RuntimeException syntax(CharSequence text, ComplexFormat format, Reason reason, int index);
+
+        /**
+         * The exception for a text of {@code count} code points, which breaks {@code constraint},
+         * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}. Of
+         * parts of more digits than the bound, whose text is not made, {@code count} is the fewest it would have.
+         */
+        RuntimeException length(ComplexFormat format, Constraint constraint, long count, long bound);
+
+        /**
+         * The exception for {@code text}, a part of which has its first digit's power of ten past decimal128's, the
+         * limit {@link Limit#EXPONENT}: {@code bound} is the end it is past.
+         */
+        RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound);
+
+        /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
+        static WriteRefusal throwing() {
+            return THROWING_WRITE;
+        }
     }
 
     /**
