@@ -283,6 +283,33 @@ class NanUnderABoundTest {
         }
     }
 
+    /**
+     * A bound is judged at {@code build()}, so a NaN or an infinite {@code double} given and then given again, before
+     * {@code build()}, is not refused: the format is of the second, and its NaN rule is the rule of any bound.
+     */
+    @Test
+    void aBoundNoDecimalHoldsGivenAgainBeforeBuildIsNotRefused() {
+        for (FloatFormat.Width width : FloatFormat.Width.values()) {
+            for (double special : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                FloatFormat max = FloatFormat.builder().width(width).allowNan(true).max(special).max(2).build();
+                assertEquals(Optional.of(new BigDecimal("2.0")), max.max());
+                assertEquals(Constraint.MAX, assertThrows(NumberConstraintException.class, () -> max.readDouble("3"))
+                        .constraint());
+                assertEquals("NAN 0", refused(() -> max.readDouble(".nan")));
+                FloatFormat min = FloatFormat.builder().width(width).min(special).min(BigDecimal.ONE).build();
+                assertEquals(Optional.of(BigDecimal.ONE), min.min());
+                FloatFormat exclusiveMin = FloatFormat.builder().width(width).exclusiveMin(special).exclusiveMin(0)
+                        .build();
+                assertEquals(Optional.of(new BigDecimal("0.0")), exclusiveMin.exclusiveMin());
+                FloatFormat exclusiveMax = FloatFormat.builder().width(width).exclusiveMax(special).exclusiveMax(9)
+                        .build();
+                assertEquals(Optional.of(new BigDecimal("9.0")), exclusiveMax.exclusiveMax());
+                assertThrows(IllegalArgumentException.class,
+                        () -> FloatFormat.builder().width(width).max(2).max(special).build(), "the second is judged");
+            }
+        }
+    }
+
     /** The other formats read no NaN, bound or not: each refuses {@code .nan} under a bound as it does with none. */
     @Test
     void theOtherFormatsAnswerANaNUnderABoundAsTheyDoWithNone() {

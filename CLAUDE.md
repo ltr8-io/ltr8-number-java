@@ -195,10 +195,12 @@ Each is easy to break silently; the test that holds it is named.
   the parting.
 - **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must
   change, a constraint where an option moves it, and a limit where none does (ltr8-io-standards'
-  `docs/limits.md`). The sealed `NumberParserException` permits exactly the three, and the limits
-  are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its range it is past
-  (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, and every case of
-  `HubVectorsTest`, by its kind and figure).
+  `docs/limits.md`). The sealed `NumberParserException` permits exactly the three. The limits read
+  from the hub's suite are the hub's list, `EXPONENT` and `RANGE`, each carrying the end of its
+  range it is past (`NumberParserExceptionTest`, `HubVectorsTest.theLimitsAreTheHubsList`, whose
+  `PORT_LIMITS` maps those two, and every case of `HubVectorsTest`, by its kind and figure).
+  `Limit.WIDTH`, given by `readFloat` of a `BINARY64` float format where no `float` holds the value
+  exactly, is the port's own and on no hub list.
 - **A decimal's size is its exponent, not its digits written out.** `DecimalFormat.readBigDecimal`, through the
   parser's `parseBigDecimal`, and `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to
   decimal128's, subnormals included, -6,176 to 6,144, judged from the text before a value is made, after the length

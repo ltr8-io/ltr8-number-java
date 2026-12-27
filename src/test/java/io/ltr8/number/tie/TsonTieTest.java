@@ -32,6 +32,8 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -887,6 +889,14 @@ class TsonTieTest {
      * {@code isValid} and {@code isWritable}, and the tie refuses that shape as it refuses any shape of two. The
      * unsigned methods of an {@code int} and a {@code long} are apart, by the rule of names, and each of their shapes is
      * one among them.
+     *
+     * <p>It is not the only shape two methods share. The try reads share theirs: {@code (CharSequence)OptionalInt} is
+     * {@code tryReadByte}, {@code tryReadShort} and {@code tryReadInt}; {@code (CharSequence)OptionalDouble} is
+     * {@code tryReadFloat} and {@code tryReadDouble}; and the erased {@code (CharSequence)Optional} is
+     * {@code tryReadString} beside the format's own {@code tryRead} of its type, in every format, whole and ranged.
+     * That is a limit of binding by signature and no fault of the surface: a caller that binds by signature binds
+     * over a wrapper of its own that exposes the methods it means, or binds a check and a try read by name. The test
+     * holds each shape of more than one, so that a new one is seen.
      */
     @Test
     void everyHostTypeOfEveryFormatHasExactlyOneMethodOfEachShapeFoundBySignature() throws Exception {
@@ -918,6 +928,12 @@ class TsonTieTest {
                     () -> bySignature(format, methodType(boolean.class, CharSequence.class)));
             assertTrue(two.getMessage().contains("isValid") && two.getMessage().contains("isWritable"),
                     two::getMessage);
+            for (MethodType shared : List.of(methodType(Optional.class, CharSequence.class),
+                    methodType(Optional.class, CharSequence.class, int.class, int.class))) {
+                NoSuchMethodException tries = assertThrows(NoSuchMethodException.class,
+                        () -> bySignature(format, shared));
+                assertTrue(tries.getMessage().contains("tryReadString"), tries::getMessage);
+            }
             found += 3;
         }
         assertEquals(4 * 13 + 3 * 6, found);
@@ -926,6 +942,20 @@ class TsonTieTest {
             assertEquals(methodType(type, CharSequence.class), tie.read().type());
             assertEquals(methodType(boolean.class, type),
                     bySignature(IntegerFormat.STANDARD, methodType(boolean.class, type), true).type());
+        }
+        for (MethodType shared : List.of(methodType(OptionalInt.class, CharSequence.class),
+                methodType(OptionalInt.class, CharSequence.class, int.class, int.class))) {
+            assertThrows(NoSuchMethodException.class, () -> bySignature(IntegerFormat.STANDARD, shared));
+        }
+        FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).build();
+        for (Object format : List.of(FloatFormat.STANDARD, binary32)) {
+            for (MethodType shared : List.of(methodType(OptionalDouble.class, CharSequence.class),
+                    methodType(OptionalDouble.class, CharSequence.class, int.class, int.class))) {
+                NoSuchMethodException tries = assertThrows(NoSuchMethodException.class,
+                        () -> bySignature(format, shared));
+                assertTrue(tries.getMessage().contains("tryReadFloat") && tries.getMessage().contains("tryReadDouble"),
+                        tries::getMessage);
+            }
         }
     }
 
