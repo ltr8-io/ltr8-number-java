@@ -206,7 +206,7 @@ boolean isOne = grammar.isValid(buffer, begin, end);           // a range of a l
 RationalForm half = grammar.parseRational("1/2");              // and tryParseRational, isRational
 ComplexForm z = grammar.parseComplex("3+4i");                  // and tryParseComplex, isComplex
 boolean hex = grammar.isHexFloat("0x1.8p3");
-int end = grammar.scan(buffer, begin, buffer.length());        // where the number opening the range ends
+int stop = grammar.scan(buffer, begin, buffer.length());       // where the number opening the range ends
 ```
 
 Each takes any `CharSequence`, whole or as a range `[begin, end)`, and reads it in place, by index. It must not change
@@ -409,6 +409,15 @@ With `allowIntegralDecimals`, `1.0`, `1e3` and `100e-2` read as integers, and `1
 value is judged on its digits with the point moved by the exponent, so a zero with any exponent is `0`. An integer
 of more digits than the bound, and a decimal whose exponent is outside decimal128's, is refused before it is built.
 
+**The reads of one integer format part on such a text.** Under `allowIntegralDecimals` and a `maxLength`, a text
+within the bound whose integer has more digits than it written out is refused `MAX_LENGTH` by `readBigInteger`, and
+by `readString`, `isValid`, `isWritable(CharSequence)` and `write(StringBuilder, String)`, which judge a text as it
+does. `readLong`, `readInt`, `readShort`, `readByte` and their `tryRead` reads hold the bound to the text alone, and
+admit it: `777E12` under a `maxLength` of 9 is 777000000000000 to `readLong`, and `-4E+14` under 10 is
+-400000000000000. A write of that value is then refused `MAX_LENGTH`, for its text is the digits. It is the hub's
+rule, under which an `integer`'s `max_length` holds the value's digits and an `int64`'s does not. Without
+`allowIntegralDecimals` a text's length is its digits', and every read of the format agrees.
+
 ### A float
 
 A read to a `double` or a `float` answers the nearest one to the text's exact value, ties to even, rounded once. A
@@ -484,7 +493,7 @@ double d = floats.readDouble("0x1.8p3");                         // every spelli
 floats.write(sink, 0.1);                                         // 0.1, a double's own fewest digits
 
 DecimalFormat decimals = DecimalFormat.builder().multipleOf(new BigDecimal("0.01")).build();
-decimals.write(sink, decimals.readBigDecimal("19.90"));          // 19.90, the scale kept both ways
+decimals.write(sink, decimals.readBigDecimal("19.90"));          // 19.90, the scale kept both ways (but a zero's)
 ```
 
 Each builder has only the switches that mean something for its family, named as the grammar's and the parser's are:
@@ -515,7 +524,10 @@ judge a value of that type. So under `BINARY32` the text `0.1` is within a `max`
 NaN breaks every bound. `build()` refuses a finite bound that rounds to an infinity of the width, and bounds that,
 once rounded, leave no value of the width between them, as an `exclusiveMin` and an `exclusiveMax` on adjacent
 `float`s, and a `double` bound that is NaN or an infinity, which no decimal holds: `allowNan` and `allowInfinity`
-admit or refuse the special values. `width()` answers the width.
+admit or refuse the special values. Each with an `IllegalArgumentException` that names the option, as every builder
+of the library refuses its options, at `build()` and not at the setter. `min()` and the other bounds answer a
+`double` bound as a `BigDecimal`, which holds no negative zero, so a bound of `-0.0` is answered `0.0`; `roundedMin()`
+and the others answer `-0.0`, and the two judge alike, since `-0.0 == 0.0`. `width()` answers the width.
 
 `readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
 as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as
@@ -556,11 +568,16 @@ as the limit `RANGE`, whose bound is the end of that type's range it is past, `1
 the number's start. The range is judged before the bounds. A read of a primitive boxes nothing.
 
 A write appends the text that the format's read of the value's type reads back to the same value: an integer as its
-digits; a `double` and a `float` in the fewest digits that read back to the same bits, the nearest of those, laid out
-as ECMAScript lays out a number (`0.1`, `100`, `1e+21`, `1e-7`), and a negative zero `-0`; a `BigDecimal` with every
-digit, so that its scale reads back too (`19.90`, `1e+3`, `1.23e-7`). NaN and the infinities are `.nan`, `.inf` and
-`-.inf`. No prefix, separator or hex float is written. `refuseExponent` has every value written plain, a `BigDecimal`
-of a negative scale with its zeros, so that it reads back as of scale 0.
+digits; a `double` and a `float` in the fewest digits that read back to the same bits, the nearest of those, laid out as
+ECMAScript lays out a number (`0.1`, `100`, `1e+21`, `1e-7`), and a negative zero `-0`; a `BigDecimal` with every digit,
+so that its scale reads back too (`19.90`, `1e+3`, `1.23e-7`). A zero is the exception, since a read holds a zero's
+scale to 0 to 6,176: a zero of a negative scale is written `0` (`0E+17`), and one of a scale past 6,176 is written at
+6,176 (`0E-7000` is written `0e-6176`), each read back as the zero of that scale; so is each part of a complex number.
+Under `refuseExponent` a zero of a negative scale is written `0` too, and one whose zeros written plain are past
+`maxLength`, `0E-7000` among them, is refused `MAX_LENGTH`, as any value is. NaN and the infinities are `.nan`, `.inf`
+and `-.inf`. A NaN of any sign or payload is written `.nan`, which reads back as `Double.NaN`, or `Float.NaN`: for NaN,
+the same value is NaN, and its bits are not kept. No prefix, separator or hex float is written. `refuseExponent` has
+every value written plain, a `BigDecimal` of a negative scale with its zeros, so that it reads back as of scale 0.
 
 A write refuses what that read would refuse of the text: with the same exception, reason, index, constraint, bound
 and limit, the index counted from the start of the text it would write. So the bounds on the text's length and on its

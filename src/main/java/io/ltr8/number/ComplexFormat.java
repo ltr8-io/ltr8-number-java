@@ -25,11 +25,11 @@ import java.util.OptionalLong;
  * {@link NumberLimitException.Limit#EXPONENT}, the whole number with it.
  *
  * <p>{@link #write} appends the real part, the imaginary part's sign, {@code +} or {@code -}, its magnitude, and
- * {@code i}, each part laid out as {@link DecimalFormat} lays out a decimal, its scale kept: {@code 3+4i},
- * {@code 0.50-0.25i}, {@code 1e+3+0i}. Both parts are always written, and a zero imaginary part as {@code +0}. A
- * write refuses where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then
- * as it was. With {@code refuseExponent}, or for {@link Component#INTEGER}, a part of a negative scale is written with
- * its zeros, and reads back as the same number of scale 0.
+ * {@code i}, each part laid out as {@link DecimalFormat} lays out a decimal, its scale kept, and a zero's held as that
+ * format holds it: {@code 3+4i}, {@code 0.50-0.25i}, {@code 1e+3+0i}. Both parts are always written, and a zero
+ * imaginary part as {@code +0}. A write refuses where the read would refuse that text, through the format's
+ * {@link WriteRefusal}, and the sink is then as it was. With {@code refuseExponent}, or for {@link Component#INTEGER},
+ * a part of a negative scale is written with its zeros, and reads back as the same number of scale 0.
  *
  * <p>A caller's own type is read by a {@link ComplexValue} given at the read, which is handed the two parts the read
  * admits, and written by its parts, two {@link BigDecimal}s or two {@code long}s. The value changes what is made of

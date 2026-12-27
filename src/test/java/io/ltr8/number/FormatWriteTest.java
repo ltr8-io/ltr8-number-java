@@ -531,6 +531,77 @@ class FormatWriteTest {
         assertEquals(-3, DECIMAL.readBigDecimal("1e+3").scale());
     }
 
+    /**
+     * A zero's scale is held to 0 to 6,176 by a read, and a write writes a zero of the scale a read gives it, so a zero
+     * of a negative scale or of a scale past 6,176 is written of another scale than it has: of a decimal and of each
+     * part of a complex number.
+     */
+    @Test
+    void aZeroIsWrittenOfTheScaleAReadGivesIt() {
+        DecimalFormat plain = DecimalFormat.builder().refuseExponent(true).build();
+        String[][] cases = {{"0E+17", "0", "0"}, {"0E+3", "0", "0"}, {"0.000", "0.000", "0.000"},
+            {"0E-6176", "0e-6176", null}, {"0E-7000", "0e-6176", null}};
+        for (String[] c : cases) {
+            BigDecimal zero = new BigDecimal(c[0]);
+            StringBuilder sink = new StringBuilder();
+            DecimalFormat.STANDARD.write(sink, zero);
+            assertEquals(c[1], sink.toString(), c[0]);
+            assertEquals(Math.max(0, Math.min(6176, zero.scale())),
+                    DecimalFormat.STANDARD.readBigDecimal(c[1]).scale());
+            StringBuilder complex = new StringBuilder();
+            ComplexFormat.STANDARD.write(complex, new Complex(zero, zero));
+            assertEquals(c[1] + "+" + c[1] + "i", complex.toString(), c[0]);
+            if (c[2] == null) {
+                NumberConstraintException refused = assertThrows(NumberConstraintException.class,
+                        () -> plain.write(new StringBuilder(), zero), c[0]);
+                assertEquals(Constraint.MAX_LENGTH, refused.constraint(), c[0]);
+            } else {
+                StringBuilder written = new StringBuilder();
+                plain.write(written, zero);
+                assertEquals(c[2], written.toString(), c[0]);
+            }
+        }
+    }
+
+    /** For NaN the same value is NaN: one of any sign or payload is written .nan, and reads back as Double.NaN. */
+    @Test
+    void aNanOfAnySignOrPayloadIsWrittenAsNanAndReadBackAsTheCanonicalNan() {
+        FloatFormat nans = FloatFormat.builder().allowNan(true).build();
+        FloatFormat narrow = FloatFormat.builder().width(FloatFormat.Width.BINARY32).allowNan(true).build();
+        for (long bits : new long[] {0x7ff8000000000000L, 0xfff8000000000000L, 0x7ff0000000000001L,
+                0xfff0000000000123L}) {
+            double nan = Double.longBitsToDouble(bits);
+            StringBuilder sink = new StringBuilder();
+            nans.write(sink, nan);
+            narrow.write(sink.append(' '), nan);
+            narrow.write(sink.append(' '), Float.intBitsToFloat(0xffc00001));
+            assertEquals(".nan .nan .nan", sink.toString(), Long.toHexString(bits));
+        }
+        assertEquals(Double.doubleToRawLongBits(Double.NaN), Double.doubleToRawLongBits(nans.readDouble(".nan")));
+        assertEquals(Float.floatToRawIntBits(Float.NaN), Float.floatToRawIntBits(narrow.readFloat(".nan")));
+    }
+
+    /**
+     * A bound of -0.0 is answered as given by the rounded accessor, and as 0.0 by the decimal one, which holds no
+     * negative zero; it judges as a bound of 0.0 does.
+     */
+    @Test
+    void aBoundOfNegativeZeroIsAnsweredAsZeroByItsDecimalAndJudgesAsZero() {
+        FloatFormat exclusive = FloatFormat.builder().exclusiveMin(-0.0).build();
+        assertEquals(java.util.Optional.of(new BigDecimal("0.0")), exclusive.exclusiveMin());
+        assertEquals(Double.doubleToRawLongBits(-0.0),
+                Double.doubleToRawLongBits(exclusive.roundedExclusiveMin().getAsDouble()));
+        FloatFormat positive = FloatFormat.builder().exclusiveMin(0.0).build();
+        for (String text : new String[] {"0", "-0", "1e-300", "-1e-300"}) {
+            assertEquals(positive.isValid(text), exclusive.isValid(text), text);
+        }
+        assertFalse(exclusive.isValid("0"));
+        assertTrue(exclusive.isValid("1e-300"));
+        FloatFormat inclusive = FloatFormat.builder().min(-0.0).build();
+        assertEquals(java.util.Optional.of(new BigDecimal("0.0")), inclusive.min());
+        assertTrue(inclusive.isValid("0") && inclusive.isValid("-0"));
+    }
+
     @Test
     void aFormatThatRefusesAnExponentHasEveryValueWrittenPlain() {
         assertEquals("text 1000000000000000000000", written(FLOAT_NO_EXPONENT, 1e21));
@@ -649,7 +720,17 @@ class FormatWriteTest {
         assertThrows(IllegalArgumentException.class, () -> DecimalFormat.builder().exclusiveMin(BigDecimal.ONE)
                 .max(BigDecimal.ONE).build());
         assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().min(1).exclusiveMax(1).build());
-        assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().min(Double.NaN));
+        // A bound no decimal holds is refused at build(), as every option is, and not when given.
+        for (double special : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            for (java.util.function.UnaryOperator<FloatFormat.Builder> bound : List.<java.util.function.UnaryOperator<
+                    FloatFormat.Builder>>of(b -> b.min(special), b -> b.exclusiveMin(special), b -> b.max(special),
+                    b -> b.exclusiveMax(special))) {
+                FloatFormat.Builder given = bound.apply(FloatFormat.builder());
+                IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, given::build);
+                assertTrue(refused.getMessage().endsWith(" is " + special + ", which no decimal holds: allowInfinity "
+                        + "and allowNan admit or refuse the special values"), refused::getMessage);
+            }
+        }
         assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().multipleOf(0).build());
         assertThrows(IllegalArgumentException.class, () -> IntegerFormat.builder().min(1).max(2).multipleOf(5)
                 .build());
@@ -960,8 +1041,8 @@ class FormatWriteTest {
 
     /**
      * The public methods of {@code format} but its readers of an option, each a method of no parameter that is not
-     * {@code builder()}, which {@link #readsEachOption} holds, and the checks of values {@code expected} names, each held
-     * here and taken away.
+     * {@code builder()}, which {@link #readsEachOption} holds, and the checks of values {@code expected} names, each
+     * held here and taken away.
      */
     static Set<String> operations(Class<?> format, Set<String> expected) {
         Set<String> all = surface(format);

@@ -35,6 +35,16 @@ import java.util.OptionalLong;
  * write a spelling the switches admit beyond the standard's. {@link #isValid} answers whether that read admits a
  * text, and each {@code tryRead} read answers its read's value or empty; neither makes an exception or calls a
  * refusal for a text refused.
+ *
+ * <p>With {@link Builder#allowIntegralDecimals} and a {@code maxLength}, the reads part on a text within
+ * {@code maxLength} whose value has more digits than it written out: {@code 777E12} under a {@code maxLength} of 9.
+ * {@link #readBigInteger} refuses it {@code MAX_LENGTH}, by the hub's rule for an {@code integer}, which holds the
+ * value's digits; so do {@link #readString}, {@link #isValid}, {@link #isWritable(CharSequence)} and
+ * {@link #write(StringBuilder, String)}, which judge a text as it does. {@link #readLong}, {@link #readInt},
+ * {@link #readShort}, {@link #readByte} and their {@code tryRead} reads hold {@code maxLength} to the text alone, by
+ * the hub's rule for an {@code int64}, and answer 777000000000000, which {@link #write(StringBuilder, long)} then
+ * refuses {@code MAX_LENGTH}, since its text is the 15 digits. Without {@code allowIntegralDecimals} a text's length
+ * is its digits', and every read agrees.
  */
 public final class IntegerFormat {
 
@@ -283,7 +293,9 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code byte} {@code [from, to)} of {@code text} names.
+     * The {@code byte} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
+     * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
+     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code byte}'s range
@@ -299,7 +311,9 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code short} {@code [from, to)} of {@code text} names.
+     * The {@code short} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
+     * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
+     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code short}'s range
@@ -316,7 +330,9 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code int} {@code [from, to)} of {@code text} names.
+     * The {@code int} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
+     * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
+     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past an {@code int}'s range
@@ -332,7 +348,9 @@ public final class IntegerFormat {
     }
 
     /**
-     * The {@code long} {@code [from, to)} of {@code text} names.
+     * The {@code long} {@code [from, to)} of {@code text} names. With {@code allowIntegralDecimals}, the grammar's
+     * {@code maxLength} holds the text and not the value's digits written out, so this admits a text such as
+     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readBigInteger} refuses (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is past a {@code long}'s range
@@ -354,7 +372,9 @@ public final class IntegerFormat {
 
     /**
      * The {@link BigInteger} {@code [from, to)} of {@code text} names. The grammar's {@code maxLength} holds the
-     * digits of an integral decimal's value written out.
+     * digits of an integral decimal's value written out, as well as the text, so that this refuses a text such as
+     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readLong} and the narrower reads admit (the class's
+     * note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused
@@ -387,7 +407,9 @@ public final class IntegerFormat {
 
     /**
      * The text {@code [from, to)} of {@code text}, as written, where {@link #readBigInteger} admits it: judged by every
-     * option, and answered as text and not as a number. A whole {@code String} is answered itself.
+     * option, and answered as text and not as a number. A whole {@code String} is answered itself. With
+     * {@code allowIntegralDecimals} it refuses, as {@link #readBigInteger} does, a text such as {@code 777E12} under a
+     * {@code maxLength} of 9, which {@link #readLong} and the narrower reads admit (the class's note).
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where {@link #readBigInteger} refuses the text
@@ -437,7 +459,9 @@ public final class IntegerFormat {
     /**
      * Whether {@link #readBigInteger} admits {@code [from, to)} of {@code text}, the bounds and the step judged: the
      * verdict of an integer of any width, which says nothing of a narrower type's range. It makes no exception, and
-     * calls no refusal, for a text refused.
+     * calls no refusal, for a text refused. With {@code allowIntegralDecimals} it is false, as {@link #readBigInteger}
+     * refuses it, for a text such as {@code 777E12} under a {@code maxLength} of 9, which {@link #readLong} and the
+     * narrower reads admit (the class's note).
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
@@ -569,7 +593,8 @@ public final class IntegerFormat {
     /**
      * Whether {@link #write(StringBuilder, String)} would write {@code text}: true exactly where the write would append
      * it, and false where its refusal would be called. It is {@link #isValid(CharSequence)}, by the name a write's
-     * check has; it writes nothing and calls no refusal.
+     * check has, and so mirrors {@link #readBigInteger}, and not {@link #readLong} where the two part (the class's
+     * note); it writes nothing and calls no refusal.
      *
      * @throws NullPointerException if {@code text} is null
      */
@@ -580,6 +605,8 @@ public final class IntegerFormat {
     /**
      * Appends {@code text} to {@code sink} as it is, where {@link #readString} admits it, so that a field held as text
      * is written as it was read: the one write that may write a spelling the switches admit beyond the standard's.
+     * It mirrors {@link #readBigInteger}, so that with {@code allowIntegralDecimals} it refuses a text such as
+     * {@code 777E12} under a {@code maxLength} of 9 that {@link #readLong} admits (the class's note).
      *
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
      *         {@link NumberParserException}, where the read would refuse the text, with the read's reason and index
@@ -764,6 +791,8 @@ public final class IntegerFormat {
         private final long maxLong;
         private final long exclusiveMaxLong;
         private final long stepLong;
+        /** Whether the step is 2^63, which no {@code long} holds and which divides {@link Long#MIN_VALUE}. */
+        private final boolean stepTwoTo63;
 
         Bounds(BigInteger min, BigInteger exclusiveMin, BigInteger max, BigInteger exclusiveMax, BigInteger step) {
             this.min = min;
@@ -776,6 +805,7 @@ public final class IntegerFormat {
             this.maxLong = asLong(max);
             this.exclusiveMaxLong = asLong(exclusiveMax);
             this.stepLong = asLong(step);
+            this.stepTwoTo63 = step != null && step.equals(BigInteger.ONE.shiftLeft(Long.SIZE - 1));
         }
 
         private static boolean fits(BigInteger option) {
@@ -788,7 +818,9 @@ public final class IntegerFormat {
 
         /**
          * The first constraint {@code value} breaks, or null. An option past a {@code long}'s range is above or below
-         * every {@code long}, by its sign, and a step past it divides none but zero.
+         * every {@code long}, by its sign. A step past it divides no {@code long} but zero, and {@link Long#MIN_VALUE}
+         * where the step is 2^63, its magnitude; no other step past a {@code long} divides it, so this allocates
+         * nothing.
          */
         Constraint judge(long value) {
             if (min != null && (fits(min) ? value < minLong : min.signum() > 0)) {
@@ -803,7 +835,8 @@ public final class IntegerFormat {
             if (exclusiveMax != null && (fits(exclusiveMax) ? value >= exclusiveMaxLong : exclusiveMax.signum() < 0)) {
                 return Constraint.EXCLUSIVE_MAX;
             }
-            if (step != null && (fits(step) ? value % stepLong != 0 : value != 0)) {
+            if (step != null && (fits(step) ? value % stepLong != 0
+                    : value != 0 && !(value == Long.MIN_VALUE && stepTwoTo63))) {
                 return Constraint.MULTIPLE_OF;
             }
             return null;

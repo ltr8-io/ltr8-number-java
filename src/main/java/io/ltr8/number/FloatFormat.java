@@ -50,11 +50,12 @@ import java.util.OptionalDouble;
  * {@code 0.1f} is {@code 0.1}, and a {@code double} a {@code float} does not hold exactly is refused as unwritable,
  * {@link NumberTextException.Reason#WIDTH}; under binary64 a {@code float} is the {@code double} it widens to, so
  * {@code 0.1f} is {@code 0.10000000149011612}. A negative zero is {@code -0}, NaN {@code .nan} and the infinities
- * {@code .inf} and {@code -.inf}. No hex float is written. {@link #write(StringBuilder, BigDecimal)} writes a decimal
- * that a value of the format's type holds exactly, judged by its value and not its scale, as that value is written, so
- * {@code 0.50} is {@code 0.5}; any other is refused as unwritable, {@link NumberTextException.Reason#WIDTH}. A write
- * refuses where the read would refuse that text, through the format's {@link WriteRefusal}, and the sink is then as it
- * was.
+ * {@code .inf} and {@code -.inf}. For NaN the same value is NaN: a NaN of any sign or payload is written {@code .nan},
+ * which reads back as {@link Double#NaN}, or {@link Float#NaN}, so its bits are not kept. No hex float is written.
+ * {@link #write(StringBuilder, BigDecimal)} writes a decimal that a value of the format's type holds exactly, judged by
+ * its value and not its scale, as that value is written, so {@code 0.50} is {@code 0.5}; any other is refused as
+ * unwritable, {@link NumberTextException.Reason#WIDTH}. A write refuses where the read would refuse that text, through
+ * the format's {@link WriteRefusal}, and the sink is then as it was.
  *
  * <p>{@link #readString} judges a text as the read of the format's type does and answers it as given, and
  * {@link #write(StringBuilder, String)} appends a text as given where that read admits it: the one write that may
@@ -374,7 +375,9 @@ public final class FloatFormat {
     /**
      * The least value admitted, where given, as the builder was given it: a {@code BigDecimal} as it is, and a
      * {@code double} as the shortest decimal that reads back to it, so {@code 0.1} under binary32 is {@code 0.1}. The
-     * format judges {@link #roundedMin()}.
+     * format judges {@link #roundedMin()}. A {@code BigDecimal} holds no negative zero, so a bound of {@code -0.0} is
+     * answered {@code 0.0}, here and by the other three bounds; {@link #roundedMin()} and the others answer
+     * {@code -0.0}, and the two judge alike, since {@code -0.0 == 0.0}.
      */
     public Optional<BigDecimal> min() {
         return Optional.ofNullable(options.min).map(FloatFormat::decimal);
@@ -703,7 +706,8 @@ public final class FloatFormat {
 
     /**
      * Appends {@code value}'s text to {@code sink}, which {@link #readDouble} reads back to the same {@code double}:
-     * under binary32 a {@code float}'s own fewest digits, where a {@code float} holds the value exactly.
+     * under binary32 a {@code float}'s own fewest digits, where a {@code float} holds the value exactly. A NaN of any
+     * sign or payload is written {@code .nan}, which reads back as {@link Double#NaN}.
      *
      * @throws RuntimeException what the format's {@link WriteRefusal} answers, by default a
      *         {@link NumberParserException}, where the read would refuse the text or the value, or, under binary32, no
@@ -1180,14 +1184,13 @@ public final class FloatFormat {
         }
 
         /**
-         * The least value admitted, not NaN: under binary64 this {@code double}, and under binary32 the {@code float}
+         * The least value admitted, finite: under binary64 this {@code double}, and under binary32 the {@code float}
          * nearest its exact value. A decimal written in code is then rounded twice, to a {@code double} and to a
-         * {@code float}, which may differ from once: {@link #min(BigDecimal)} rounds it once.
-         *
-         * @throws IllegalArgumentException where {@code min} is NaN or an infinity, which bounds nothing a decimal holds
+         * {@code float}, which may differ from once: {@link #min(BigDecimal)} rounds it once. A NaN or an infinity
+         * is refused at {@link #build()}.
          */
         public Builder min(double min) {
-            this.min = finite(min, "min");
+            this.min = min;
             return this;
         }
 
@@ -1197,9 +1200,9 @@ public final class FloatFormat {
             return this;
         }
 
-        /** The value every value admitted is greater than, not NaN, rounded as {@link #min(double)} is. */
+        /** The value every value admitted is greater than, finite, rounded as {@link #min(double)} is. */
         public Builder exclusiveMin(double exclusiveMin) {
-            this.exclusiveMin = finite(exclusiveMin, "exclusiveMin");
+            this.exclusiveMin = exclusiveMin;
             return this;
         }
 
@@ -1209,9 +1212,9 @@ public final class FloatFormat {
             return this;
         }
 
-        /** The greatest value admitted, not NaN, rounded as {@link #min(double)} is. */
+        /** The greatest value admitted, finite, rounded as {@link #min(double)} is. */
         public Builder max(double max) {
-            this.max = finite(max, "max");
+            this.max = max;
             return this;
         }
 
@@ -1221,26 +1224,23 @@ public final class FloatFormat {
             return this;
         }
 
-        /** The value every value admitted is less than, not NaN, rounded as {@link #min(double)} is. */
+        /** The value every value admitted is less than, finite, rounded as {@link #min(double)} is. */
         public Builder exclusiveMax(double exclusiveMax) {
-            this.exclusiveMax = finite(exclusiveMax, "exclusiveMax");
+            this.exclusiveMax = exclusiveMax;
             return this;
-        }
-
-        private static Double finite(double bound, String option) {
-            if (Double.isNaN(bound) || Double.isInfinite(bound)) {
-                throw new IllegalArgumentException(option + " is " + bound + ", which no decimal holds: allowInfinity "
-                        + "and allowNan admit or refuse the special values");
-            }
-            return bound;
         }
 
         /**
          * {@code bound} rounded once to the nearest value of the width, as a {@code double}: a binary32 widened.
          *
-         * @throws IllegalArgumentException where a finite bound rounds to an infinity
+         * @throws IllegalArgumentException where a {@code double} bound is NaN or an infinity, or a finite bound rounds
+         *         to an infinity
          */
         double rounded(Number bound, String option) {
+            if (bound instanceof Double given && !Double.isFinite(given)) {
+                throw new IllegalArgumentException(option + " is " + given + ", which no decimal holds: allowInfinity "
+                        + "and allowNan admit or refuse the special values");
+            }
             boolean b32 = width == Width.BINARY32;
             double value = bound instanceof BigDecimal d ? b32 ? d.floatValue() : d.doubleValue()
                     : b32 ? (float) bound.doubleValue() : bound.doubleValue();
@@ -1275,8 +1275,9 @@ public final class FloatFormat {
          * The format of these options and refusals.
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
-         *         ({@link NumberGrammar.Builder#build()}), where a finite bound rounds to an infinity of the width, or
-         *         where the bounds, once rounded to the width, admit no value of it
+         *         ({@link NumberGrammar.Builder#build()}), where a {@code double} bound is NaN or an infinity, where a
+         *         finite bound rounds to an infinity of the width, or where the bounds, once rounded to the width, admit
+         *         no value of it
          */
         public FloatFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)

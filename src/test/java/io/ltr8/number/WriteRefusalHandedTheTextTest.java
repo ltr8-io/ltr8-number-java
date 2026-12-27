@@ -411,4 +411,100 @@ class WriteRefusalHandedTheTextTest {
                         "syntax(CharSequence, ComplexFormat, Reason, int)"));
         expected.forEach((type, methods) -> assertEquals(methods, methods(type), type::getName));
     }
+
+    /**
+     * Each bound and the step of every format that has them, set alone, each of a figure of its own: every write that
+     * refuses 3, or 1/1, for breaking it hands that constraint and that figure, in the format's type, and no other
+     * option's.
+     */
+    @Test
+    void everyWriteOfEveryFormatIsHandedTheFigureOfTheConstraintItBroke() {
+        Recording refusal = new Recording();
+        StringBuilder sink = new StringBuilder("kept");
+        Constraint[] five = {Constraint.MIN, Constraint.EXCLUSIVE_MIN, Constraint.MAX, Constraint.EXCLUSIVE_MAX,
+                Constraint.MULTIPLE_OF};
+        long[] integers = {10, 11, -10, -11, 7};
+        String[] decimals = {"10.5", "11.5", "-10.5", "-11.5", "0.7"};
+        String[] floats = {"10.1", "11.1", "-10.1", "-11.1"};
+        Rational[] rationals = {RationalComplexFormatTest.r(10, 3), RationalComplexFormatTest.r(11, 3),
+                RationalComplexFormatTest.r(-10, 3), RationalComplexFormatTest.r(-11, 3),
+                RationalComplexFormatTest.r(7, 2)};
+        int held = 0;
+        for (int i = 0; i < five.length; i++) {
+            Constraint constraint = five[i];
+            BigInteger integer = BigInteger.valueOf(integers[i]);
+            IntegerFormat.Builder ib = IntegerFormat.builder().writeRefusal(refusal);
+            IntegerFormat ints = (switch (constraint) {
+                case MIN -> ib.min(integer);
+                case EXCLUSIVE_MIN -> ib.exclusiveMin(integer);
+                case MAX -> ib.max(integer);
+                case EXCLUSIVE_MAX -> ib.exclusiveMax(integer);
+                default -> ib.multipleOf(integer);
+            }).build();
+            for (Executable write : List.<Executable>of(() -> ints.write(sink, (byte) 3),
+                    () -> ints.write(sink, (short) 3), () -> ints.write(sink, 3), () -> ints.write(sink, 3L),
+                    () -> ints.write(sink, BigInteger.valueOf(3)), () -> ints.write(sink, "3"))) {
+                assertEquals(handed("bound", "3", constraint, integer), handed(refusal, ints, sink, write),
+                        constraint::name);
+                held++;
+            }
+            BigDecimal decimal = new BigDecimal(decimals[i]);
+            DecimalFormat.Builder db = DecimalFormat.builder().writeRefusal(refusal);
+            DecimalFormat decs = (switch (constraint) {
+                case MIN -> db.min(decimal);
+                case EXCLUSIVE_MIN -> db.exclusiveMin(decimal);
+                case MAX -> db.max(decimal);
+                case EXCLUSIVE_MAX -> db.exclusiveMax(decimal);
+                default -> db.multipleOf(decimal);
+            }).build();
+            for (Executable write : List.<Executable>of(() -> decs.write(sink, BigDecimal.valueOf(3)),
+                    () -> decs.write(sink, "3"))) {
+                assertEquals(handed("bound", "3", constraint, decimal), handed(refusal, decs, sink, write),
+                        constraint::name);
+                held++;
+            }
+            if (i < floats.length) {
+                for (FloatFormat.Width width : FloatFormat.Width.values()) {
+                    BigDecimal given = new BigDecimal(floats[i]);
+                    double rounded = width == FloatFormat.Width.BINARY32 ? given.floatValue() : given.doubleValue();
+                    FloatFormat.Builder fb = FloatFormat.builder().width(width).writeRefusal(refusal);
+                    FloatFormat flts = (switch (constraint) {
+                        case MIN -> fb.min(given);
+                        case EXCLUSIVE_MIN -> fb.exclusiveMin(given);
+                        case MAX -> fb.max(given);
+                        default -> fb.exclusiveMax(given);
+                    }).build();
+                    for (Executable write : List.<Executable>of(() -> flts.write(sink, 3.0),
+                            () -> flts.write(sink, 3.0f), () -> flts.write(sink, BigDecimal.valueOf(3)),
+                            () -> flts.write(sink, "3"))) {
+                        Handed handed = handed(refusal, flts, sink, write);
+                        assertEquals(List.of("bound", constraint, List.of(rounded)),
+                                List.of(handed.kind(), handed.which(), handed.figures()),
+                                () -> width + " " + constraint);
+                        held++;
+                    }
+                }
+            }
+            Rational rational = rationals[i];
+            RationalFormat.Builder rb = RationalFormat.builder().writeRefusal(refusal);
+            RationalFormat rats = (switch (constraint) {
+                case MIN -> rb.min(rational);
+                case EXCLUSIVE_MIN -> rb.exclusiveMin(rational);
+                case MAX -> rb.max(rational);
+                case EXCLUSIVE_MAX -> rb.exclusiveMax(rational);
+                default -> rb.multipleOf(rational);
+            }).build();
+            for (Executable write : List.<Executable>of(() -> rats.write(sink, RationalComplexFormatTest.r(1, 1)),
+                    () -> rats.write(sink, BigInteger.ONE, BigInteger.ONE), () -> rats.write(sink, 1L, 1L),
+                    () -> rats.write(sink, "1/1"))) {
+                Handed handed = handed(refusal, rats, sink, write);
+                assertEquals(handed("bound", "1/1", constraint, rational), handed, constraint::name);
+                Rational figure = (Rational) handed.figures().get(0);
+                assertEquals(List.of(rational.numerator(), rational.denominator()),
+                        List.of(figure.numerator(), figure.denominator()), constraint::name);
+                held++;
+            }
+        }
+        assertEquals(5 * 6 + 5 * 2 + 4 * 2 * 4 + 5 * 4, held);
+    }
 }
