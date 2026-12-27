@@ -18,10 +18,9 @@ public final class NumberSyntaxException extends NumberParserException {
 
     /**
      * What was wrong with the text: the first two of its form, the next two of its value, and the last two of a special
-     * value the grammar's switches leave out. A minor
-     * version may add a reason; a caller that matches every reason keeps a default arm. A new kind of refusal, a new
-     * subclass of {@link NumberParserException}, is a change a caller sees: it breaks a switch over that base with no
-     * default.
+     * value the grammar's switches leave out. A minor version may add a reason; a caller that matches every reason
+     * keeps a default arm. A new kind of refusal, a new subclass of {@link NumberParserException}, is a change a
+     * caller sees: it breaks a switch over that base with no default.
      */
     public enum Reason {
 

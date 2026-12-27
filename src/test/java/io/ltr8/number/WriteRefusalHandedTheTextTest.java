@@ -223,15 +223,23 @@ class WriteRefusalHandedTheTextTest {
         assertEquals(handed("constraint", "1e-40", Constraint.REFUSE_SUBNORMAL),
                 handed(refusal, refusing, sink, () -> refusing.write(sink, 1e-40f)));
         FloatFormat plain = FloatFormat.builder().writeRefusal(refusal).build();
-        assertEquals(handed("syntax", ".nan", Reason.CHARACTER, 0L),
+        assertEquals(handed("syntax", ".nan", Reason.NAN, 0L),
                 handed(refusal, plain, sink, () -> plain.write(sink, Double.NaN)),
                 "a special value the format does not admit is spelled as one it does");
-        assertEquals(handed("syntax", "-.inf", Reason.CHARACTER, 1L),
-                handed(refusal, plain, sink, () -> plain.write(sink, Double.NEGATIVE_INFINITY)));
+        assertEquals(handed("syntax", "-.inf", Reason.INFINITY, 0L),
+                handed(refusal, plain, sink, () -> plain.write(sink, Double.NEGATIVE_INFINITY)),
+                "refused as a read of that text is, at the number's start, its sign");
         FloatFormat point = FloatFormat.builder().allowLeadingPoint(true).writeRefusal(refusal).build();
-        assertEquals(handed("syntax", ".nan", Reason.CHARACTER, 1L),
+        assertEquals(handed("syntax", ".nan", Reason.NAN, 0L),
                 handed(refusal, point, sink, () -> point.write(sink, Double.NaN)),
-                "the index is where the read of that text stops");
+                "a leading point read does not move it");
+        FloatFormat infinities = FloatFormat.builder().allowInfinity(true).writeRefusal(refusal).build();
+        assertEquals(handed("syntax", ".nan", Reason.NAN, 0L),
+                handed(refusal, infinities, sink, () -> infinities.write(sink, Double.NaN)),
+                "each kind is judged apart");
+        FloatFormat nans = FloatFormat.builder().allowNan(true).writeRefusal(refusal).build();
+        assertEquals(handed("syntax", ".inf", Reason.INFINITY, 0L),
+                handed(refusal, nans, sink, () -> nans.write(sink, Double.POSITIVE_INFINITY)));
         FloatFormat nan = FloatFormat.builder().allowNan(true).min(0).writeRefusal(refusal).build();
         assertEquals(handed("bound", ".nan", Constraint.MIN, 0.0),
                 handed(refusal, nan, sink, () -> nan.write(sink, Double.NaN)), "NaN breaks every bound");
@@ -334,6 +342,20 @@ class WriteRefusalHandedTheTextTest {
         String given = "12-5i";
         assertEquals(handed("length", null, Constraint.MAX_LENGTH, 5L, 4L),
                 handed(refusal, shortest, sink, () -> shortest.write(sink, given)));
+        // A real alone, read from 12, is written with its zero, 12+0i, so its length is that text's; a text of a real
+        // alone written as given is judged by its own length, and one refused as syntax is handed as it was given.
+        Complex alone = ComplexFormat.STANDARD.readComplex("12");
+        assertEquals(handed("length", null, Constraint.MAX_LENGTH, 5L, 4L),
+                handed(refusal, shortest, sink, () -> shortest.write(sink, alone)));
+        assertEquals(handed("length", null, Constraint.MAX_LENGTH, 5L, 4L),
+                handed(refusal, shortest, sink, () -> shortest.write(sink, "12345")));
+        assertEquals(handed("syntax", "1.5", Reason.DECIMAL, 1L),
+                handed(refusal, integers, sink, () -> integers.write(sink, "1.5")));
+        assertEquals(handed("syntax", "1.5+0i", Reason.DECIMAL, 1L),
+                handed(refusal, integers, sink, () -> integers.write(sink, new BigDecimal("1.5"), BigDecimal.ZERO)));
+        assertEquals(handed("limit", "1e+7000+0i", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT),
+                handed(refusal, wide, sink, () -> wide.write(sink, new Complex(new BigDecimal("1e7000"), BigDecimal.ZERO))),
+                "a real alone's zero is spelled beside it");
     }
 
     /** The methods of an interface, each its name and its parameters' simple names, sorted. */

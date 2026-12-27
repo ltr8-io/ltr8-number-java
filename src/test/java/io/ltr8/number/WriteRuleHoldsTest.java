@@ -1,6 +1,7 @@
 package io.ltr8.number;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,7 +28,8 @@ import org.junit.jupiter.api.Test;
  * options; each value read is checked by {@code isWritable} and written, and the text written is read back. The rule's
  * one exception is a bound on the text's length, which judges the text: a write chooses one spelling, which may be
  * shorter than {@code minLength} or longer than {@code maxLength}, or than the default 128, though the text read was
- * within them. Two more are found here and held to exactly their case ({@link Unmet}); any other is a fault.
+ * within them. Two more are found here and held to exactly their case ({@link Unmet}); any other is a fault. A real
+ * part alone read as a complex number, and a special value a format reads none of its kind of, are held besides.
  */
 class WriteRuleHoldsTest {
 
@@ -210,7 +212,7 @@ class WriteRuleHoldsTest {
      * Where the write rule is not met, by kind. {@code LENGTH} is the rule's one exception. {@code DIGITS} and
      * {@code INFINITY} are this library's counter-examples, reported and not fixed here: a bound on the digits of a
      * run judges the spelling a write chooses as a length bound does, and a finite text past the width's range reads
-     * as an infinity that a format allowing none refuses to write.
+     * as an infinity that a format allowing none refuses to write, for the reason it refuses {@code .inf}.
      */
     enum Unmet { LENGTH, DIGITS, INFINITY }
 
@@ -275,12 +277,103 @@ class WriteRuleHoldsTest {
         assertEquals(NumberSyntaxException.Reason.CHARACTER, assertThrows(NumberSyntaxException.class,
                 () -> sixDigits.write(sink, 1e19)).reason(), "written plain, 20 integer digits");
         assertEquals(Double.POSITIVE_INFINITY, FloatFormat.STANDARD.readDouble("1e999"));
-        assertEquals(NumberSyntaxException.Reason.CHARACTER, assertThrows(NumberSyntaxException.class,
+        assertEquals(NumberSyntaxException.Reason.INFINITY, assertThrows(NumberSyntaxException.class,
                 () -> FloatFormat.STANDARD.write(sink, Double.POSITIVE_INFINITY)).reason(), "no infinity is allowed");
         assertEquals("", sink.toString());
         assertEquals("007", leastThree.readString("007"), "readString and write(String) go both ways");
         leastThree.write(sink, "007");
         assertEquals("007", sink.toString());
+    }
+
+    /**
+     * A real part alone, which {@code complex} reads with no option, is the decimal or the integer its component reads
+     * and an imaginary part of zero of scale 0, and is written with that zero and read back the same. A text the
+     * component would not read is no complex either. A real alone within three code points of the maximum length is
+     * the one that is not written: its {@code +0i} takes it past, the length bound's exception to the rule.
+     */
+    @Test
+    void aRealAloneReadAsAComplexIsWhatItsComponentReadsAndIsWrittenAndReadBack() throws IOException {
+        ComplexFormat decimals = ComplexFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
+                .allowSeparators(true).allowLeadingZeros(true).build();
+        DecimalFormat decimal = DecimalFormat.builder().allowPlusSign(true).allowLeadingPoint(true)
+                .allowSeparators(true).allowLeadingZeros(true).build();
+        ComplexFormat integers = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER).build();
+        int alone = 0;
+        int past = 0;
+        for (String text : texts()) {
+            if (text.endsWith("i") || text.endsWith("j")) {
+                continue;
+            }
+            Optional<BigDecimal> real = decimal.tryReadBigDecimal(text);
+            Optional<Complex> read = decimals.tryReadComplex(text);
+            assertEquals(real.map(r -> new Complex(r, BigDecimal.ZERO)), read, text);
+            assertEquals(IntegerFormat.STANDARD.tryReadBigInteger(text).map(r -> new Complex(new BigDecimal(r),
+                    BigDecimal.ZERO)), integers.tryReadComplex(text), text);
+            if (read.isEmpty()) {
+                continue;
+            }
+            alone++;
+            Complex value = read.get();
+            StringBuilder sink = new StringBuilder();
+            if (!decimals.isWritable(value)) {
+                // The rule's one exception: the zero written beside the real part may take its text past the bound.
+                assertFalse(decimals.isWritable(value.real(), value.imaginary()), text);
+                assertEquals(Constraint.MAX_LENGTH, assertThrows(NumberConstraintException.class,
+                        () -> decimals.write(sink, value)).constraint(), text);
+                assertTrue(text.length() > decimals.maxLength() - "+0i".length(), text);
+                past++;
+                continue;
+            }
+            assertTrue(decimals.isWritable(value.real(), value.imaginary()), text);
+            decimals.write(sink, value);
+            assertTrue(sink.toString().endsWith("+0i"), () -> text + " written " + sink);
+            assertEquals(value, decimals.readComplex(sink), text);
+        }
+        System.out.println("real alone: " + alone + " read as a complex, " + past + " past the length bound");
+        assertTrue(alone > 20_000, "reals alone read: " + alone);
+        assertTrue(past > 0, "reals alone written past the length bound: " + past);
+    }
+
+    /**
+     * A special value of a kind a format reads none of is refused for what it is, {@code NAN} or {@code INFINITY} at
+     * the number's start, by its read and its write alike, and {@code isWritable} is false; one of a kind it reads goes
+     * both ways. The two kinds are judged apart.
+     */
+    @Test
+    void aSpecialValueIsRefusedForItsKindByTheReadAndTheWriteAlikeOrGoesBothWays() {
+        Map<String, Double> specials = Map.of(".nan", Double.NaN, ".inf", Double.POSITIVE_INFINITY,
+                "-.inf", Double.NEGATIVE_INFINITY, ".infinity", Double.POSITIVE_INFINITY);
+        for (boolean nan : new boolean[] {false, true}) {
+            for (boolean infinity : new boolean[] {false, true}) {
+                FloatFormat format = FloatFormat.builder().allowNan(nan).allowInfinity(infinity).build();
+                for (Map.Entry<String, Double> special : specials.entrySet()) {
+                    String text = special.getKey();
+                    double value = special.getValue();
+                    boolean isNan = Double.isNaN(value);
+                    String name = text + " nan " + nan + " infinity " + infinity;
+                    StringBuilder sink = new StringBuilder();
+                    if (isNan ? nan : infinity) {
+                        assertEquals(Double.doubleToLongBits(value), Double.doubleToLongBits(format.readDouble(text)),
+                                name);
+                        assertTrue(format.isWritable(value), name);
+                        format.write(sink, value);
+                        assertEquals(Double.doubleToLongBits(value),
+                                Double.doubleToLongBits(format.readDouble(sink)), name);
+                        continue;
+                    }
+                    NumberSyntaxException.Reason reason = isNan ? NumberSyntaxException.Reason.NAN
+                            : NumberSyntaxException.Reason.INFINITY;
+                    NumberSyntaxException read = assertThrows(NumberSyntaxException.class,
+                            () -> format.readDouble(text), name);
+                    NumberSyntaxException written = assertThrows(NumberSyntaxException.class,
+                            () -> format.write(sink, value), name);
+                    assertEquals(List.of(reason, 0), List.of(read.reason(), read.index()), name);
+                    assertEquals(List.of(reason, 0), List.of(written.reason(), written.index()), name);
+                    assertFalse(format.isWritable(value), name);
+                    assertEquals("", sink.toString(), name);
+                }
+            }
+        }
     }
 
     /** The kind of {@code refused}, a write of {@code value} the read answered, or null for a fault. */
@@ -289,13 +382,14 @@ class WriteRuleHoldsTest {
                 && (c.constraint() == Constraint.MIN_LENGTH || c.constraint() == Constraint.MAX_LENGTH)) {
             return Unmet.LENGTH;
         }
-        if (refused instanceof NumberSyntaxException s && s.reason() == NumberSyntaxException.Reason.CHARACTER) {
-            if (value instanceof Double d && d.isInfinite() || value instanceof Float f && f.isInfinite()) {
-                return Unmet.INFINITY;
-            }
-            if (pair.digitBound()) {
-                return Unmet.DIGITS;
-            }
+        if (refused instanceof NumberSyntaxException s && s.reason() == NumberSyntaxException.Reason.INFINITY
+                && s.index() == 0 && (value instanceof Double d && d.isInfinite()
+                        || value instanceof Float f && f.isInfinite())) {
+            return Unmet.INFINITY;
+        }
+        if (refused instanceof NumberSyntaxException s && s.reason() == NumberSyntaxException.Reason.CHARACTER
+                && pair.digitBound()) {
+            return Unmet.DIGITS;
         }
         return null;
     }

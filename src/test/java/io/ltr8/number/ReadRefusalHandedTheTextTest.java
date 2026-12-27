@@ -268,5 +268,19 @@ class ReadRefusalHandedTheTextTest {
         ComplexFormat integers = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER)
                 .readRefusal(refusal).build();
         assertEquals(handed("syntax", Reason.DECIMAL, 1L), whole(refusal, integers, "1.5+2i", integers::readString));
+        // A real part alone is refused as the part of a complex number with a unit is.
+        assertEquals(handed("limit", Limit.EXPONENT, 6144L), whole(refusal, wide, "1e9999", wide::readComplex));
+        assertEquals(handed("syntax", Reason.END, 3L),
+                handed(refusal, wide, "[1.]", 1, 3, t -> wide.readComplex(t, 1, 3)));
+        assertEquals(handed("length", Constraint.MAX_LENGTH, 4L, 3L),
+                handed(refusal, complexes, "[1234]", 1, 5, t -> complexes.readComplex(t, 1, 5)));
+        assertEquals(handed("syntax", Reason.DECIMAL, 2L),
+                handed(refusal, integers, "[1.5]", 1, 4, t -> integers.readComplex(t, 1, 4)));
+        // A special value the format reads none of is refused for its kind at the number's start, its sign.
+        FloatFormat none = FloatFormat.builder().readRefusal(refusal).build();
+        assertEquals(handed("syntax", Reason.INFINITY, 1L),
+                handed(refusal, none, "[-.inf]", 1, 6, t -> none.readDouble(t, 1, 6)));
+        assertEquals(handed("syntax", Reason.NAN, 1L),
+                handed(refusal, none, "[.nan]", 1, 5, t -> none.readDouble(t, 1, 5)));
     }
 }

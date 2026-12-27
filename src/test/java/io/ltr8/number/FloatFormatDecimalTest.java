@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
  * A float format reads a {@code BigDecimal}, the exact decimal of the value of its width a text rounds to, and writes
  * one that a value of its width holds exactly, by that value and not its scale; NaN and the infinities, which no
  * {@code BigDecimal} holds, are refused as the syntax {@code SPECIAL_VALUE} at the number's start, where the format
- * reads them, and as {@code CHARACTER} where it does not, as for any read.
+ * reads them, and as {@code NAN} or {@code INFINITY} at the number's start where it does not, as for any read.
  */
 class FloatFormatDecimalTest {
 
@@ -69,7 +69,7 @@ class FloatFormatDecimalTest {
                     () -> refusing.readDouble("[.nan]", 1, 5))), FormatWriteTest.refusal(assertThrows(
                     NumberParserException.class, () -> refusing.readBigDecimal("[.nan]", 1, 5))));
         }
-        assertEquals(Reason.CHARACTER, assertThrows(NumberSyntaxException.class,
+        assertEquals(Reason.INFINITY, assertThrows(NumberSyntaxException.class,
                 () -> FloatFormat.STANDARD.readBigDecimal(".inf")).reason());
     }
 
@@ -89,24 +89,24 @@ class FloatFormatDecimalTest {
     /**
      * A finite text whose value at the width is an infinity, where {@code refuseOverflow} is off, is read by the format
      * as that infinity, and no {@code BigDecimal} holds it: {@code SPECIAL_VALUE} at the number's start, as a special
-     * value's text the format reads. A special value the format does not read is {@code CHARACTER} where the grammar
-     * stops, and an overflow refused is {@code REFUSE_OVERFLOW}, as for any read.
+     * value's text the format reads. A special value the format does not read is {@code NAN} or {@code INFINITY} at
+     * the number's start, and an overflow refused is {@code REFUSE_OVERFLOW}, as for any read.
      */
     @Test
     void aValueAtTheWidthThatNoDecimalHoldsIsASpecialValueWhateverItsText() {
         String[] texts = {"1e999", "-1e999", ".nan", ".inf", "-.inf"};
         Object[][] cases = {
-            {FloatFormat.STANDARD, "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1", "syntax CHARACTER 1",
-                "syntax CHARACTER 1", "syntax CHARACTER 2"},
+            {FloatFormat.STANDARD, "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1", "syntax NAN 1",
+                "syntax INFINITY 1", "syntax INFINITY 1"},
             {FloatFormat.builder().allowNan(true).build(), "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1",
-                "syntax SPECIAL_VALUE 1", "syntax CHARACTER 2", "syntax CHARACTER 3"},
+                "syntax SPECIAL_VALUE 1", "syntax INFINITY 1", "syntax INFINITY 1"},
             {FloatFormat.builder().allowInfinity(true).build(), "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1",
-                "syntax CHARACTER 2", "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1"},
+                "syntax NAN 1", "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1"},
             {FloatFormat.builder().allowNan(true).allowInfinity(true).build(), "syntax SPECIAL_VALUE 1",
                 "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1",
                 "syntax SPECIAL_VALUE 1"},
             {FloatFormat.builder().refuseOverflow(true).build(), "constraint REFUSE_OVERFLOW -1",
-                "constraint REFUSE_OVERFLOW -1", "syntax CHARACTER 1", "syntax CHARACTER 1", "syntax CHARACTER 2"},
+                "constraint REFUSE_OVERFLOW -1", "syntax NAN 1", "syntax INFINITY 1", "syntax INFINITY 1"},
             {FloatFormat.builder().allowNan(true).allowInfinity(true).refuseOverflow(true).build(),
                 "constraint REFUSE_OVERFLOW -1", "constraint REFUSE_OVERFLOW -1", "syntax SPECIAL_VALUE 1",
                 "syntax SPECIAL_VALUE 1", "syntax SPECIAL_VALUE 1"}};

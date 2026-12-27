@@ -246,15 +246,17 @@ final class Formats {
      */
     static RuntimeException refused(NumberGrammar grammar, Refusals refusal, CharSequence text, int refused,
             long count) {
-        if (refused >= 0) {
-            return refusal.syntax(text, 0, text.length(), refused == count ? Reason.END : Reason.CHARACTER, refused);
+        if (NumberGrammar.isSyntax(refused, 0)) {
+            return refusal.syntax(text, 0, text.length(), NumberGrammar.reason(refused, count),
+                    NumberGrammar.index(refused, 0));
         }
         return refusal.length(null, 0, 0, length(refused), count, bound(grammar, refused));
     }
 
     /** As {@link #refused(NumberGrammar, Refusals, CharSequence, int, long)}, of a text made, spelled for syntax. */
     static RuntimeException refused(NumberGrammar grammar, Refusals refusal, NumberText text, int refused) {
-        return refused(grammar, refusal, refused >= 0 ? spelled(refusal, text) : null, refused, text.length());
+        return refused(grammar, refusal, NumberGrammar.isSyntax(refused, 0) ? spelled(refusal, text) : null, refused,
+                text.length());
     }
 
     /** The text of {@code text} as {@code refusal} is handed it: spelled where it reads it, and empty where not. */
@@ -288,8 +290,8 @@ final class Formats {
      */
     static RuntimeException refuse(NumberGrammar grammar, Refusals refusal, CharSequence text, int from, int to,
             int refused) {
-        if (refused >= from) {
-            return refusal.syntax(text, from, to, refused == to ? Reason.END : Reason.CHARACTER, refused);
+        if (NumberGrammar.isSyntax(refused, from)) {
+            return refusal.syntax(text, from, to, NumberGrammar.reason(refused, to), NumberGrammar.index(refused, from));
         }
         return refusal.length(text, from, to, length(refused), codePoints(text, from, to), bound(grammar, refused));
     }

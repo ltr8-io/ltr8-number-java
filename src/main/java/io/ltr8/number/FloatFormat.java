@@ -520,7 +520,8 @@ public final class FloatFormat {
      * {@link NumberSyntaxException.Reason#SPECIAL_VALUE SPECIAL_VALUE} at {@code from}, the number's start. That
      * includes a finite text past the width's range, {@code 1e999}, which reads as an infinity where
      * {@code refuseOverflow} is off, whatever {@code allowInfinity} is. A special value the format does not read is
-     * refused as it is for any read, and an overflow refused as {@code REFUSE_OVERFLOW}.
+     * refused as it is for any read, {@code NAN} or {@code INFINITY} at the number's start, and an overflow refused as
+     * {@code REFUSE_OVERFLOW}.
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      */
     public BigDecimal readBigDecimal(CharSequence text, int from, int to) {

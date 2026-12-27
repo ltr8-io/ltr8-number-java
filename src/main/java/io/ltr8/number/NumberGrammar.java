@@ -62,7 +62,7 @@ import java.util.Optional;
  * off, a {@code number} that the grammar with it on, every other option as it is, would read whole as a special value
  * is refused {@link Reason#NAN} for {@code .nan} and {@link Reason#INFINITY} for {@code .inf} or {@code .infinity},
  * signed or not, at the number's first character, its sign where it has one, and not at a character in it: so is a
- * {@link NumberParser} read of it. {@code .nan} and {@code -.inf} are each refused at 0, under
+ * format's read of it. {@code .nan} and {@code -.inf} are each refused at 0, under
  * {@code allowLeadingPoint} too. A text that only begins like one or goes on past it ({@code .nanx}), one the switch
  * would refuse too ({@code -.nan}, and {@code +.inf} without {@code allowPlusSign}), and one of another case
  * ({@code .NaN}) are refused as any other text. A length the options refuse is refused first, and the reasons are of
@@ -402,7 +402,7 @@ public final class NumberGrammar {
     }
 
     /** The reason of {@code refused}, a syntax refusal of {@link #refusal} of a range that ends at {@code end}. */
-    static Reason reason(int refused, int end) {
+    static Reason reason(int refused, long end) {
         return switch (refused) {
             case NAN_REFUSED -> Reason.NAN;
             case INFINITY_REFUSED -> Reason.INFINITY;
