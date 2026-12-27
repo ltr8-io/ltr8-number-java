@@ -42,8 +42,10 @@ import java.util.Optional;
  * read's target, so the reads of a text agree on every verdict: a {@code double} read admits {@code 0.1} under
  * {@code max} {@code 0.1}, and {@code 0.3} as a multiple of {@code 0.1}, though neither {@code double} is exactly
  * that. So a {@code max} at or past the point from which a value rounds to an infinity still admits one: {@code 1e350}
- * is within {@code 1e400}. {@code .nan} breaks every bound, {@code .inf} every upper bound and {@code -.inf} every
- * lower, and none is a multiple.
+ * is within {@code 1e400}. {@code .inf} breaks every upper bound and {@code -.inf} every lower, and neither is a
+ * multiple. A NaN is compared with none: where any bound or the step is set, a {@code double} or {@code float} read
+ * refuses {@code .nan} for what it is, the syntax {@code NAN} at the number's start, as a grammar that reads no special
+ * value refuses it, after the grammar and before {@code refuseOverflow} and the bounds.
  *
  * <p>A read refuses through the {@link NumberRefusal} of its answer's type that the parser was built with, one for each
  * of {@code long}, {@code double}, {@code float}, {@code BigInteger} and {@code BigDecimal}, and
@@ -227,6 +229,9 @@ final class NumberParser {
                     : m == 0 ? 0.0 : -(double) m;
             value = negative ? -magnitude : magnitude;
         }
+        if (special && constraints != null && Double.isNaN(value)) {
+            return refusal.syntax(text, begin, end, Reason.NAN, begin);
+        }
         if (overflowRefused && !special && Double.isInfinite(value)) {
             return refusal.constraint(text, begin, end, Constraint.REFUSE_OVERFLOW, -1);
         }
@@ -277,6 +282,9 @@ final class NumberParser {
             float magnitude = m == OVERFLOW ? new BigInteger(string(text, s + 2, end), radix).floatValue()
                     : m == 0 ? 0.0f : -(float) m;
             value = negative ? -magnitude : magnitude;
+        }
+        if (special && constraints != null && Float.isNaN(value)) {
+            return refusal.syntax(text, begin, end, Reason.NAN, begin);
         }
         if (overflowRefused && !special && Float.isInfinite(value)) {
             return refusal.constraint(text, begin, end, Constraint.REFUSE_OVERFLOW, -1);

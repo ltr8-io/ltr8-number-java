@@ -859,7 +859,7 @@ public final class IntegerFormat {
          * The exception for {@code [from, to)} of {@code text}, whose value breaks {@code constraint}, the first of the
          * bounds and the step it breaks in that order: {@link Constraint#MIN}, {@link Constraint#EXCLUSIVE_MIN},
          * {@link Constraint#MAX}, {@link Constraint#EXCLUSIVE_MAX} or {@link Constraint#MULTIPLE_OF}. {@code bound} is
-         * that option as the builder was given it, the step for the last.
+         * that option as the builder was given it, the step for the last. It is never handed a NaN: an integer holds none.
          */
         RuntimeException bound(CharSequence text, int from, int to, IntegerFormat format, Constraint constraint,
                 BigInteger bound);
@@ -906,7 +906,7 @@ public final class IntegerFormat {
 
         /**
          * The exception for {@code text}, whose value breaks {@code constraint}, a bound or the step, as
-         * {@link ReadRefusal#bound} is handed it: {@code bound} is that option.
+         * {@link ReadRefusal#bound} is handed it: {@code bound} is that option. It is never handed a NaN.
          */
         RuntimeException bound(CharSequence text, IntegerFormat format, Constraint constraint, BigInteger bound);
 

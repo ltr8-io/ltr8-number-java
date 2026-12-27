@@ -176,6 +176,19 @@ port; its patch is this port's own.
   `.inf` as `INFINITY`, and with `allowInfinity` alone `.nan` as `NAN`. An infinity read from a
   finite text, which a format that allows none refuses to write, is refused `INFINITY` at 0 where it
   was `CHARACTER`.
+- A NaN under a bound is refused as a NaN, and is compared with no bound (ltr8-io/ltr8-number#85).
+  Where any of `min`, `exclusiveMin`, `max`, `exclusiveMax` or `multipleOf` is set, a `double` or
+  `float` read of `.nan` with the special values allowed is refused as the syntax `NAN` at the
+  number's start, as it is with them off, where 1.0.0 refused it as a constraint, the first bound
+  set: `MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX` or `MULTIPLE_OF`. This changes a released
+  answer; the owner ruled the old one a fault. It is refused after the length and before
+  `refuseOverflow` and the bounds, and the bounds on digits do not move it. An infinity is compared
+  as before, a NaN with no bound is read as before, and a signed or misspelled NaN is refused as the
+  grammar refuses it. On the experiment branch a `FloatFormat` with a bound refuses it the same way
+  in every read, check and write: `readBigDecimal` gives `NAN` and not `SPECIAL_VALUE`, a write of
+  NaN or of the text `.nan` is refused `NAN` at 0, handed `.nan`, `isWritable` is false, and no
+  `bound` refusal is handed a NaN. `refuseSubnormal` and `refuseNegativeZero` are no bounds, and
+  refuse no NaN. `SUITE_PIN` moves to the hub's commit that holds the rule.
 
 ## 1.0.0 - 2026-12-17
 

@@ -550,7 +550,7 @@ class FormatWriteTest {
         assertEquals("syntax NAN 0", written(FLOAT, Double.NaN));
         assertEquals("syntax INFINITY 0", written(FLOAT, Double.NEGATIVE_INFINITY), "at the sign");
         FloatFormat bounded = FloatFormat.builder().allowNan(true).allowInfinity(true).max(10).build();
-        assertEquals("constraint MAX -1", written(bounded, Double.NaN));
+        assertEquals("syntax NAN 0", written(bounded, Double.NaN), "a NaN under a bound is refused as a NaN");
         assertEquals("constraint MAX -1", written(bounded, Double.POSITIVE_INFINITY));
         assertEquals("text -.inf", written(bounded, Double.NEGATIVE_INFINITY));
     }

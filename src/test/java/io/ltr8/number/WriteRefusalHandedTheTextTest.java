@@ -241,8 +241,8 @@ class WriteRefusalHandedTheTextTest {
         assertEquals(handed("syntax", ".inf", Reason.INFINITY, 0L),
                 handed(refusal, nans, sink, () -> nans.write(sink, Double.POSITIVE_INFINITY)));
         FloatFormat nan = FloatFormat.builder().allowNan(true).min(0).writeRefusal(refusal).build();
-        assertEquals(handed("bound", ".nan", Constraint.MIN, 0.0),
-                handed(refusal, nan, sink, () -> nan.write(sink, Double.NaN)), "NaN breaks every bound");
+        assertEquals(handed("syntax", ".nan", Reason.NAN, 0L),
+                handed(refusal, nan, sink, () -> nan.write(sink, Double.NaN)), "a NaN under a bound is compared with none");
         FloatFormat shortest = FloatFormat.builder().maxLength(3).writeRefusal(refusal).build();
         assertEquals(handed("length", null, Constraint.MAX_LENGTH, 6L, 3L),
                 handed(refusal, shortest, sink, () -> shortest.write(sink, 1234.5)));
