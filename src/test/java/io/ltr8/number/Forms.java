@@ -210,10 +210,22 @@ final class Forms {
      * own; none where they agree.
      */
     static List<String> tableFaults() {
-        List<String> faults = tableFaults(ASKED, WRITES.keySet(), SET_ASIDE, METHODS.keySet());
+        Map<String, String> aside = SET_ASIDE;
+        String planted = TABLE_PLANT.get();
+        if (planted != null) {
+            aside = new TreeMap<>(SET_ASIDE);
+            aside.put(planted, "planted");
+        }
+        List<String> faults = tableFaults(ASKED, WRITES.keySet(), aside, METHODS.keySet());
         faults.addAll(methodFaults(METHODS));
         return faults;
     }
+
+    /**
+     * A form a test of the reader plants as set aside besides, so that the table holds it twice; outside those
+     * tests, none.
+     */
+    static final ThreadLocal<String> TABLE_PLANT = new ThreadLocal<>();
 
     /**
      * Where {@code methods} holds a method under a name other than its own signature, so that a call of that name would

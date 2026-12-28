@@ -697,6 +697,21 @@ class HubRunnerTest {
         }));
     }
 
+    /** A form the table holds twice fails the forms' last test, which the entry point makes. */
+    @Test
+    void aTableOfFormsPlantedWrongFailsThroughTheEntryPoint() throws Throwable {
+        Map<String, String> failed;
+        try {
+            failed = run(CASES, HubVectorsTest.TALLIES, () -> Forms.TABLE_PLANT.set(
+                    "IntegerFormat.readLong(CharSequence)"));
+        } finally {
+            Forms.TABLE_PLANT.remove();
+        }
+        assertEquals(Set.of(HubVectorsTest.FORMS_TEST), failed.keySet());
+        assertTrue(failed.get(HubVectorsTest.FORMS_TEST).contains("IntegerFormat.readLong(CharSequence) is held in"
+                + " more than one part of the table"), failed.toString());
+    }
+
     @Test
     void aTallyThatDiffersFromTheFigureFailsThroughTheEntryPoint() throws Throwable {
         Map<String, Integer> figures = new TreeMap<>(HubVectorsTest.TALLIES);
