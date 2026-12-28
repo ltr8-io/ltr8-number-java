@@ -453,6 +453,80 @@ class HubRunnerTest {
                 answers(within).get("again: IntegerFormat.write(StringBuilder, short)"));
     }
 
+    /**
+     * The read again of a float and of a decimal is held to a length its canonical text breaks, as an integer's is:
+     * {@code 007} under a {@code min_length} of 3, refused for {@code max} 5, is 7 read again, written {@code 7}, of 1.
+     */
+    @Test
+    void aFloatOrADecimalReadAgainIsRefusedForALengthTheCaseSetsBeforeItsConstraint() {
+        Map<String, Object> options = Map.of("min_length", BigInteger.valueOf(3), "max", "5",
+                "allow_leading_zeros", true);
+        Map<String, String> writes = Map.of("binary64", "FloatFormat.write(StringBuilder, double)", "binary32",
+                "FloatFormat.write(StringBuilder, float)", "decimal", "DecimalFormat.write(StringBuilder, BigDecimal)");
+        writes.forEach((format, write) -> {
+            Case c = new Case("planted.again." + format, format, options, "007", null, null,
+                    new Refusal(null, null, "max", false), null, null);
+            assertEquals(Answer.refused(Kind.CONSTRAINT, "MIN_LENGTH", null, 1L, 3L, false),
+                    answers(c).get("again: " + write), format);
+            assertEquals(Answer.refused(Kind.CONSTRAINT, "MIN_LENGTH", null, 1L, 3L, false),
+                    answers(c).get("caller again: " + write), format);
+            Case within = new Case("planted.again.within." + format, format, options, "700", null, null,
+                    new Refusal(null, null, "max", false), null, null);
+            assertEquals(Answer.refused(Kind.CONSTRAINT, "MAX", null, null, null, false),
+                    answers(within).get("again: " + write), format);
+        });
+    }
+
+    /**
+     * The run of digits a text breaks, as the README's The bounds on digits counts them: the integer digits of a text
+     * with a point or an exponent under {@code max_decimal_integer_digits}, else under {@code max_integer_digits}, and
+     * the digits after the point.
+     */
+    @Test
+    void aRunOfDigitsIsJudgedByTheTextsPointAndExponent() {
+        Case c = new Case("planted.run", "decimal", Map.of("max_integer_digits", BigInteger.valueOf(5),
+                "max_decimal_integer_digits", BigInteger.ONE, "max_fraction_digits", BigInteger.ONE), null, null, null,
+                null, null, null);
+        assertEquals("max_decimal_integer_digits", ValueWrites.run(c, "12e3"));
+        assertEquals("max_decimal_integer_digits", ValueWrites.run(c, "-12.5"));
+        assertNull(ValueWrites.run(c, "12345"));
+        assertEquals("max_integer_digits", ValueWrites.run(c, "123456"));
+        assertEquals("max_fraction_digits", ValueWrites.run(c, "1.25"));
+        assertNull(ValueWrites.run(c, "1.2e-7"));
+    }
+
+    /** A quiet read or a check that raises a refusal answers that refusal, and never nothing or false. */
+    @Test
+    void aQuietReadOrACheckThatRaisesARefusalIsNoQuietAnswer() {
+        NumberSyntaxException refusal = assertThrows(NumberSyntaxException.class,
+                () -> IntegerFormat.STANDARD.readLong("x"));
+        Answer refused = Answer.refused(Kind.SYNTAX, "CHARACTER", 0, null, null, false);
+        assertEquals(refused, HubAnswers.quiet(() -> {
+            throw refusal;
+        }, v -> v, "x", 0));
+        assertEquals(refused.besides("a check raised"), HubAnswers.check(() -> {
+            throw refusal;
+        }));
+    }
+
+    /** A range planted reads from 0, or to the end, of the sequence, and nothing else of the call changes. */
+    @Test
+    void aRangePlantedReadsFromZeroOrToTheEnd() {
+        String form = "IntegerFormat.readLong(CharSequence, int, int)";
+        for (boolean fromZero : new boolean[] {true, false}) {
+            Forms.RANGE_PLANT.set(new Forms.RangePlant("q", form + " of a range of String on STANDARD", fromZero));
+            try {
+                Judgement j = HubAnswers.judgement(samples().getFirst(), Set.of(), k -> k.ask("q", Answer.nothing(),
+                        () -> HubAnswers.outcome(() -> Forms.call(IntegerFormat.STANDARD, form, "x23y", 1, 3), v -> v,
+                                "x23y", 0))).getKey();
+                assertEquals(Answer.refused(Kind.SYNTAX, "CHARACTER", fromZero ? 0 : 3, null, null, false),
+                        j.answers.values().iterator().next(), fromZero ? "from 0" : "to the end");
+            } finally {
+                Forms.RANGE_PLANT.remove();
+            }
+        }
+    }
+
     /** A question whose call raises anything else is answered so, and agrees with no value, nothing or refusal. */
     @Test
     void aCallThatRaisesIsAnAnswerOfItsOwn() {
@@ -533,6 +607,7 @@ class HubRunnerTest {
         assertEquals(Answer.refused(Kind.SYNTAX, "CHARACTER", 0, null, null, false), read.answer);
         Answered written = assertThrows(Answered.class, () -> caller.write(new StringBuilder(), 123L));
         assertEquals(Answer.refused(Kind.CONSTRAINT, "MAX_LENGTH", null, 3L, 2L, false), written.answer);
+        assertEquals(2, answering.called, "each refusal was the caller's, called once");
         int called = answering.called;
         assertTrue(caller.tryReadLong("x").isEmpty());
         assertTrue(caller.tryReadBigInteger("123").isEmpty());
