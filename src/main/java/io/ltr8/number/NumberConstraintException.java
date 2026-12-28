@@ -9,9 +9,10 @@ package io.ltr8.number;
  * {@code maxIntegerDigits} refuses the value given. It is a different type from
  * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
  * a text the read cannot take, and from {@link NumberLimitException}, which no option moves. It has no index.
- * {@link #constraint()} names the option, {@link #bound()} gives a length's figure or a size's bits, and
- * {@link #signed()} a size's signedness; the message is for reading, and may change. It states the option, and a
- * length's or a size's figure, and holds nothing of the text or its value, so that a refusal is safe to log.
+ * {@link #constraint()} names the option, {@link #bound()} gives a length's figure or a size's bits,
+ * {@link #count()} a length's count, and {@link #signed()} a size's signedness; the message is for reading, and may
+ * change. It states the option, and a length's or a size's figure, and holds nothing of the text or its value, so that
+ * a refusal is safe to log.
  */
 public final class NumberConstraintException extends NumberParserException {
 
@@ -80,10 +81,17 @@ public final class NumberConstraintException extends NumberParserException {
 
     private final Constraint constraint;
     private final long bound;
+    private final long count;
     private final boolean signed;
 
+    /** {@code constraint}, of its {@code bound}, and of no count. */
     NumberConstraintException(Constraint constraint, long bound) {
-        this(constraint, bound, switch (constraint) {
+        this(constraint, -1, bound);
+    }
+
+    /** {@code constraint}, of the text's {@code count} and its {@code bound}: -1 for none of either. */
+    NumberConstraintException(Constraint constraint, long count, long bound) {
+        this(constraint, count, bound, switch (constraint) {
             case MIN_LENGTH -> "the text is shorter than minLength, " + bound + " code points";
             case MAX_LENGTH -> "the text is longer than maxLength, " + bound + " code points, or the integer it names "
                     + "has more digits than that when written out";
@@ -102,22 +110,23 @@ public final class NumberConstraintException extends NumberParserException {
     }
 
     /** {@code message} states how the text or its value breaks {@code constraint}, and nothing of either. */
-    NumberConstraintException(Constraint constraint, long bound, String message) {
-        this(constraint, bound, false, message);
+    NumberConstraintException(Constraint constraint, long count, long bound, String message) {
+        this(constraint, count, bound, false, message);
     }
 
     /** A value outside {@code size}: {@link Constraint#SIZE}, of its bits and its signedness. */
     NumberConstraintException(IntegerSize size) {
-        this(Constraint.SIZE, size.bits(), size.signed(), "the value is outside the size, " + (size.signed()
+        this(Constraint.SIZE, -1, size.bits(), size.signed(), "the value is outside the size, " + (size.signed()
                 ? "signed of " + size.bits() + " bits: -2^" + (size.bits() - 1) + " to 2^" + (size.bits() - 1)
                         + " - 1"
                 : "unsigned of " + size.bits() + " bits: 0 to 2^" + size.bits() + " - 1"));
     }
 
-    private NumberConstraintException(Constraint constraint, long bound, boolean signed, String message) {
+    private NumberConstraintException(Constraint constraint, long count, long bound, boolean signed, String message) {
         super(message);
         this.constraint = constraint;
         this.bound = bound;
+        this.count = count;
         this.signed = signed;
     }
 
@@ -136,6 +145,16 @@ public final class NumberConstraintException extends NumberParserException {
      */
     public long bound() {
         return bound;
+    }
+
+    /**
+     * The code points of the text a length refused, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}:
+     * of the text read, or of the text a write would have written, whether or not it was made. It is -1, none, of any
+     * other constraint, and of a {@code MAX_LENGTH} of a text within the bound whose integer, written out, has more
+     * digits than it. The message states no count, since it is a figure of the text.
+     */
+    public long count() {
+        return count;
     }
 
     /**

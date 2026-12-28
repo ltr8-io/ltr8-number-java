@@ -19,7 +19,17 @@ final class ThrowingRefusal implements NumberRefusal<Object> {
     @Override
     public Object constraint(CharSequence text, int begin, int end, NumberConstraintException.Constraint constraint,
                              int bound) {
-        throw new NumberConstraintException(constraint, bound);
+        if (constraint != NumberConstraintException.Constraint.MIN_LENGTH
+                && constraint != NumberConstraintException.Constraint.MAX_LENGTH) {
+            throw new NumberConstraintException(constraint, bound);
+        }
+        // As a format's reading refusal counts: a MAX_LENGTH of a text within the bound is of an integer written out.
+        // No read hands this refusal one today, and the branch is kept so that none is counted wrong once one does:
+        // as soon as a narrowing refusal (Formats.narrowing, narrowingUnsigned) wraps a read that refuses the digits
+        // written out. ThrowingRefusalTest holds it.
+        long count = Formats.codePoints(text, begin, end);
+        throw new NumberConstraintException(constraint,
+                constraint == NumberConstraintException.Constraint.MAX_LENGTH && count <= bound ? -1 : count, bound);
     }
 
     @Override

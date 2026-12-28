@@ -208,6 +208,21 @@ gains, loses and must change.
   (ltr8-io/ltr8-number#94). It is judged on the decimal given, before it is rounded, so `0e8193` and `-1.0e-8192` are
   refused, though each would round to a zero; the formats' first form on `main` built them. A `double` bound is within
   it always.
+- Gained: `NumberConstraintException.count()`, the code points of the text a length refused, `MIN_LENGTH` or
+  `MAX_LENGTH`, beside its `bound()`: of the text read, or of the text a write would have written, whether or not it
+  was made. It is -1, none, of every other constraint, and of a `MAX_LENGTH` of a text within the bound whose integer,
+  written out, has more digits than it, as a caller's `length` is handed. A read or a write refused for its length now
+  counts the text once it is refused, a pass that allocates nothing. The message is unchanged, and states no count.
+- Gained: `IntegerFormat.Builder` takes the grammar's other switches and bounds, each off or unset until given, with
+  its accessor on the format: `allowLeadingPoint`, `allowSpecialValues`, `refuseExponent`, `maxDecimalIntegerDigits`
+  and `maxFractionDigits`, as the hub's `int64`, `uint64` and `integer` take them. Each changes what the grammar
+  reads, and refuses as syntax with a reason and an index: with `allowSpecialValues` a special value is
+  `SPECIAL_VALUE` at the number's first character, where without it it is `NAN` or `INFINITY`; with
+  `allowLeadingPoint` `.5` is `DECIMAL` at 0, and `.5e1` is 5 with `allowIntegralDecimals`; `refuseExponent` refuses
+  `1e3` `CHARACTER` at 1. The two bounds hold a decimal's digits with or without `allowIntegralDecimals`, judged
+  before the decimal is refused as `DECIMAL`: a point or an exponent's letter after more digits than
+  `maxDecimalIntegerDigits` is the character refused, so that under 2 `123.5` and `123e5` are each `CHARACTER` at 3,
+  and under a `maxFractionDigits` of 3 `1.2345` is `CHARACTER` at 5, the first digit past it. None changes a write.
 
 ## 1.0.0 - 2026-12-17
 

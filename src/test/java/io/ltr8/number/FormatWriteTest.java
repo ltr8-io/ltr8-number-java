@@ -1269,9 +1269,10 @@ class FormatWriteTest {
             integerBounds.add("Builder " + bound + "(long)");
             integerBounds.add("Builder " + bound + "(BigInteger)");
         }
-        assertEquals(union(union(shared, integerBounds), Set.of("Builder allowRadixPrefixes(boolean)",
-                "Builder allowIntegralDecimals(boolean)", "Builder size(IntegerSize)", "IntegerFormat build()")),
-                surface(IntegerFormat.Builder.class));
+        // An integer format takes every switch and bound of the grammar, as the hub's integer formats do.
+        assertEquals(union(union(union(shared, fractions), integerBounds), Set.of("Builder allowRadixPrefixes(boolean)",
+                "Builder allowSpecialValues(boolean)", "Builder allowIntegralDecimals(boolean)",
+                "Builder size(IntegerSize)", "IntegerFormat build()")), surface(IntegerFormat.Builder.class));
         assertEquals(union(union(shared, fractions), Set.of("Builder min(BigDecimal)",
                 "Builder exclusiveMin(BigDecimal)", "Builder max(BigDecimal)", "Builder exclusiveMax(BigDecimal)",
                 "Builder multipleOf(BigDecimal)", "DecimalFormat build()")), surface(DecimalFormat.Builder.class));

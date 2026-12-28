@@ -242,7 +242,7 @@ receiver must do:
 | Kind | The receiver | Carries |
 |---|---|---|
 | `NumberSyntaxException` | changes the text: it is no number the read takes | `reason()`, `index()` |
-| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, a `SIZE`'s bits, and -1 for any other constraint; `signed()`: a `SIZE`'s signedness, and false for any other |
+| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, a `SIZE`'s bits, and -1 for any other constraint; `count()`: a length's count of code points, and -1 for any other constraint; `signed()`: a `SIZE`'s signedness, and false for any other |
 | `NumberLimitException` | stores the value another way, or reads it with another read: no option moves it ([below](#the-limits)) | `limit()`, `bound()`, `index()` |
 
 A caller catches the one type and switches over it with no `default`, which the compiler checks covers the three, or
@@ -335,10 +335,12 @@ at 617.
 
 **It is told from a malformed text by its type.** The length comes first, so a text past the bound
 is refused for its length whether or not it is a number. A code point is one or two UTF-16 units, so
-a bound of n reads at most 2n units of a text: one of more than 2n is refused before any is read, and
-the cost does not grow with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
-`MAX_LENGTH`, its `bound()` the `maxLength` it broke, and its message states the bound, as `the text is longer than
-maxLength, 128 code points`, or `the integer has more digits than maxLength, 128, when written out`. A text that is
+a bound of n reads at most 2n units of a text: one of more than 2n is refused before any is read. The refusal is a
+`NumberConstraintException` with no index: its `constraint()` is `MAX_LENGTH`, its `bound()` the `maxLength` it broke,
+its `count()` the text's code points, counted once the text is refused, with no allocation, and its message states the
+bound, as `the text is longer than maxLength, 128 code points`, or `the integer has more digits than maxLength, 128,
+when written out`, whose text is within the bound and whose `count()` is -1, none. A refused write's `count()` is the
+code points of the text it would have written, as a caller's `length` is handed it. A text that is
 no number is a `NumberSyntaxException`. A format built with a `ReadRefusal` calls its `length` for the one and its
 `syntax` for the other.
 
@@ -554,17 +556,25 @@ Each builder has only the switches that mean something for its family, named as 
 
 | Builder | Switches and bounds |
 |---|---|
-| `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
+| `IntegerFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowSpecialValues`, `allowLeadingZeros`, `refuseExponent`, `allowIntegralDecimals`, the three bounds on digits, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
 | `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
 | `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
 
-An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
-radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
-both on are the grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off:
-with `allowNan` alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is
-refused `NAN` at 0. An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text
-that opens with `0x` after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's
-exponent, and `refuseExponent` does not refuse it.
+An integer format reads no decimal, but with `allowIntegralDecimals`, and answers no special value: with
+`allowSpecialValues` the grammar reads `.nan`, `.inf` and `.infinity`, and the read refuses each as `SPECIAL_VALUE` at the
+number's first character, where without it they are `NAN` and `INFINITY`. With `allowLeadingPoint`, `.5` is a decimal,
+refused `DECIMAL`, and `.5e1` read as 5 with `allowIntegralDecimals`; `refuseExponent` refuses `1e3` at the `e`; and
+`maxDecimalIntegerDigits` and `maxFractionDigits` bound a decimal's digits with or without `allowIntegralDecimals`,
+judged before the decimal is refused as one. A point or an exponent's letter after more digits than
+`maxDecimalIntegerDigits` is the character refused: under 2, `123.5` and `123e5` are each `CHARACTER` at 3, where with
+no bound and no switch they are `DECIMAL`. Under a `maxFractionDigits` of 3, `1.2345` is `CHARACTER` at 5, the first
+digit past it. None changes a write, whose text has no point and no exponent. A decimal format reads no radix prefix and
+no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity` both on are the
+grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off: with `allowNan`
+alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is refused `NAN` at 0.
+An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text that opens with `0x`
+after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and
+`refuseExponent` does not refuse it.
 
 A refusal names the bound as it was given, `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A float format takes
 no step.
@@ -976,7 +986,7 @@ each is measured.
 | the same, a range | `BigInteger` (288) | 72: the range as a `String`, which `new BigInteger` takes | | 0 |
 | `parseBigDecimal`, an integer a `long` holds | `BigDecimal` (40) | 0 | | 0 |
 | `parseBigDecimal`, `-122.4194155`, whole or ranged | `BigDecimal` (40) | 40: the characters copied for the JDK's constructor, as `new BigDecimal(String)` copies them | | 0 |
-| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,808, refused by a constraint | 0 |
+| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,816, refused by a constraint | 0 |
 | `parseDouble` under bounds, the value not at a bound's `double` | `double` | 64, as without them | | |
 | `parseDouble` at a bound's `double`, or under a `multipleOf` | `double` | 184 and 456 in all: the 64, and the text's exact value to settle the verdict | | |
 | `parseBigInteger` under bounds, a value a `long` holds | `BigInteger` (64) | 0 | | |
@@ -986,7 +996,7 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,904 for a text past the bound | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,912 for a text past the bound | |
 | `parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |
