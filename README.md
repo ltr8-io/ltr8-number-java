@@ -565,12 +565,12 @@ An integer format reads no decimal, but with `allowIntegralDecimals`, and answer
 number's first character, where without it they are `NAN` and `INFINITY`. With `allowLeadingPoint`, `.5` is a decimal,
 refused `DECIMAL`, and `.5e1` read as 5 with `allowIntegralDecimals`; `refuseExponent` refuses `1e3` at the `e`; and
 `maxDecimalIntegerDigits` and `maxFractionDigits` bound the digits of a decimal the read takes. None changes a write,
-whose text has no point and no exponent. A decimal format reads no radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
-both on are the grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off:
-with `allowNan` alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is
-refused `NAN` at 0. An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text
-that opens with `0x` after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's
-exponent, and `refuseExponent` does not refuse it.
+whose text has no point and no exponent. A decimal format reads no radix prefix and no special value. A float format
+allows NaN and the infinities apart: `allowNan` and `allowInfinity` both on are the grammar's `allowSpecialValues`. Each
+refuses what it leaves out as the grammar does with the switch off: with `allowNan` alone, `.inf` and `-.infinity` are
+refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is refused `NAN` at 0. An integer format and a decimal
+format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text that opens with `0x` after its sign is read as a
+`hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and `refuseExponent` does not refuse it.
 
 A refusal names the bound as it was given, `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A float format takes
 no step.

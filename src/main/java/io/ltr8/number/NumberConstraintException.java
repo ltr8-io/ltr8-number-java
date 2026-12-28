@@ -10,8 +10,9 @@ package io.ltr8.number;
  * {@link NumberSyntaxException} so that a text of a length refused, or a value outside the options, is told apart from
  * a text the read cannot take, and from {@link NumberLimitException}, which no option moves. It has no index.
  * {@link #constraint()} names the option, {@link #bound()} gives a length's figure or a size's bits,
- * {@link #count()} a length's count, and {@link #signed()} a size's signedness; the message is for reading, and may change. It states the option, and a
- * length's or a size's figure, and holds nothing of the text or its value, so that a refusal is safe to log.
+ * {@link #count()} a length's count, and {@link #signed()} a size's signedness; the message is for reading, and may
+ * change. It states the option, and a length's or a size's figure, and holds nothing of the text or its value, so that
+ * a refusal is safe to log.
  */
 public final class NumberConstraintException extends NumberParserException {
 

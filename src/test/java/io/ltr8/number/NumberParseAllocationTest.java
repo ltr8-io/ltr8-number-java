@@ -172,8 +172,9 @@ class NumberParseAllocationTest {
         ledger.none("parseLong, multipleOf 1e-7", () -> longSink = FRACTION_STEPPED.parseLong(INTEGER));
         ledger.none("parseLong refused by max, a held sentinel",
                 () -> longSink = BELOW_INTEGER_HELD.parseLong(BUFFER, INTEGER_BEGIN, INTEGER_END));
+        // The refusal's count, a long, is its eight bytes above the figure before it.
         ledger.throwsAtMost("parseLong refused by max", NumberConstraintException.class,
-                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_808);
+                () -> longSink = BELOW_INTEGER.parseLong(INTEGER), 2_816);
         ledger.sameAs("parseDouble, bounds", () -> doubleSink = BOUNDED.parseDouble(DECIMAL),
                 () -> doubleSink = Double.parseDouble(DECIMAL));
         // A float's bound is rounded once at build, so a read on its double compares two doubles and makes no decimal.
@@ -251,7 +252,7 @@ class NumberParseAllocationTest {
             ledger.none("isValid" + of, () -> sink = NumberGrammar.JSON.isValid(text));
         }
         ledger.throwsAtMost("parse refused for its length", NumberConstraintException.class,
-                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_904);
+                () -> sink = NumberGrammar.JSON.parse(TOO_LONG), 2_912);
     }
 
     /** The refusals that need the value, or part of it: each costs the conversion it follows. */
