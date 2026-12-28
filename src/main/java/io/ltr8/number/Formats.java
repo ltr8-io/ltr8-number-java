@@ -71,7 +71,7 @@ final class Formats {
         @Override
         public RuntimeException length(CharSequence text, int from, int to, Constraint constraint, long count,
                 long bound) {
-            return new NumberConstraintException(constraint, bound);
+            return new NumberConstraintException(constraint, count, bound);
         }
 
         @Override

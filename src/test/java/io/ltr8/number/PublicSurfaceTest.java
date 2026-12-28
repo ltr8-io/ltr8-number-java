@@ -161,7 +161,8 @@ class PublicSurfaceTest {
     @Test
     void eachRefusalCarriesItsKindsDataAndTheLimitsItsFigure() {
         assertEquals(Set.of("reason()", "index()"), publicMethods(NumberSyntaxException.class));
-        assertEquals(Set.of("constraint()", "bound()", "signed()"), publicMethods(NumberConstraintException.class));
+        assertEquals(Set.of("constraint()", "bound()", "count()", "signed()"),
+                publicMethods(NumberConstraintException.class));
         assertEquals(Set.of("limit()", "bound()", "index()"), publicMethods(NumberLimitException.class));
         assertEquals(Set.of(), publicMethods(NumberParserException.class));
         assertEquals(Set.of("reason()"), publicMethods(NumberTextException.class));

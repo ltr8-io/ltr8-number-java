@@ -268,9 +268,19 @@ public final class IntegerFormat {
         return options.plusSign;
     }
 
+    /** Whether a number may open with its point: as {@link Builder#allowLeadingPoint} was given. */
+    public boolean allowLeadingPoint() {
+        return options.leadingPoint;
+    }
+
     /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
     public boolean allowSeparators() {
         return options.separators;
+    }
+
+    /** Whether the grammar reads a special value: as {@link Builder#allowSpecialValues} was given. */
+    public boolean allowSpecialValues() {
+        return options.specialValues;
     }
 
     /** Whether a radix prefix is read: as {@link Builder#allowRadixPrefixes} was given. */
@@ -283,6 +293,11 @@ public final class IntegerFormat {
         return options.leadingZeros;
     }
 
+    /** Whether an exponent is refused: as {@link Builder#refuseExponent} was given. */
+    public boolean refuseExponent() {
+        return options.exponentRefused;
+    }
+
     /** Whether a decimal whose value is an integer is read: as {@link Builder#allowIntegralDecimals} was given. */
     public boolean allowIntegralDecimals() {
         return options.integralDecimals;
@@ -291,6 +306,16 @@ public final class IntegerFormat {
     /** The most digits before the point, where given: as {@link Builder#maxIntegerDigits} was given. */
     public OptionalLong maxIntegerDigits() {
         return Formats.given(options.integerDigits);
+    }
+
+    /** The most digits before a decimal's point, where given: as {@link Builder#maxDecimalIntegerDigits} was given. */
+    public OptionalLong maxDecimalIntegerDigits() {
+        return Formats.given(options.decimalIntegerDigits);
+    }
+
+    /** The most digits after the point, where given: as {@link Builder#maxFractionDigits} was given. */
+    public OptionalLong maxFractionDigits() {
+        return Formats.given(options.fractionDigits);
     }
 
     /** The least length of a text in force, in code points: as {@link Builder#minLength} was given, else 0. */
@@ -1257,11 +1282,16 @@ public final class IntegerFormat {
     public static final class Builder {
 
         private boolean plusSign;
+        private boolean leadingPoint;
         private boolean separators;
         private boolean radixPrefixes;
+        private boolean specialValues;
         private boolean leadingZeros;
+        private boolean exponentRefused;
         private boolean integralDecimals;
         private Long integerDigits;
+        private Long decimalIntegerDigits;
+        private Long fractionDigits;
         private Long minLength;
         private Long maxLength;
         private BigInteger min;
@@ -1280,11 +1310,16 @@ public final class IntegerFormat {
         Builder copy() {
             Builder copy = new Builder();
             copy.plusSign = plusSign;
+            copy.leadingPoint = leadingPoint;
             copy.separators = separators;
             copy.radixPrefixes = radixPrefixes;
+            copy.specialValues = specialValues;
             copy.leadingZeros = leadingZeros;
+            copy.exponentRefused = exponentRefused;
             copy.integralDecimals = integralDecimals;
             copy.integerDigits = integerDigits;
+            copy.decimalIntegerDigits = decimalIntegerDigits;
+            copy.fractionDigits = fractionDigits;
             copy.minLength = minLength;
             copy.maxLength = maxLength;
             copy.min = min;
@@ -1304,6 +1339,16 @@ public final class IntegerFormat {
             return this;
         }
 
+        /**
+         * As {@link NumberGrammar.Builder#allowLeadingPoint}: {@code .5} is then a decimal, which a read refuses as
+         * the syntax {@code DECIMAL}, and {@code .5e1} one it reads with {@link #allowIntegralDecimals}. It changes no
+         * write.
+         */
+        public Builder allowLeadingPoint(boolean allow) {
+            leadingPoint = allow;
+            return this;
+        }
+
         /** As {@link NumberGrammar.Builder#allowSeparators}. */
         public Builder allowSeparators(boolean allow) {
             separators = allow;
@@ -1316,9 +1361,30 @@ public final class IntegerFormat {
             return this;
         }
 
+        /**
+         * As {@link NumberGrammar.Builder#allowSpecialValues}: the grammar then reads {@code .nan}, {@code .inf} and
+         * {@code .infinity}, and a read refuses each as the syntax {@code SPECIAL_VALUE}, at the number's first
+         * character, where without it {@code .nan} is {@code NAN} and an infinity {@code INFINITY}. No integer is a
+         * special value, so it changes no answer but the reason, and no write.
+         */
+        public Builder allowSpecialValues(boolean allow) {
+            specialValues = allow;
+            return this;
+        }
+
         /** As {@link NumberGrammar.Builder#allowLeadingZeros}. */
         public Builder allowLeadingZeros(boolean allow) {
             leadingZeros = allow;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#refuseExponent}: a text with an exponent is refused as syntax, at the
+         * {@code e}, and so {@code 1e3} under {@link #allowIntegralDecimals} too. An integer's text has none, so it
+         * changes no write.
+         */
+        public Builder refuseExponent(boolean refuse) {
+            exponentRefused = refuse;
             return this;
         }
 
@@ -1334,6 +1400,24 @@ public final class IntegerFormat {
         /** As {@link NumberGrammar.Builder#maxIntegerDigits}. */
         public Builder maxIntegerDigits(long digits) {
             integerDigits = digits;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#maxDecimalIntegerDigits}: it bounds the digits before a decimal's point,
+         * which a read takes with {@link #allowIntegralDecimals} alone, and refuses no write, whose text has no point.
+         */
+        public Builder maxDecimalIntegerDigits(long digits) {
+            decimalIntegerDigits = digits;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#maxFractionDigits}: it bounds the digits after a decimal's point, which a
+         * read takes with {@link #allowIntegralDecimals} alone, and refuses no write, whose text has no point.
+         */
+        public Builder maxFractionDigits(long digits) {
+            fractionDigits = digits;
             return this;
         }
 
@@ -1442,11 +1526,18 @@ public final class IntegerFormat {
          */
         public IntegerFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
-                    .allowSeparators(separators).allowRadixPrefixes(radixPrefixes).allowLeadingZeros(leadingZeros)
+                    .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowRadixPrefixes(radixPrefixes)
+                    .allowSpecialValues(specialValues).allowLeadingZeros(leadingZeros).refuseExponent(exponentRefused)
                     .minLength(Formats.figure(minLength, 0))
                     .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {
                 grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));
+            }
+            if (decimalIntegerDigits != null) {
+                grammar.maxDecimalIntegerDigits(Formats.figure(decimalIntegerDigits, 0));
+            }
+            if (fractionDigits != null) {
+                grammar.maxFractionDigits(Formats.figure(fractionDigits, 0));
             }
             SizeRange range = size == null ? null : SizeRange.of(size);
             Formats.step(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax), decimal(multipleOf));

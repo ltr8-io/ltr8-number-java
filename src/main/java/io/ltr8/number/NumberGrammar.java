@@ -449,7 +449,9 @@ public final class NumberGrammar {
         if (!(refusal instanceof ThrowingRefusal)) {
             return refusal.constraint(text, begin, end, broken, bound);
         }
-        throw new NumberConstraintException(broken, bound, switch (refused) {
+        // The digits of an integer written out have no count: the text, within the bound, did not break it.
+        long count = refused == TOO_MANY_DIGITS ? -1 : CodePoints.length(text, begin, end);
+        throw new NumberConstraintException(broken, count, bound, switch (refused) {
             case TOO_SHORT -> "the text is shorter than minLength, " + minLength + " code points";
             case TOO_LONG -> "the text is longer than maxLength, " + maxLength + " code points";
             default -> "the integer has more digits than maxLength, " + maxLength + ", when written out";

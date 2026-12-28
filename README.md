@@ -242,7 +242,7 @@ receiver must do:
 | Kind | The receiver | Carries |
 |---|---|---|
 | `NumberSyntaxException` | changes the text: it is no number the read takes | `reason()`, `index()` |
-| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, a `SIZE`'s bits, and -1 for any other constraint; `signed()`: a `SIZE`'s signedness, and false for any other |
+| `NumberConstraintException` | moves an option: the text's length or the value is outside what the options admit | `constraint()`, `bound()`: a length's or a writer's `maxIntegerDigits`'s figure, a `SIZE`'s bits, and -1 for any other constraint; `count()`: a length's count of code points, and -1 for any other constraint; `signed()`: a `SIZE`'s signedness, and false for any other |
 | `NumberLimitException` | stores the value another way, or reads it with another read: no option moves it ([below](#the-limits)) | `limit()`, `bound()`, `index()` |
 
 A caller catches the one type and switches over it with no `default`, which the compiler checks covers the three, or
@@ -335,10 +335,12 @@ at 617.
 
 **It is told from a malformed text by its type.** The length comes first, so a text past the bound
 is refused for its length whether or not it is a number. A code point is one or two UTF-16 units, so
-a bound of n reads at most 2n units of a text: one of more than 2n is refused before any is read, and
-the cost does not grow with the text. The refusal is a `NumberConstraintException` with no index: its `constraint()` is
-`MAX_LENGTH`, its `bound()` the `maxLength` it broke, and its message states the bound, as `the text is longer than
-maxLength, 128 code points`, or `the integer has more digits than maxLength, 128, when written out`. A text that is
+a bound of n reads at most 2n units of a text: one of more than 2n is refused before any is read. The refusal is a
+`NumberConstraintException` with no index: its `constraint()` is `MAX_LENGTH`, its `bound()` the `maxLength` it broke,
+its `count()` the text's code points, counted once the text is refused, with no allocation, and its message states the
+bound, as `the text is longer than maxLength, 128 code points`, or `the integer has more digits than maxLength, 128,
+when written out`, whose text is within the bound and whose `count()` is -1, none. A refused write's `count()` is the
+code points of the text it would have written, as a caller's `length` is handed it. A text that is
 no number is a `NumberSyntaxException`. A format built with a `ReadRefusal` calls its `length` for the one and its
 `syntax` for the other.
 
@@ -554,12 +556,16 @@ Each builder has only the switches that mean something for its family, named as 
 
 | Builder | Switches and bounds |
 |---|---|
-| `IntegerFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `allowIntegralDecimals`, `maxIntegerDigits`, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
+| `IntegerFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowSpecialValues`, `allowLeadingZeros`, `refuseExponent`, `allowIntegralDecimals`, the three bounds on digits, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
 | `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
 | `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
 
-An integer format reads no decimal, but with `allowIntegralDecimals`, and no special value; a decimal format reads no
-radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
+An integer format reads no decimal, but with `allowIntegralDecimals`, and answers no special value: with
+`allowSpecialValues` the grammar reads `.nan`, `.inf` and `.infinity`, and the read refuses each as `SPECIAL_VALUE` at the
+number's first character, where without it they are `NAN` and `INFINITY`. With `allowLeadingPoint`, `.5` is a decimal,
+refused `DECIMAL`, and `.5e1` read as 5 with `allowIntegralDecimals`; `refuseExponent` refuses `1e3` at the `e`; and
+`maxDecimalIntegerDigits` and `maxFractionDigits` bound the digits of a decimal the read takes. None changes a write,
+whose text has no point and no exponent. A decimal format reads no radix prefix and no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity`
 both on are the grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off:
 with `allowNan` alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is
 refused `NAN` at 0. An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text
