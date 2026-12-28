@@ -893,8 +893,8 @@ class HubRunnerTest {
     }
 
     /**
-     * The README's bounds of a text's exact value are the reader's: a row added, or a format dropped from a row, fails
-     * through the entry point.
+     * The README's bounds of a text's exact value are the reader's: a row added, a format dropped from a row, or the
+     * row removed, fails through the entry point.
      */
     @Test
     void aBoundOfATextsExactValueAddedOrDroppedInTheReadmeFailsThroughTheEntryPoint(@TempDir Path dir)
@@ -913,6 +913,13 @@ class HubRunnerTest {
         assertTrue(dropped.containsKey(HubVectorsTest.README_TEST), dropped.toString());
         assertTrue(dropped.get(HubVectorsTest.README_TEST).contains("the README's bounds of a text's exact value are"
                 + " {multiple_of=[binary64]}, and the reader's {multiple_of=[binary32, binary64]}"), dropped.toString());
+        // The row removed fails the spellings list too, but must fail this comparison of its own.
+        Map<String, String> removed = run(copy(dir.resolve("removed"), r -> r.replace(row, "")),
+                HubVectorsTest.TALLIES, () -> {
+                });
+        assertTrue(removed.containsKey(HubVectorsTest.README_TEST), removed.toString());
+        assertTrue(removed.get(HubVectorsTest.README_TEST).contains("the README's bounds of a text's exact value are"
+                + " {}, and the reader's {multiple_of=[binary32, binary64]}"), removed.toString());
     }
 
     @Test
