@@ -3,6 +3,7 @@ package io.ltr8.number;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -30,9 +31,10 @@ class FloatTokenTest {
     }
 
     /**
-     * The helper and {@link FloatFormat}'s write give one text of NaN and of each infinity, of a {@code Float}, a
-     * {@code Double} and a {@code BigDecimal} past the largest {@code double}, and a format that admits both special
-     * values and no plus sign reads each back (ltr8-io/ltr8-number#95).
+     * The helper and {@link FloatFormat}'s write give one text of NaN and of each infinity, of a {@code Float} and a
+     * {@code Double}, and a format that admits both special values and no plus sign reads each back; every other
+     * {@code Number} that narrows to an infinity, a {@code BigDecimal}, a {@code BigInteger} or one of a caller's own
+     * kind, is written the same (ltr8-io/ltr8-number#95).
      */
     @Test
     void theSpecialValuesAreWrittenAsAFormatWritesThemAndReadBack() {
@@ -52,8 +54,35 @@ class FloatTokenTest {
         }
         assertEquals(List.of(".nan", ".inf", "-.inf"), List.of(NumberForms.floatToken(Double.NaN),
                 NumberForms.floatToken(Double.POSITIVE_INFINITY), NumberForms.floatToken(Double.NEGATIVE_INFINITY)));
-        assertEquals(".inf", NumberForms.floatToken(new BigDecimal("1e400")));
-        assertEquals("-.inf", NumberForms.floatToken(new BigDecimal("-1e400")));
+        BigInteger past = BigInteger.TWO.pow(1_024);
+        Number own = new Number() {
+            @Override
+            public int intValue() {
+                return Integer.MAX_VALUE;
+            }
+
+            @Override
+            public long longValue() {
+                return Long.MAX_VALUE;
+            }
+
+            @Override
+            public float floatValue() {
+                return Float.POSITIVE_INFINITY;
+            }
+
+            @Override
+            public double doubleValue() {
+                return Double.POSITIVE_INFINITY;
+            }
+        };
+        for (Number positive : List.<Number>of(new BigDecimal("1e400"), past, own)) {
+            assertEquals(".inf", NumberForms.floatToken(positive), positive.getClass().getSimpleName());
+            assertEquals(Double.POSITIVE_INFINITY, binary64.readDouble(NumberForms.floatToken(positive)));
+        }
+        for (Number negative : List.<Number>of(new BigDecimal("-1e400"), past.negate())) {
+            assertEquals("-.inf", NumberForms.floatToken(negative), negative.getClass().getSimpleName());
+        }
     }
 
     @Test

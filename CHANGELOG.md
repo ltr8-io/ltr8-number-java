@@ -61,8 +61,9 @@ port; its patch is this port's own.
   (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
   owner ruled that the break be made now and recorded.
 - **A break**: `NumberForms.floatToken` writes the positive infinity as `.inf`, where 1.0.0 wrote
-  `+.inf`, as `FloatFormat` writes it (ltr8-io/ltr8-number#95). It holds for a `Float`, a `Double`
-  and a `BigDecimal` past the largest `double`. A grammar with `allowSpecialValues` alone reads
+  `+.inf`, as `FloatFormat` writes it (ltr8-io/ltr8-number#95). It holds for every `Number` that
+  is, or narrows by `doubleValue()` to, the positive infinity: a `Float` or a `Double` infinity, and
+  a `BigDecimal` or a `BigInteger` past the largest `double`, among others. A grammar with `allowSpecialValues` alone reads
   `.inf` back, where `+.inf` needed `allowPlusSign` too. NaN is still `.nan` and the negative
   infinity `-.inf`. A caller who compares the helper's text with `+.inf` compares with `.inf`. A
   read of `+.inf` is unchanged.

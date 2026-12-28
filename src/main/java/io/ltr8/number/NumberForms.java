@@ -94,7 +94,9 @@ public final class NumberForms {
      * {@link BigDecimal} past the largest {@code double} is written {@code .inf}. An integer or a {@code BigDecimal}
      * is written exactly by its own {@code toString}.
      *
-     * <p>The special values are written as {@link FloatFormat} writes them, and each is read back by a grammar with
+     * <p>So every {@code Number} that is, or narrows to, the positive infinity is written {@code .inf}, and every one
+     * that is or narrows to the negative infinity {@code -.inf}. The special values are written as {@link FloatFormat}
+     * writes them, and each is read back by a grammar with
      * {@code allowSpecialValues} and no other switch; 1.0.0 wrote the positive infinity {@code +.inf}, which needs
      * {@code allowPlusSign} too (ltr8-io/ltr8-number#95).
      *
