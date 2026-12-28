@@ -451,7 +451,9 @@ admit it where the value is of their type: `777E12` under a `maxLength` of 9 is 
 `-4E+14` under 10 is -400000000000000; `2E9` under 3 is 2000000000 to `readInt`; and `1E4` under 3 is 10000 to
 `readShort`. Each of the narrower reads refuses `777E12` as the limit `RANGE`. A byte's read never parts: a text with
 an exponent has at least as many code points as a byte written out, so `1E2` under 3 is 100 to every read. A write
-of a value that parts is then refused `MAX_LENGTH`, for its text is the digits. It is the hub's
+of a value that parts is then refused `MAX_LENGTH`, for its text is the digits. A caller's `length` is handed no
+count for a text within the bound whose integer written out is past it, -1, and a text past the bound its own count,
+whatever its value: under the default `1e128` is handed -1, and a text of 129 digits 129. It is the hub's
 rule, under which an `integer`'s `max_length` holds the value's digits and an `int64`'s does not. Without
 `allowIntegralDecimals` a text's length is its digits', and every read of the format agrees.
 
@@ -676,7 +678,7 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | Method | Reached by | A caller uses it to |
 |---|---|---|
 | `syntax` | a text the grammar does not read, a run of digits past a bound on digits, and a write whose text the read would refuse so | word where the text went wrong: the `Reason` and the index |
-| `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength` | report the count and the bound in force, each a `long` |
+| `length` | a text, read or written, of fewer code points than `minLength` or more than `maxLength`, and of an integer format an integer of more digits than `maxLength` written out | report the count and the bound in force, each a `long`: the count is -1, none, where the text is within the bound and its integer written out is past it |
 | `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
 | `constraint` | of a float format alone, `REFUSE_OVERFLOW`, a finite text that rounds to an infinity where `allowInfinity` is off or `refuseOverflow` on, and `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report what refused: `REFUSE_OVERFLOW` comes without `refuseOverflow` set, wherever the format reads no infinity |
 | `size` | of an integer format alone, a value outside its `size`, on a read or a write | report the size, its bits and its signedness, an `IntegerSize` |
@@ -708,8 +710,8 @@ is: `.nan` as `NAN` at 0, `-.inf` as `INFINITY` at 0, and the others where the r
 `42`, is handed `42+0i`, the text its write appends. Where no text of the format spells the value, a `double` no `float`
 holds written to a `BINARY32` format and a `BigDecimal` no value of the width holds, `unwritable` is handed nothing of
 it. In the other four formats every value a write is given has a text, which a write refused hands. A write's `length`
-is handed no text, only the count of code points the text would have, or, where a value is too long for its text to be
-made, the fewest it would have, and the bound: a value of many digits is a large one. A write's index is into the text
+is handed no text, only the count of code points the text would have, exactly, even where a value is too long for its
+text to be made, and the bound: a value of many digits is a large one. A write's index is into the text
 it is handed, from 0.
 
 The library spells a value only to hand it: never on a write that succeeds, never in `isWritable`, and never for its own

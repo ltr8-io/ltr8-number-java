@@ -110,9 +110,14 @@ final class Formats {
 
             @Override
             public T constraint(CharSequence text, int from, int to, Constraint constraint, int bound) {
-                throw constraint == Constraint.MIN_LENGTH || constraint == Constraint.MAX_LENGTH
-                        ? refusal.length(text, from, to, constraint, codePoints(text, from, to), bound)
-                        : refusal.constraint(text, from, to, constraint);
+                if (constraint != Constraint.MIN_LENGTH && constraint != Constraint.MAX_LENGTH) {
+                    throw refusal.constraint(text, from, to, constraint);
+                }
+                // A grammar refuses a text past maxLength before it reads it, so a MAX_LENGTH of a text within the
+                // bound is of the integer's digits written out, which hand no count, by the owner's ruling.
+                long count = codePoints(text, from, to);
+                throw refusal.length(text, from, to, constraint,
+                        constraint == Constraint.MAX_LENGTH && count <= bound ? -1 : count, bound);
             }
 
             @Override
@@ -127,18 +132,43 @@ final class Formats {
         };
     }
 
+    /** log10 2, by which a value's bits bound its digits. */
+    private static final double LOG10_2 = Math.log10(2);
+    /** Past the error of the doubles that bound a value's log10: 1e-7 at most, of a bit length of 2^31. */
+    private static final double NEAR = 1e-6;
+
     /**
-     * The fewest code points the text of {@code value} has, for a value too long for its text to be made: its digits,
-     * which its bit length bounds below, and its sign. Past 4 bits a digit of a bound, it is past the bound.
+     * The code points of {@code value}'s text, its {@code toString()}, without the text: its digits and its sign. A
+     * value too long for its text to be made is counted so, exactly.
      */
-    static long fewest(BigInteger value) {
-        // A value of b bits is at least 2^(b-1), of at least floor((b - 1) log10 2) + 1 digits; the factor is below it.
-        return (long) ((value.bitLength() - 1) * 0.30102999) + 1 + (value.signum() < 0 ? 1 : 0);
+    static long characters(BigInteger value) {
+        return digits(value.abs()) + (value.signum() < 0 ? 1 : 0);
     }
 
-    /** As {@link #fewest(BigInteger)}, of a decimal: its digits and its sign. */
-    static long fewest(BigDecimal value) {
-        return value.precision() + (value.signum() < 0 ? 1 : 0);
+    /**
+     * The decimal digits of {@code magnitude}, not negative. Of b bits it is from 2^(b-1) to 2^b, which bound its
+     * digits; they settle them unless a power of ten, 10^k, lies between, and then its top 63 bits do, unless it lies
+     * within about two parts in a million of 10^k, which a comparison settles.
+     */
+    static long digits(BigInteger magnitude) {
+        int bits = magnitude.bitLength();
+        if (bits < Long.SIZE) {
+            return characters(magnitude.longValue());
+        }
+        long fewest = (long) Math.floor((bits - 1) * LOG10_2 - NEAR);
+        long k = (long) Math.floor(bits * LOG10_2 + NEAR);
+        if (fewest == k) {
+            return k + 1;
+        }
+        int shift = bits - 63;
+        double log = Math.log10(magnitude.shiftRight(shift).longValue()) + shift * LOG10_2;
+        if (log < k - NEAR) {
+            return k;
+        }
+        if (log > k + NEAR) {
+            return k + 1;
+        }
+        return magnitude.compareTo(BigInteger.TEN.pow(Math.toIntExact(k))) >= 0 ? k + 1 : k;
     }
 
     /** A length {@code option} in force: as given, else {@code unset}. */
@@ -278,8 +308,7 @@ final class Formats {
      * The exception {@code refusal} answers for {@code refused}, what {@link #length(NumberGrammar, long)} or
      * {@link #asRead} answered of a text of {@code count} code points that a write would append, other than
      * {@link NumberScanner#MATCH}: a syntax refusal is handed {@code text}, that text, and a length none of it. Where
-     * the text is too long to be made, {@code count} is the fewest code points it would have, which is past the bound,
-     * and {@code text} is null.
+     * the text is too long to be made, {@code count} is still its code points, exactly, and {@code text} is null.
      */
     static RuntimeException refused(NumberGrammar grammar, Refusals refusal, CharSequence text, int refused,
             long count) {

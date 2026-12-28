@@ -196,7 +196,7 @@ class WriteRefusalHandedTheTextTest {
         IntegerFormat narrow = IntegerFormat.builder().maxLength(2).writeRefusal(refusal).build();
         assertEquals(handed("length", null, Constraint.MAX_LENGTH, 3L, 2L),
                 handed(refusal, narrow, sink, () -> narrow.write(sink, 300)));
-        assertEquals(handed("length", null, Constraint.MAX_LENGTH, 40L, 2L),
+        assertEquals(handed("length", null, Constraint.MAX_LENGTH, 41L, 2L),
                 handed(refusal, narrow, sink, () -> narrow.write(sink, BigInteger.TEN.pow(40))),
                 "a value too long to spell is counted and not spelled");
         IntegerFormat digits = IntegerFormat.builder().maxIntegerDigits(2).writeRefusal(refusal).build();

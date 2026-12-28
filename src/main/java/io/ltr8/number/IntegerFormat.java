@@ -987,7 +987,7 @@ public final class IntegerFormat {
         // Past 4 bits a digit of the bound, the value is past 16^maxLength, and its digits past the bound.
         if (value.bitLength() > 4L * grammar.maxLength) {
             throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
-                    Formats.fewest(value));
+                    Formats.characters(value));
         }
         if (sink == null && value.bitLength() < Long.SIZE) {
             // A check alone: its refusal is handed nothing, so the long's write judges the same.
@@ -1162,7 +1162,8 @@ public final class IntegerFormat {
          * The exception for {@code [from, to)} of {@code text}, of {@code count} code points, whose length breaks
          * {@code constraint}, {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force
          * {@code bound}. A {@code BigInteger} read with {@code allowIntegralDecimals} refuses {@code MAX_LENGTH} too
-         * where the integer has more digits than {@code bound} written out, though {@code count} is within it.
+         * where the text is within {@code bound} and the integer has more digits than it written out, and
+         * {@code count} is then -1: no count. A text past the bound is handed its count, whatever its value.
          */
         RuntimeException length(CharSequence text, int from, int to, IntegerFormat format, Constraint constraint,
                 long count, long bound);
@@ -1223,8 +1224,9 @@ public final class IntegerFormat {
         /**
          * The exception for a text of {@code count} code points, which breaks {@code constraint},
          * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}. Of a
-         * value too long for its digits to be made, {@code count} is the fewest it would have, which is past the
-         * bound.
+         * value too long for its digits to be made, {@code count} is still the text's, exactly. A text
+         * {@link #write(StringBuilder, String)} is given is judged as {@link ReadRefusal#length} is handed it: -1 where
+         * the text is within {@code bound} and its integer written out is past it.
          */
         RuntimeException length(IntegerFormat format, Constraint constraint, long count, long bound);
 

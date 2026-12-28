@@ -551,7 +551,7 @@ public final class ComplexFormat {
         // Every text of a part writes each of its digits.
         if (real.precision() > grammar.maxLength || imaginary.precision() > grammar.maxLength) {
             throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
-                    Formats.fewest(real) + 1 + Formats.fewest(imaginary.abs()) + 1);
+                    length(real) + 1 + length(imaginary.abs()) + 1);
         }
         NumberText realText = text(real);
         NumberText imaginaryText = text(imaginary.abs());
@@ -627,12 +627,20 @@ public final class ComplexFormat {
 
     /** The text of {@code part}, as a decimal format writes it: plain for an integer component. */
     private NumberText text(BigDecimal part) {
-        long scale = part.scale();
-        if (part.signum() == 0) {
-            scale = Math.max(0, Math.min(scale, -NumberParser.LEAST_EXPONENT));
-        }
-        return NumberText.ofDecimal(part.signum() < 0, part.unscaledValue().abs().toString(), scale,
+        return NumberText.ofDecimal(part.signum() < 0, part.unscaledValue().abs().toString(), scale(part),
                 grammar.exponentRefused || component == Component.INTEGER);
+    }
+
+    /** The code points of {@link #text(BigDecimal)}, without its digits. */
+    private long length(BigDecimal part) {
+        return NumberText.decimalLength(part.signum() < 0, part.precision(), scale(part),
+                grammar.exponentRefused || component == Component.INTEGER);
+    }
+
+    /** The scale a part is written to: a zero's held to decimal128's. */
+    private static long scale(BigDecimal part) {
+        long scale = part.scale();
+        return part.signum() == 0 ? Math.max(0, Math.min(scale, -NumberParser.LEAST_EXPONENT)) : scale;
     }
 
     /**
@@ -715,7 +723,7 @@ public final class ComplexFormat {
         /**
          * The exception for a text of {@code count} code points, which breaks {@code constraint},
          * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}. Of
-         * parts of more digits than the bound, whose text is not made, {@code count} is the fewest it would have.
+         * parts of more digits than the bound, whose text is not made, {@code count} is still the text's, exactly.
          */
         RuntimeException length(ComplexFormat format, Constraint constraint, long count, long bound);
 

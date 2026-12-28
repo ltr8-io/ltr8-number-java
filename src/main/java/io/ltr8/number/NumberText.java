@@ -76,8 +76,17 @@ final class NumberText {
      */
     static NumberText ofDecimal(boolean negative, String unscaled, long scale, boolean exponentRefused) {
         long point = unscaled.length() - scale;
-        return new NumberText(negative, unscaled, point,
-                !exponentRefused && (scale < 0 || point - 1 < LEAST_PLAIN_POWER));
+        return new NumberText(negative, unscaled, point, decimalExponent(point, scale, exponentRefused));
+    }
+
+    /** The {@link #length()} of {@link #ofDecimal}'s text of {@code digits} digits, without the digits. */
+    static long decimalLength(boolean negative, long digits, long scale, boolean exponentRefused) {
+        long point = digits - scale;
+        return length(negative, digits, point, decimalExponent(point, scale, exponentRefused));
+    }
+
+    private static boolean decimalExponent(long point, long scale, boolean exponentRefused) {
+        return !exponentRefused && (scale < 0 || point - 1 < LEAST_PLAIN_POWER);
     }
 
     private static boolean binaryExponent(long point, boolean exponentRefused) {
@@ -134,7 +143,10 @@ final class NumberText {
 
     /** The characters of the text. */
     long length() {
-        long n = digits.length();
+        return length(negative, digits.length(), point, exponent);
+    }
+
+    private static long length(boolean negative, long n, long point, boolean exponent) {
         long sign = negative ? 1 : 0;
         if (exponent) {
             long power = Math.abs(point - 1);
