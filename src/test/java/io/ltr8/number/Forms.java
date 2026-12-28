@@ -139,30 +139,24 @@ final class Forms {
             Map.entry("IntegerFormat.isWritable(CharSequence)", Set.of("integer")),
             Map.entry("DecimalFormat.write(StringBuilder, BigDecimal)", Set.of("decimal")),
             Map.entry("DecimalFormat.isWritable(BigDecimal)", Set.of("decimal")),
-            Map.entry("DecimalFormat.write(StringBuilder, String)", Set.of("decimal")),
-            Map.entry("DecimalFormat.isWritable(CharSequence)", Set.of("decimal")),
             Map.entry("FloatFormat.write(StringBuilder, double)", Set.of("binary64")),
             Map.entry("FloatFormat.isWritable(double)", Set.of("binary64")),
             Map.entry("FloatFormat.write(StringBuilder, float)", Set.of("binary32")),
             Map.entry("FloatFormat.isWritable(float)", Set.of("binary32")),
-            Map.entry("FloatFormat.write(StringBuilder, String)", Set.of("binary64", "binary32")),
-            Map.entry("FloatFormat.isWritable(CharSequence)", Set.of("binary64", "binary32")),
             Map.entry("RationalFormat.write(StringBuilder, Rational)", Set.of("rational")),
             Map.entry("RationalFormat.write(StringBuilder, BigInteger, BigInteger)", Set.of("rational")),
             Map.entry("RationalFormat.write(StringBuilder, long, long)", Set.of("rational")),
-            Map.entry("RationalFormat.write(StringBuilder, String)", Set.of("rational")),
             Map.entry("RationalFormat.isWritable(Rational)", Set.of("rational")),
             Map.entry("RationalFormat.isWritable(BigInteger, BigInteger)", Set.of("rational")),
             Map.entry("RationalFormat.isWritable(long, long)", Set.of("rational")),
-            Map.entry("RationalFormat.isWritable(CharSequence)", Set.of("rational")),
             Map.entry("ComplexFormat.write(StringBuilder, Complex)", Set.of("complex")),
             Map.entry("ComplexFormat.write(StringBuilder, BigDecimal, BigDecimal)", Set.of("complex")),
             Map.entry("ComplexFormat.write(StringBuilder, long, long)", Set.of("complex")),
-            Map.entry("ComplexFormat.write(StringBuilder, String)", Set.of("complex")),
             Map.entry("ComplexFormat.isWritable(Complex)", Set.of("complex")),
             Map.entry("ComplexFormat.isWritable(BigDecimal, BigDecimal)", Set.of("complex")),
             Map.entry("ComplexFormat.isWritable(long, long)", Set.of("complex")),
-            Map.entry("ComplexFormat.isWritable(CharSequence)", Set.of("complex")));
+            Map.entry("FloatFormat.write(StringBuilder, BigDecimal)", Set.of("binary64", "binary32")),
+            Map.entry("FloatFormat.isWritable(BigDecimal)", Set.of("binary64", "binary32")));
 
     /** Each public method the reader asks no case of, by its signature, with why. */
     static final Map<String, String> SET_ASIDE = setAside();
@@ -184,10 +178,12 @@ final class Forms {
                 + " value of a form); NumberGrammarTest and DecimalExponentTest hold it";
         aside.put("NumberForms.toBigDecimal(FloatForm)", conversion);
         aside.put("NumberForms.toBigInteger(NumberForm)", conversion);
-        String decimal = "a write of an exact decimal rounded to the width, which no format of the suite states;"
-                + " FloatFormatDecimalTest holds it";
-        aside.put("FloatFormat.write(StringBuilder, BigDecimal)", decimal);
-        aside.put("FloatFormat.isWritable(BigDecimal)", decimal);
+        String text = "a write of a text, which the hub's docs/surface.md does not say answers for its format;"
+                + " FormatTextAndCheckTest and RationalComplexFormatTest hold it";
+        for (String format : List.of("DecimalFormat", "FloatFormat", "RationalFormat", "ComplexFormat")) {
+            aside.put(format + ".write(StringBuilder, String)", text);
+            aside.put(format + ".isWritable(CharSequence)", text);
+        }
         return Map.copyOf(aside);
     }
 

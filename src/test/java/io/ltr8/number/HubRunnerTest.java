@@ -66,8 +66,14 @@ class HubRunnerTest {
     private static final Path CASES = HubSuite.casesDirectory();
     private static final Set<String> WRITING = HubVectorsTest.writing(HubVectorsTest.readme(CASES));
 
+    static {
+        HubVectorsTest.rules(CASES);
+    }
+
     @AfterEach
     void plantNothing() {
+        // A run of a planted suite sets its rules; every other test judges the suite at the pin.
+        HubVectorsTest.rules(CASES);
         HubAnswers.PLANT.remove();
         Forms.RANGE_PLANT.remove();
         HubAnswers.tallies();
@@ -91,7 +97,8 @@ class HubRunnerTest {
         if (samples == null) {
             Map<String, Case> chosen = new LinkedHashMap<>();
             for (Case c : all()) {
-                if (c.octets() != null) {
+                // A case of an option its format lacks asks nothing, and has nothing to plant.
+                if (c.octets() != null || required(c).isEmpty()) {
                     continue;
                 }
                 String shape = HubAnswers.shape(c);
@@ -101,10 +108,13 @@ class HubRunnerTest {
                     chosen.putIfAbsent(c.format() + ", " + (r.reason() != null ? r.reason() : r.constraint()
                             + (r.count() == null ? "" : ", counted")) + (c.value() == null ? "" : ", of a value"), c);
                 }
-                if (WRITING.contains(c.format()) && c.accepted() != null && IntegerWrites.spelling(c) != null) {
+                boolean integer = IntegerWrites.HOSTS.containsKey(c.format());
+                if (HubVectorsTest.heldWritten.contains(c.format()) && c.accepted() != null && c.written() != null
+                        && spelling(c) != null) {
                     chosen.putIfAbsent("spelling " + c.id(), c);
                 }
-                if (WRITING.contains(c.format()) && c.input() != null && IntegerWrites.onTheValue(c)) {
+                if (WRITING.contains(c.format()) && c.input() != null
+                        && (integer ? IntegerWrites.onTheValue(c) : ValueWrites.onTheValue(c))) {
                     chosen.putIfAbsent(c.format() + ", again of " + r.constraint(), c);
                 }
                 if (c.input() != null && !c.input().chars().allMatch(ch -> ch < 0x80)) {
@@ -213,7 +223,7 @@ class HubRunnerTest {
      * is the library's read of the case's text; the tally {@code again writes asked} holds how many over the suite.
      */
     private static boolean writtenAgain(String name) {
-        return name.matches("(caller )?again( check)?: IntegerFormat\\.(write|isWritable).*");
+        return name.matches("(caller )?again( check)?: (Integer|Float|Decimal)Format\\.(write|isWritable).*");
     }
 
     /** Whether {@code differences} hold one of the question {@code name}, or its being left unasked. */
@@ -228,7 +238,7 @@ class HubRunnerTest {
             Map<String, Answer> answers = answers(c);
             // A read again is the reader's means to a write, compared with nothing, and no answer to plant.
             Set<String> compared = new TreeSet<>(required(c));
-            compared.removeIf(n -> n.startsWith("again: IntegerFormat.read"));
+            compared.removeIf(n -> n.matches("again: (Integer|Float|Decimal)Format\\.read.*"));
             assertEquals(Set.of(), new TreeSet<>(answers.keySet()).stream().filter(n -> !compared.contains(n)
                     && !writtenAgain(n)).collect(java.util.stream.Collectors.toSet()), c.id());
             assertTrue(answers.keySet().containsAll(compared), c.id());
@@ -293,13 +303,14 @@ class HubRunnerTest {
             wrong.put("accepted", Map.entry(with(c, another(c.accepted()), null, c.written()),
                     READS.or(QUIET).and(n -> !n.contains(".readString(") && !(special
                             && n.contains("BigDecimal(")))));
-            IntegerWrites.Spelling spelled = c.written() == null ? null : IntegerWrites.spelling(c);
-            // A spelling out of bounds of a default bound is refused whatever it spells, and asks nothing of it.
-            if (c.written() != null && (spelled == null || IntegerWrites.unbounded(c, spelled))) {
+            IntegerWrites.Spelling spelled = c.written() == null ? null : spelling(c);
+            // A spelling out of bounds of a default bound is refused whatever it spells, and asks nothing of it; and
+            // a case not asked of the format, for an option it lacks, asks no write.
+            boolean asked = required(c).stream().anyMatch(VALUE_WRITES);
+            if (c.written() != null && asked && (spelled == null || IntegerWrites.unbounded(c, spelled))) {
                 // Of the same length, so that a spelling out of bounds stays one, refused with the same count.
-                IntegerWrites.Spelling spelling = IntegerWrites.spelling(c);
                 wrong.put("written", Map.entry(with(c, c.accepted(), null, respelled(c.written())),
-                        VALUE_WRITES.and(n -> spelling == null || n.startsWith("unbounded"))));
+                        VALUE_WRITES.and(n -> spelled == null || n.startsWith("unbounded"))));
             }
         } else if (r.reason() != null) {
             wrong.put("reason", Map.entry(with(c, null, refusal(r, r.reason() + "_PLANTED", r.index(), null, null),
@@ -324,6 +335,12 @@ class HubRunnerTest {
             }
         }
         return wrong;
+    }
+
+    /** The spelling out of bounds of an accepted case, of an integer's format or another's, or null. */
+    private static IntegerWrites.Spelling spelling(Case c) {
+        return IntegerWrites.HOSTS.containsKey(c.format()) ? IntegerWrites.spelling(c)
+                : ValueWrites.spelling(c, HubVectorsTest.exactBounds);
     }
 
     /** {@code text} with its last character another, of the same length. */
@@ -617,18 +634,85 @@ class HubRunnerTest {
 
     /**
      * The forms' last test fails where a write of a format the README says writes nothing was called over the run, and
-     * names it.
+     * names it: the README planted with {@code rational} written no longer, whose cases of a write are {@code value}
+     * cases alone, so that the suite's own tests hold, and its tallies alone part.
      */
     @Test
-    void aWriteOfAFormatTheReadmeSaysNoneOfIsAFaultThroughTheEntryPoint() throws Throwable {
-        Map<String, String> failed = run(CASES, HubVectorsTest.TALLIES, () -> HubAnswers.judgement(
-                samples().getFirst(), Set.of(), j -> j.ask("q", Answer.value("1"), () -> HubAnswers.write(sink ->
-                        Forms.call(DecimalFormat.STANDARD, "DecimalFormat.write(StringBuilder, BigDecimal)", sink,
-                                BigDecimal.ONE), null))));
-        assertEquals(Set.of(HubVectorsTest.FORMS_TEST), failed.keySet());
-        assertTrue(failed.get(HubVectorsTest.FORMS_TEST).contains("a case called DecimalFormat.write(StringBuilder,"
-                + " BigDecimal), which the table does not ask of a suite whose README says none of [decimal] writes"),
-                failed.toString());
+    void aWriteOfAFormatTheReadmeSaysNoneOfIsAFaultThroughTheEntryPoint(@TempDir Path dir) throws Throwable {
+        Path cases = copy(dir, r -> r.replace("| `rational` | the text is a `rational`, and written |",
+                "| `rational` | the text is a `rational` |"));
+        Map<String, String> failed = run(cases, HubVectorsTest.TALLIES, () -> HubAnswers.judgement(
+                samples().getFirst(), Set.of(), j -> j.ask("q", Answer.value("1/2"), () -> HubAnswers.write(sink ->
+                        Forms.call(RationalFormat.STANDARD, "RationalFormat.write(StringBuilder, long, long)", sink,
+                                1L, 2L), null))));
+        assertEquals(Set.of(HubVectorsTest.TALLIED, HubVectorsTest.FORMS_TEST), failed.keySet());
+        assertTrue(failed.get(HubVectorsTest.FORMS_TEST).contains("a case called RationalFormat.write(StringBuilder,"
+                + " long, long), which the table does not ask of a suite whose README says none of [rational]"
+                + " writes"), failed.toString());
+    }
+
+    /**
+     * The partner of a bound of a text's exact value is a case of the same format and options whose {@code input} is
+     * the accepted case's {@code written}, refused for that bound: not the case itself, whose {@code written} is its
+     * {@code input}, nor a case of another format, of other options, or refused for another bound. Found, the write of
+     * the value read is refused for that bound, with no count; with none, it writes {@code written}.
+     */
+    @Test
+    void aSpellingOfATextsExactValueHasAPartnerOfItsFormatAndOptionsAlone() {
+        Map<String, Object> options = Map.of("multiple_of", "0.1");
+        Map<String, Set<String>> exact = Map.of("multiple_of", Set.of("binary64"));
+        Case accepted = new Case("a", "binary64", options, "0.3", null, null, null, "3fd3333333333333", "0.3");
+        Refusal step = new Refusal(null, null, "multiple_of", false);
+        List<Case> none = List.of(accepted,
+                new Case("other-format", "binary32", options, "0.3", null, null, step, null, null),
+                new Case("other-options", "binary64", Map.of("multiple_of", "0.2"), "0.3", null, null, step, null,
+                        null),
+                new Case("other-bound", "binary64", options, "0.3", null, null,
+                        new Refusal(null, null, "max", false), null, null));
+        ValueWrites.partners(none);
+        assertNull(ValueWrites.partner(accepted, "multiple_of"));
+        assertNull(ValueWrites.spelling(accepted, exact));
+        // The case refused for its own text is never its own partner, though it is keyed as one would be.
+        Case itself = new Case("a", "binary64", options, "0.3", null, null, step, null, null);
+        ValueWrites.partners(List.of(itself));
+        assertNull(ValueWrites.partner(accepted, "multiple_of"));
+        Case partner = new Case("p", "binary64", Map.of("multiple_of", "0.1"), "0.3", null, null, step, null, null);
+        ValueWrites.partners(List.of(partner));
+        assertEquals("p", ValueWrites.partner(accepted, "multiple_of").id());
+        IntegerWrites.Spelling found = ValueWrites.spelling(accepted, exact);
+        assertEquals(Answer.refused(Kind.CONSTRAINT, "MULTIPLE_OF", null, null, null, false),
+                found.refused());
+        assertEquals("multiple_of", found.set());
+        assertNull(ValueWrites.spelling(accepted, Map.of("multiple_of", Set.of("binary32"))));
+    }
+
+    /** A float's text is ECMAScript's layout of the shortest digits, at each of its five layouts and its ends. */
+    @Test
+    void aFloatsTextIsTheEcmascriptLayout() {
+        Map<Object, String> texts = new LinkedHashMap<>();
+        texts.put(1e21, "1e+21");
+        texts.put(1e20, "100000000000000000000");
+        texts.put(123.456, "123.456");
+        texts.put(0.000001, "0.000001");
+        texts.put(1e-7, "1e-7");
+        texts.put(-0.0, "-0");
+        texts.put(0.0, "0");
+        texts.put(Double.NaN, ".nan");
+        texts.put(Double.NEGATIVE_INFINITY, "-.inf");
+        texts.put(Double.MIN_VALUE, "5e-324");
+        texts.put(Double.MAX_VALUE, "1.7976931348623157e+308");
+        texts.put(2e23, "2e+23");
+        texts.put(1.0f, "1");
+        texts.put(Float.MIN_VALUE, "1e-45");
+        texts.put(0.1f, "0.1");
+        Case none = new Case("n", "binary64", Map.of(), null, null, null, null, null, null);
+        texts.forEach((value, text) -> assertEquals(text, ValueWrites.text(none, value), String.valueOf(value)));
+        Case plain = new Case("p", "binary64", Map.of("refuse_exponent", true), null, null, null, null, null, null);
+        assertEquals("1000000000000000000000", ValueWrites.text(plain, 1e21));
+        assertEquals("0.0000001", ValueWrites.text(plain, 1e-7));
+        assertEquals("1000", ValueWrites.text(plain, new BigDecimal("1e3")));
+        assertEquals("1e+3", ValueWrites.text(none, new BigDecimal("1e3")));
+        assertEquals("0", ValueWrites.text(none, new BigDecimal("0e3")));
     }
 
     /** A copy of the suite at the pin in {@code dir}, its README as {@code readme} makes it of the pin's. */
@@ -654,6 +738,23 @@ class HubRunnerTest {
                 });
         assertEquals(Set.of(HubVectorsTest.README_TEST), failed.keySet());
         assertTrue(failed.get(HubVectorsTest.README_TEST).contains("spellings out of bounds"), failed.toString());
+    }
+
+    /**
+     * The README's constraints no write breaks are the reader's, and a row of them dropped fails through the entry
+     * point; and the reader writes none of them again.
+     */
+    @Test
+    void aConstraintNoWriteBreaksDroppedFromTheReadmeFailsThroughTheEntryPoint(@TempDir Path dir) throws Throwable {
+        HubVectorsTest.NO_WRITE_BREAKS.forEach((constraint, formats) -> formats.forEach(f -> assertFalse(
+                ValueWrites.ON_THE_VALUE.getOrDefault(f, Set.of()).contains(constraint), f + ", " + constraint)));
+        Map<String, String> failed = run(copy(dir, r -> r.lines().filter(line -> !line.startsWith(
+                "| `refuse_overflow` | `binary64`, `binary32` | a finite float's")).collect(
+                java.util.stream.Collectors.joining("\n", "", "\n"))), HubVectorsTest.TALLIES, () -> {
+                });
+        assertEquals(Set.of(HubVectorsTest.README_TEST), failed.keySet());
+        assertTrue(failed.get(HubVectorsTest.README_TEST).contains("the README's constraints no write breaks are {},"
+                + " and the reader's {refuse_overflow=[binary32, binary64]}"), failed.toString());
     }
 
     @Test
@@ -745,8 +846,10 @@ class HubRunnerTest {
         fewer.remove("IntegerFormat.writeUnsigned(StringBuilder, long)");
         assertEquals(List.of("fault of the reader: the table asks IntegerFormat.writeUnsigned(StringBuilder, long),"
                 + " and no case called it"), Forms.countFaults(fewer, WRITING));
-        assertEquals(4, Forms.countFaults(every, Set.of("int64", "uint64")).size(), "the four writes of integer,"
-                + " which the formats written do not hold");
+        Set<String> butInteger = new TreeSet<>(WRITING);
+        butInteger.remove("integer");
+        assertEquals(4, Forms.countFaults(every, butInteger).size(), "the four writes of integer, which the formats"
+                + " written do not hold");
     }
 
     /**

@@ -164,6 +164,8 @@ final class Required {
         }
         if (integer && writing.contains(c.format())) {
             writes(names, c, targets);
+        } else if (writing.contains(c.format())) {
+            valueWrites(names, c, targets);
         }
         return names;
     }
@@ -195,6 +197,36 @@ final class Required {
         names.add(site + ": " + form + (scan ? "(CharSequence, int, int)" : "(CharSequence)") + " of " + host
                 + suffix);
         names.add(site + ": " + form + "(CharSequence, int, int) of a range of " + host + suffix);
+    }
+
+    /**
+     * The writes of a format of a float, a decimal, a complex or a rational a case asks: of the value stated, of the
+     * value read where the README says its reads hold {@code written}, with the write of the format of the case's
+     * options but the bound {@code written} breaks, and the read again of a value refused for a constraint on it.
+     */
+    private static void valueWrites(Set<String> names, Case c, List<String[]> targets) {
+        boolean read = c.accepted() != null && HubVectorsTest.heldWritten.contains(c.format());
+        if (c.value() != null || read) {
+            for (Map.Entry<ValueWrites.Host, Object[]> held : ValueWrites.hosts(c.format(), ValueWrites.value(c))) {
+                ValueWrites.Host host = held.getKey();
+                for (String[] target : targets) {
+                    String suffix = target[1] == null ? "" : " on " + target[1];
+                    names.add(target[0] + "write: " + host.write() + suffix);
+                    names.add(target[0] + "write check: " + host.check() + suffix);
+                }
+                IntegerWrites.Spelling spelling = read ? ValueWrites.spelling(c, HubVectorsTest.exactBounds) : null;
+                if (spelling != null && IntegerWrites.unbounded(c, spelling)) {
+                    names.add("unbounded write: " + host.write());
+                    names.add("unbounded write check: " + host.check());
+                }
+            }
+        } else if (c.input() != null && ValueWrites.onTheValue(c)) {
+            names.add("again: " + switch (c.format()) {
+                case "binary64" -> "FloatFormat.readDouble";
+                case "binary32" -> "FloatFormat.readFloat";
+                default -> "DecimalFormat.readBigDecimal";
+            } + "(CharSequence) of String");
+        }
     }
 
     /** The writes of an integer format a case asks: of the value read or stated, read again, and of a text. */

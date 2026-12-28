@@ -179,6 +179,73 @@ class HubVectorsTest {
         return writing;
     }
 
+    private static final Pattern VALUES_ALONE = Pattern.compile(
+            "`([a-z0-9-]+)`\\s+writes\\s+its\\s+value\\s+as\\s+well,\\s+which\\s+`value`\\s+cases\\s+alone\\s+ask");
+
+    /**
+     * The formats written whose accepted reads hold {@code written}: those the table says are written, but those the
+     * section's text says write through {@code value} cases alone.
+     */
+    static Set<String> heldWritten(String readme) {
+        Set<String> held = new TreeSet<>(writing(readme));
+        Matcher alone = VALUES_ALONE.matcher(section(readme, "##", "The formats"));
+        while (alone.find()) {
+            held.remove(alone.group(1));
+        }
+        return held;
+    }
+
+    private static final Pattern EXACT_ROW = Pattern.compile("(?m)^\\| `([a-z_]+)` \\| ([^|]*) \\|$");
+
+    /** The README's bounds of a text's exact value: each option, to the formats it is one of. */
+    static Map<String, Set<String>> exactBounds(String readme) {
+        String table = section(readme, "##", "The bounds of a text's exact value");
+        Matcher row = EXACT_ROW.matcher(table);
+        Map<String, Set<String>> bounds = new TreeMap<>();
+        while (row.find()) {
+            Matcher named = Pattern.compile("`([a-z0-9-]+)`").matcher(row.group(2));
+            while (named.find()) {
+                bounds.computeIfAbsent(row.group(1), k -> new TreeSet<>()).add(named.group(1));
+            }
+        }
+        return bounds;
+    }
+
+    /**
+     * The constraints no write of a value breaks, by the reader: each a constraint on the text, which a read judges
+     * and a write of the value read never breaks, so that the reader writes no case of one again
+     * ({@link ValueWrites#ON_THE_VALUE} holds none of them).
+     */
+    static final Map<String, Set<String>> NO_WRITE_BREAKS = Map.of("refuse_overflow",
+            java.util.Collections.unmodifiableSortedSet(new TreeSet<>(List.of("binary32", "binary64"))));
+
+    private static final Pattern NO_WRITE_ROW = Pattern.compile("(?m)^\\| `([a-z_]+)` \\| ([^|]*) \\| [^|]* \\|$");
+
+    /** The README's constraints no write breaks: each, to the formats it is one of. */
+    static Map<String, Set<String>> noWriteBreaks(String readme) {
+        Matcher row = NO_WRITE_ROW.matcher(section(readme, "##", "The constraints no write breaks"));
+        Map<String, Set<String>> constraints = new TreeMap<>();
+        while (row.find()) {
+            Matcher named = Pattern.compile("`([a-z0-9-]+)`").matcher(row.group(2));
+            while (named.find()) {
+                constraints.computeIfAbsent(row.group(1), k -> new TreeSet<>()).add(named.group(1));
+            }
+        }
+        return constraints;
+    }
+
+    /** The README's rules a write of the suite at hand follows, set for every case judged after. */
+    static volatile Set<String> heldWritten = Set.of();
+    static volatile Map<String, Set<String>> exactBounds = Map.of();
+
+    /** Sets the rules of the suite in {@code cases}, its partners of a text's exact value among them. */
+    static void rules(Path cases) {
+        String readme = readme(cases);
+        heldWritten = Set.copyOf(heldWritten(readme));
+        exactBounds = Map.copyOf(exactBounds(readme));
+        ValueWrites.partners(HubSuite.cases(cases, formats(cases)));
+    }
+
     private static final Pattern TWO_UNITS = Pattern.compile("`([a-z0-9-]+)`'s `([a-z_]+)` is a length of two units");
 
     /** Each format's lengths of two units, as the README's section {@code ### The length of a text} names them. */
@@ -194,7 +261,7 @@ class HubVectorsTest {
     /** The formats of the suite in {@code cases}: those listed, each writing and of two units as its README says. */
     static Map<String, Format> formats(Path cases) {
         String readme = readme(cases);
-        Set<String> writing = writing(readme);
+        Set<String> writing = heldWritten(readme);
         Map<String, Set<String>> twoUnits = twoUnits(readme);
         Map<String, Format> formats = new TreeMap<>();
         LISTED.forEach((name, format) -> {
@@ -240,6 +307,15 @@ class HubVectorsTest {
         if (NO_SPECIAL_VALUE.contains(c.format()) && c.option("allow_special_values") != null) {
             marks.add("special_values_switch");
         }
+        if (c.format().equals("rational") && c.value() instanceof Map<?, ?> value) {
+            BigInteger numerator = new BigInteger((String) value.get("numerator"));
+            BigInteger denominator = new BigInteger((String) value.get("denominator"));
+            // Terms not in their lowest: a common factor, or a zero over a denominator other than 1.
+            if (numerator.signum() == 0 ? !denominator.equals(BigInteger.ONE)
+                    : !numerator.gcd(denominator).equals(BigInteger.ONE)) {
+                marks.add("rational_terms");
+            }
+        }
         if (c.format().equals("decimal-text")) {
             marks.add("decimal_writer");
             if (c.value() instanceof Map<?, ?> value && PAST_INT32.equals(value.get("exponent"))) {
@@ -250,72 +326,80 @@ class HubVectorsTest {
     }
 
     /** What the suite at {@code SUITE_PIN} comes to: the cases asked, and those skipped. It changes with the pin. */
-    static final Counts COUNTS = new Counts(30_333 - 779, Map.of("octets", 779));
+    static final Counts COUNTS = new Counts(30_631 - 779, Map.of("octets", 779));
 
     /** What the reader counts over the suite at the pin, each by its name ({@link HubAnswers#tallies}). */
     static final Map<String, Integer> TALLIES = Map.ofEntries(
-            Map.entry("again writes asked", 1810),
-            Map.entry("ComplexFormat asked", 1180),
+            Map.entry("ComplexFormat asked", 1200),
             Map.entry("ComplexFormat not asked: allow_radix_prefixes", 476),
-            Map.entry("ComplexFormat not asked: allow_special_values", 75),
+            Map.entry("ComplexFormat not asked: allow_special_values", 81),
             Map.entry("ComplexFormat not asked: max_decimal_integer_digits", 1),
             Map.entry("ComplexFormat not asked: max_fraction_digits", 1),
             Map.entry("ComplexFormat not asked: max_integer_digits", 1),
-            Map.entry("DecimalFormat asked", 791),
+            Map.entry("DecimalFormat asked", 860),
             Map.entry("DecimalFormat not asked: allow_radix_prefixes", 457),
             Map.entry("DecimalFormat not asked: allow_special_values", 10),
             Map.entry("DecimalFormat not asked: size", 70),
-            Map.entry("FloatFormat asked", 3694),
+            Map.entry("FloatFormat asked", 3843),
             Map.entry("FloatFormat not asked: a hex read's text read as a number", 530),
             Map.entry("FloatFormat not asked: allow_radix_prefixes", 740),
-            Map.entry("FloatFormat not asked: multiple_of", 381),
-            Map.entry("FloatFormat not asked: size", 178),
+            Map.entry("FloatFormat not asked: multiple_of", 404),
+            Map.entry("FloatFormat not asked: size", 182),
             Map.entry("IntegerFormat asked", 2962),
             Map.entry("IntegerFormat held to the README's allowed difference", 24),
             Map.entry("IntegerFormat not asked: a bound with a fraction", 121),
-            Map.entry("RationalFormat asked", 430),
+            Map.entry("RationalFormat asked", 451),
             Map.entry("RationalFormat not asked: allow_leading_point", 530),
             Map.entry("RationalFormat not asked: allow_radix_prefixes", 4),
-            Map.entry("RationalFormat not asked: allow_special_values", 56),
+            Map.entry("RationalFormat not asked: allow_special_values", 62),
             Map.entry("RationalFormat not asked: max_decimal_integer_digits", 1),
             Map.entry("RationalFormat not asked: max_fraction_digits", 1),
             Map.entry("RationalFormat not asked: max_integer_digits", 1),
             Map.entry("RationalFormat not asked: refuse_exponent", 252),
-            Map.entry("answers compared", 773_320),
-            Map.entry("binary32, accepted", 512),
+            Map.entry("again writes asked", 2720),
+            Map.entry("answers compared", 788_217),
+            Map.entry("binary32, accepted", 515),
             Map.entry("binary32, options", 125),
             Map.entry("binary32, refused for a constraint", 266),
             Map.entry("binary32, refused for a length", 51),
             Map.entry("binary32, refused for a reason", 265),
-            Map.entry("binary64, accepted", 660),
+            Map.entry("binary32, value refused", 28),
+            Map.entry("binary32, value written", 50),
+            Map.entry("binary64, accepted", 662),
             Map.entry("binary64, options", 170),
-            Map.entry("binary64, refused for a constraint", 327),
+            Map.entry("binary64, refused for a constraint", 330),
             Map.entry("binary64, refused for a length", 56),
             Map.entry("binary64, refused for a reason", 317),
+            Map.entry("binary64, value refused", 30),
+            Map.entry("binary64, value written", 48),
             Map.entry("binary64-text, value written", 3),
-            Map.entry("complex, accepted", 491),
+            Map.entry("complex, accepted", 492),
             Map.entry("complex, options", 10),
             Map.entry("complex, refused for a length", 49),
-            Map.entry("complex, refused for a reason", 1184),
-            Map.entry("counts compared", 13_020),
+            Map.entry("complex, refused for a reason", 1189),
+            Map.entry("complex, value refused", 3),
+            Map.entry("complex, value written", 17),
+            Map.entry("counts compared", 13_222),
             Map.entry("decimal, accepted", 593),
             Map.entry("decimal, options", 71),
             Map.entry("decimal, refused for a constraint", 286),
             Map.entry("decimal, refused for a length", 53),
             Map.entry("decimal, refused for a reason", 325),
+            Map.entry("decimal, value refused", 25),
+            Map.entry("decimal, value written", 44),
             Map.entry("decimal-text, options", 10),
             Map.entry("decimal-text, value refused", 61),
             Map.entry("decimal-text, value written", 813),
-            Map.entry("hex-float, accepted", 433),
+            Map.entry("hex-float, accepted", 434),
             Map.entry("hex-float, options", 109),
             Map.entry("hex-float, refused for a constraint", 253),
             Map.entry("hex-float, refused for a length", 45),
-            Map.entry("hex-float, refused for a reason", 563),
-            Map.entry("hex-float32, accepted", 428),
+            Map.entry("hex-float, refused for a reason", 568),
+            Map.entry("hex-float32, accepted", 429),
             Map.entry("hex-float32, options", 109),
             Map.entry("hex-float32, refused for a constraint", 254),
             Map.entry("hex-float32, refused for a length", 45),
-            Map.entry("hex-float32, refused for a reason", 535),
+            Map.entry("hex-float32, refused for a reason", 540),
             Map.entry("int64, accepted", 433),
             Map.entry("int64, options", 71),
             Map.entry("int64, refused for a constraint", 222),
@@ -330,20 +414,35 @@ class HubVectorsTest {
             Map.entry("integer, refused for a reason", 505),
             Map.entry("integer, value refused", 47),
             Map.entry("integer, value written", 79),
-            Map.entry("judged", 29_554),
+            Map.entry("judged", 29_852),
             Map.entry("number, accepted", 2421),
             Map.entry("number, options", 21),
             Map.entry("number, refused for a length", 114),
             Map.entry("number, refused for a reason", 6520),
-            Map.entry("rational, accepted", 220),
+            Map.entry("rational, accepted", 221),
             Map.entry("rational, options", 10),
             Map.entry("rational, refused for a length", 47),
-            Map.entry("rational, refused for a reason", 998),
+            Map.entry("rational, refused for a reason", 1003),
+            Map.entry("rational, value refused", 5),
+            Map.entry("rational, value written", 16),
             Map.entry("refused again: max_length", 35),
             Map.entry("refused again: size", 78),
             Map.entry("scan, accepted", 4020),
             Map.entry("scan, options", 19),
             Map.entry("scan, refused for a reason", 2137),
+            Map.entry("spelling out of bounds asked: binary32, MAX_LENGTH", 1),
+            Map.entry("spelling out of bounds asked: binary32, MIN_LENGTH", 5),
+            Map.entry("spelling out of bounds asked: binary64, CHARACTER", 1),
+            Map.entry("spelling out of bounds asked: binary64, MAX_LENGTH", 1),
+            Map.entry("spelling out of bounds asked: binary64, MIN_LENGTH", 5),
+            Map.entry("spelling out of bounds asked: complex, MAX_LENGTH", 3),
+            Map.entry("spelling out of bounds asked: complex, MIN_LENGTH", 4),
+            Map.entry("spelling out of bounds asked: decimal, MAX_LENGTH", 2),
+            Map.entry("spelling out of bounds asked: decimal, MIN_LENGTH", 2),
+            Map.entry("spelling out of bounds not asked: binary64, allow_radix_prefixes", 3),
+            Map.entry("spelling out of bounds not asked: binary64, multiple_of", 4),
+            Map.entry("spelling out of bounds not asked: complex, allow_radix_prefixes", 3),
+            Map.entry("spelling out of bounds not asked: decimal, allow_radix_prefixes", 17),
             Map.entry("uint64, accepted", 135),
             Map.entry("uint64, options", 30),
             Map.entry("uint64, refused for a constraint", 109),
@@ -351,7 +450,37 @@ class HubVectorsTest {
             Map.entry("uint64, refused for a reason", 120),
             Map.entry("uint64, value refused", 25),
             Map.entry("uint64, value written", 50),
-            Map.entry("unbounded write not asked: written breaks the default", 3),
+            Map.entry("unbounded write not asked: written breaks the default", 5),
+            Map.entry("write asked: binary32", 338),
+            Map.entry("write asked: binary64", 422),
+            Map.entry("write asked: complex", 335),
+            Map.entry("write asked: decimal", 397),
+            Map.entry("write asked: rational", 21),
+            Map.entry("write not asked: binary32, allow_radix_prefixes", 200),
+            Map.entry("write not asked: binary32, multiple_of", 36),
+            Map.entry("write not asked: binary32, size", 19),
+            Map.entry("write not asked: binary64, allow_radix_prefixes", 240),
+            Map.entry("write not asked: binary64, multiple_of", 47),
+            Map.entry("write not asked: binary64, size", 31),
+            Map.entry("write not asked: complex, allow_radix_prefixes", 176),
+            Map.entry("write not asked: complex, allow_special_values", 1),
+            Map.entry("write not asked: decimal, allow_radix_prefixes", 236),
+            Map.entry("write not asked: decimal, size", 29),
+            Map.entry("write not asked: int64, a bound with a fraction", 10),
+            Map.entry("write not asked: integer, a bound with a fraction", 11),
+            Map.entry("written again: binary32, exclusive_max", 33),
+            Map.entry("written again: binary32, exclusive_min", 39),
+            Map.entry("written again: binary32, max", 6),
+            Map.entry("written again: binary32, min", 6),
+            Map.entry("written again: binary64, exclusive_max", 40),
+            Map.entry("written again: binary64, exclusive_min", 42),
+            Map.entry("written again: binary64, max", 18),
+            Map.entry("written again: binary64, min", 13),
+            Map.entry("written again: decimal, exclusive_max", 23),
+            Map.entry("written again: decimal, exclusive_min", 26),
+            Map.entry("written again: decimal, max", 18),
+            Map.entry("written again: decimal, min", 20),
+            Map.entry("written again: decimal, multiple_of", 15),
             Map.entry("written again: exclusive_max", 61),
             Map.entry("written again: exclusive_min", 67),
             Map.entry("written again: max", 36),
@@ -380,13 +509,9 @@ class HubVectorsTest {
         HubAnswers.spellings();
         Forms.counted();
         Map<String, Format> formats = formats(cases);
-        Set<String> writing = new TreeSet<>();
-        formats.forEach((name, format) -> {
-            if (format.writes()) {
-                writing.add(name);
-            }
-        });
         String readme = readme(cases);
+        Set<String> writing = writing(readme);
+        rules(cases);
         List<DynamicTest> tests = new ArrayList<>(HubSuite.tests(cases, HUB, formats, HubVectorsTest::marks, LACKS,
                 counts, c -> judge(c, writing)));
         tests.add(DynamicTest.dynamicTest(README_TEST, () -> {
@@ -410,12 +535,16 @@ class HubVectorsTest {
         return tests;
     }
 
+    /** How each of the README's lists of the spellings out of bounds opens, in its Writing. */
+    static final List<String> SPELLING_LISTS = List.of("**A spelling out of bounds**",
+            "The spellings out of bounds of the other formats.");
+
     private static final Pattern SPELLING_ID = Pattern.compile("`([a-z0-9-]+(\\.[a-z0-9-]+)+)`");
 
     /**
      * Where the README's own sections and the reader part: its limits, its default length, the spellings out of bounds
-     * its Writing names against those the reader judged as such, and the formats it says are written, which must be
-     * some; none where they agree.
+     * its Writing names against those the reader judged as such, the formats it says are written, which must be some,
+     * and the constraints no write breaks; none where they agree.
      */
     static List<String> readmeFaults(String readme, Set<String> spellings) {
         List<String> faults = new ArrayList<>();
@@ -436,9 +565,14 @@ class HubVectorsTest {
                     + DEFAULT_MAX_LENGTH);
         }
         String writing = section(readme, "##", "Writing");
-        int from = writing.indexOf("**A spelling out of bounds**");
         Set<String> listed = new TreeSet<>();
-        if (from >= 0) {
+        for (String opening : SPELLING_LISTS) {
+            int from = writing.indexOf(opening);
+            if (from < 0) {
+                faults.add("fault of the suite or of the reader: the README's Writing has no list that opens "
+                        + opening);
+                continue;
+            }
             int to = writing.indexOf("\n\n", from);
             Matcher id = SPELLING_ID.matcher(writing.substring(from, to < 0 ? writing.length() : to));
             while (id.find()) {
@@ -451,6 +585,10 @@ class HubVectorsTest {
         }
         if (writing(readme).isEmpty()) {
             faults.add("fault of the suite or of the reader: the README's formats name none written");
+        }
+        if (!noWriteBreaks(readme).equals(NO_WRITE_BREAKS)) {
+            faults.add("fault of the suite or of the reader: the README's constraints no write breaks are "
+                    + noWriteBreaks(readme) + ", and the reader's " + new TreeMap<>(NO_WRITE_BREAKS));
         }
         return faults;
     }
@@ -750,6 +888,10 @@ class HubVectorsTest {
      * {@code uint64}'s the upper as its bits, -1.
      */
     static long limitBound(NumberLimitException.Limit limit, Case c) {
+        if (c.input() == null) {
+            // A value past decimal128's exponent, whose end is the side of its power of ten.
+            return decimal(c.value()).scale() < 0 ? 6_144 : -6_176;
+        }
         String text = c.input();
         boolean unsigned = c.format().equals("uint64");
         return switch (limit) {
@@ -829,10 +971,10 @@ class HubVectorsTest {
     private static void otherFormats(Judgement j, Case c, Set<String> writing) {
         switch (c.format()) {
             case "int64", "uint64", "integer" -> integerFormat(j, c, writing);
-            case "binary64", "binary32", "hex-float", "hex-float32" -> floatFormat(j, c);
-            case "decimal" -> decimalFormat(j, c);
-            case "rational" -> rationalFormat(j, c);
-            case "complex" -> complexFormat(j, c);
+            case "binary64", "binary32", "hex-float", "hex-float32" -> floatFormat(j, c, writing);
+            case "decimal" -> decimalFormat(j, c, writing);
+            case "rational" -> rationalFormat(j, c, writing);
+            case "complex" -> complexFormat(j, c, writing);
             default -> {
             }
         }
@@ -841,6 +983,26 @@ class HubVectorsTest {
     /** Why a format is not asked a case, or null where it is; each why counted ({@link #notAsked}). */
     private static void notAsked(String format, String why) {
         HubAnswers.tally(format + " not asked: " + why);
+    }
+
+    /**
+     * {@link #notAsked} of a case of a format that writes: an accepted case whose {@code written} is a spelling out of
+     * bounds is told as one, so that the README's list is held whole, and counted apart, by why it was not asked.
+     */
+    private static void notAsked(String format, String why, Case c) {
+        notAsked(format, why);
+        if (c.value() != null) {
+            HubAnswers.tally("write not asked: " + c.format() + ", " + why);
+        }
+        if (c.accepted() == null || c.written() == null || !heldWritten.contains(c.format())) {
+            return;
+        }
+        HubAnswers.tally("write not asked: " + c.format() + ", " + why);
+        boolean integer = format.equals("IntegerFormat");
+        if (integer ? IntegerWrites.spelling(c) != null : ValueWrites.spelling(c, exactBounds) != null) {
+            HubAnswers.spelling(c.id());
+            HubAnswers.tally("spelling out of bounds not asked: " + c.format() + ", " + why);
+        }
     }
 
     /** The options of the case a format's builder has no option for, but those it reads as with none. */
@@ -934,7 +1096,7 @@ class HubVectorsTest {
         String format = c.format();
         String why = integerWhy(c);
         if (why != null) {
-            notAsked("IntegerFormat", why);
+            notAsked("IntegerFormat", why, c);
             return;
         }
         boolean differs = byBigInteger(c);
@@ -1121,40 +1283,15 @@ class HubVectorsTest {
      * is asked a text that opens with {@code 0x} after a sign, which it reads as a hex float, and a special value whole;
      * not a text it would read as a decimal number. It has no step and no size, and reads no radix prefix.
      */
-    private static void floatFormat(Judgement j, Case c) {
+    private static void floatFormat(Judgement j, Case c, Set<String> writing) {
         boolean hex = c.format().startsWith("hex-float");
         String why = floatWhy(c);
         if (why != null) {
-            notAsked("FloatFormat", why);
+            notAsked("FloatFormat", why, c);
             return;
         }
         boolean switched = on(c, "allow_special_values");
-        Supplier<FloatFormat.Builder> builder = () -> {
-            FloatFormat.Builder b = FloatFormat.builder()
-                    .width(FLOAT_WIDTHS.get(c.format())).allowHexFloats(hex)
-                    .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
-                    .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
-                    .refuseExponent(on(c, "refuse_exponent")).refuseOverflow(on(c, "refuse_overflow"))
-                    .allowNan(switched && !hex).allowInfinity(switched && !hex);
-            figure(c, "min_length", b::minLength);
-            figure(c, "max_length", b::maxLength);
-            figure(c, "max_integer_digits", b::maxIntegerDigits);
-            figure(c, "max_decimal_integer_digits", b::maxDecimalIntegerDigits);
-            figure(c, "max_fraction_digits", b::maxFractionDigits);
-            for (Constraint k : List.of(Constraint.MIN, Constraint.EXCLUSIVE_MIN, Constraint.MAX,
-                    Constraint.EXCLUSIVE_MAX)) {
-                BigDecimal value = decimalBound(c, k);
-                if (value != null) {
-                    switch (k) {
-                        case MIN -> b.min(value);
-                        case EXCLUSIVE_MIN -> b.exclusiveMin(value);
-                        case MAX -> b.max(value);
-                        default -> b.exclusiveMax(value);
-                    }
-                }
-            }
-            return b;
-        };
+        Supplier<FloatFormat.Builder> builder = () -> floatBuilder(c);
         FloatFormat f = make(j, "FloatFormat", !refusesOptions(c), () -> builder.get().build());
         HubAnswers.tally("FloatFormat asked");
         if (f == null) {
@@ -1172,12 +1309,48 @@ class HubVectorsTest {
         String quiet = single ? "FloatFormat.tryReadFloat" : "FloatFormat.tryReadDouble";
         Function<Object, Object> quietView = single ? v -> typedValue((float) (double) (Double) v)
                 : HubVectorsTest::typedValue;
-        formatReads(j, c, f, caller, standard, List.of(
-                new Read(read, HubVectorsTest::typedValue, quiet, quietView, HubVectorsTest::read),
-                new Read("FloatFormat.readBigDecimal", v -> floatBits(single, (BigDecimal) v),
-                        "FloatFormat.tryReadBigDecimal", v -> floatBits(single, (BigDecimal) v),
-                        k -> asDecimal(k, single)),
-                readString("FloatFormat")), "FloatFormat.isValid", hex && switched);
+        if (c.input() != null) {
+            formatReads(j, c, f, caller, standard, List.of(
+                    new Read(read, HubVectorsTest::typedValue, quiet, quietView, HubVectorsTest::read),
+                    new Read("FloatFormat.readBigDecimal", v -> floatBits(single, (BigDecimal) v),
+                            "FloatFormat.tryReadBigDecimal", v -> floatBits(single, (BigDecimal) v),
+                            k -> asDecimal(k, single)),
+                    readString("FloatFormat")), "FloatFormat.isValid", hex && switched);
+        }
+        if (writing.contains(c.format())) {
+            ValueWrites.ask(j, c, new ValueWrites.Formats(f, caller, standard, k -> floatBuilder(k).build()), heldWritten,
+                    exactBounds);
+        }
+    }
+
+    /** A {@link FloatFormat}'s builder of the case's options, of its width, each option as the suite names it. */
+    static FloatFormat.Builder floatBuilder(Case c) {
+        boolean hex = c.format().startsWith("hex-float");
+        boolean switched = on(c, "allow_special_values");
+        FloatFormat.Builder b = FloatFormat.builder()
+                .width(FLOAT_WIDTHS.get(c.format())).allowHexFloats(hex)
+                .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
+                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .refuseExponent(on(c, "refuse_exponent")).refuseOverflow(on(c, "refuse_overflow"))
+                .allowNan(switched && !hex).allowInfinity(switched && !hex);
+        figure(c, "min_length", b::minLength);
+        figure(c, "max_length", b::maxLength);
+        figure(c, "max_integer_digits", b::maxIntegerDigits);
+        figure(c, "max_decimal_integer_digits", b::maxDecimalIntegerDigits);
+        figure(c, "max_fraction_digits", b::maxFractionDigits);
+        for (Constraint k : List.of(Constraint.MIN, Constraint.EXCLUSIVE_MIN, Constraint.MAX,
+                Constraint.EXCLUSIVE_MAX)) {
+            BigDecimal value = decimalBound(c, k);
+            if (value != null) {
+                switch (k) {
+                    case MIN -> b.min(value);
+                    case EXCLUSIVE_MIN -> b.exclusiveMin(value);
+                    case MAX -> b.max(value);
+                    default -> b.exclusiveMax(value);
+                }
+            }
+        }
+        return b;
     }
 
     /** A bound of a read of a float as the format rounds it, to the case's width. */
@@ -1215,37 +1388,13 @@ class HubVectorsTest {
     static final Set<String> DECIMAL_OPTIONS = union(union(LENGTHS, DIGIT_BOUNDS), union(BOUNDS, Set.of(
             "allow_plus_sign", "allow_leading_point", "allow_separators", "allow_leading_zeros", "refuse_exponent")));
 
-    private static void decimalFormat(Judgement j, Case c) {
+    private static void decimalFormat(Judgement j, Case c, Set<String> writing) {
         String why = lacking(c, DECIMAL_OPTIONS, Set.of());
         if (why != null) {
-            notAsked("DecimalFormat", why);
+            notAsked("DecimalFormat", why, c);
             return;
         }
-        Supplier<DecimalFormat.Builder> builder = () -> {
-            DecimalFormat.Builder b = DecimalFormat.builder()
-                    .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
-                    .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
-                    .refuseExponent(on(c, "refuse_exponent"));
-            figure(c, "min_length", b::minLength);
-            figure(c, "max_length", b::maxLength);
-            figure(c, "max_integer_digits", b::maxIntegerDigits);
-            figure(c, "max_decimal_integer_digits", b::maxDecimalIntegerDigits);
-            figure(c, "max_fraction_digits", b::maxFractionDigits);
-            for (Constraint k : List.of(Constraint.MIN, Constraint.EXCLUSIVE_MIN, Constraint.MAX,
-                    Constraint.EXCLUSIVE_MAX, Constraint.MULTIPLE_OF)) {
-                BigDecimal value = decimalBound(c, k);
-                if (value != null) {
-                    switch (k) {
-                        case MIN -> b.min(value);
-                        case EXCLUSIVE_MIN -> b.exclusiveMin(value);
-                        case MAX -> b.max(value);
-                        case EXCLUSIVE_MAX -> b.exclusiveMax(value);
-                        default -> b.multipleOf(value);
-                    }
-                }
-            }
-            return b;
-        };
+        Supplier<DecimalFormat.Builder> builder = () -> decimalBuilder(c);
         DecimalFormat f = make(j, "DecimalFormat", !refusesOptions(c), () -> builder.get().build());
         HubAnswers.tally("DecimalFormat asked");
         if (f == null) {
@@ -1254,9 +1403,43 @@ class HubVectorsTest {
         Answering answering = answering(c);
         DecimalFormat caller = builder.get().readRefusal(answering).writeRefusal(answering).build();
         answering.format = caller;
-        formatReads(j, c, f, caller, c.options() == null ? DecimalFormat.STANDARD : null, List.of(
-                new Read("DecimalFormat.readBigDecimal", "DecimalFormat.tryReadBigDecimal", HubVectorsTest::typedValue),
-                readString("DecimalFormat")), "DecimalFormat.isValid", false);
+        DecimalFormat standard = c.options() == null ? DecimalFormat.STANDARD : null;
+        if (c.input() != null) {
+            formatReads(j, c, f, caller, standard, List.of(new Read("DecimalFormat.readBigDecimal",
+                    "DecimalFormat.tryReadBigDecimal", HubVectorsTest::typedValue), readString("DecimalFormat")),
+                    "DecimalFormat.isValid", false);
+        }
+        if (writing.contains(c.format())) {
+            ValueWrites.ask(j, c, new ValueWrites.Formats(f, caller, standard, k -> decimalBuilder(k).build()), heldWritten,
+                    exactBounds);
+        }
+    }
+
+    /** A {@link DecimalFormat}'s builder of the case's options. */
+    static DecimalFormat.Builder decimalBuilder(Case c) {
+        DecimalFormat.Builder b = DecimalFormat.builder()
+                .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
+                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .refuseExponent(on(c, "refuse_exponent"));
+        figure(c, "min_length", b::minLength);
+        figure(c, "max_length", b::maxLength);
+        figure(c, "max_integer_digits", b::maxIntegerDigits);
+        figure(c, "max_decimal_integer_digits", b::maxDecimalIntegerDigits);
+        figure(c, "max_fraction_digits", b::maxFractionDigits);
+        for (Constraint k : List.of(Constraint.MIN, Constraint.EXCLUSIVE_MIN, Constraint.MAX,
+                Constraint.EXCLUSIVE_MAX, Constraint.MULTIPLE_OF)) {
+            BigDecimal value = decimalBound(c, k);
+            if (value != null) {
+                switch (k) {
+                    case MIN -> b.min(value);
+                    case EXCLUSIVE_MIN -> b.exclusiveMin(value);
+                    case MAX -> b.max(value);
+                    case EXCLUSIVE_MAX -> b.exclusiveMax(value);
+                    default -> b.multipleOf(value);
+                }
+            }
+        }
+        return b;
     }
 
     // RationalFormat and ComplexFormat
@@ -1271,19 +1454,13 @@ class HubVectorsTest {
      * format is made without, where they make a grammar. The value read is a fraction, which is equal to the case's
      * terms; read by parts, it is the terms as read, the sign the numerator's.
      */
-    private static void rationalFormat(Judgement j, Case c) {
+    private static void rationalFormat(Judgement j, Case c, Set<String> writing) {
         String why = lacking(c, RATIONAL_OPTIONS, DIGIT_BOUNDS);
         if (why != null) {
-            notAsked("RationalFormat", why);
+            notAsked("RationalFormat", why, c);
             return;
         }
-        Supplier<RationalFormat.Builder> builder = () -> {
-            RationalFormat.Builder b = RationalFormat.builder().allowPlusSign(on(c, "allow_plus_sign"))
-                    .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"));
-            figure(c, "min_length", b::minLength);
-            figure(c, "max_length", b::maxLength);
-            return b;
-        };
+        Supplier<RationalFormat.Builder> builder = () -> rationalBuilder(c);
         RationalFormat f = make(j, "RationalFormat", !refusesOptions(c), () -> builder.get().build());
         HubAnswers.tally("RationalFormat asked");
         if (f == null) {
@@ -1293,12 +1470,19 @@ class HubVectorsTest {
         RationalFormat caller = builder.get().readRefusal(answering).writeRefusal(answering).build();
         answering.format = caller;
         RationalValue<List<BigInteger>> parts = (numerator, denominator) -> List.of(numerator, denominator);
-        formatReads(j, c, f, caller, c.options() == null ? RationalFormat.STANDARD : null, List.of(
-                new Read("RationalFormat.readRational", v -> v, "RationalFormat.tryReadRational", v -> v,
-                        k -> accepted(k, k.accepted() == null ? null : fraction(k.accepted()))),
-                readString("RationalFormat")), "RationalFormat.isValid", false);
-        valueReads(j, c, f, caller, "RationalFormat", parts, k -> accepted(k, k.accepted() == null ? null
-                : terms(k.accepted())));
+        RationalFormat standard = c.options() == null ? RationalFormat.STANDARD : null;
+        if (c.input() != null) {
+            formatReads(j, c, f, caller, standard, List.of(
+                    new Read("RationalFormat.readRational", v -> v, "RationalFormat.tryReadRational", v -> v,
+                            k -> accepted(k, k.accepted() == null ? null : fraction(k.accepted()))),
+                    readString("RationalFormat")), "RationalFormat.isValid", false);
+            valueReads(j, c, f, caller, "RationalFormat", parts, k -> accepted(k, k.accepted() == null ? null
+                    : terms(k.accepted())));
+        }
+        if (writing.contains(c.format())) {
+            ValueWrites.ask(j, c, new ValueWrites.Formats(f, caller, standard, k -> rationalBuilder(k).build()), heldWritten,
+                    exactBounds);
+        }
     }
 
     /** The options a {@link ComplexFormat} has, of a case of {@code complex}. */
@@ -1310,21 +1494,13 @@ class HubVectorsTest {
      * takes each, the bounds on digits apart, as of {@code rational}. The value read is the two parts, each a decimal
      * of its digits as written and its sign, a part the text does not hold being zero.
      */
-    private static void complexFormat(Judgement j, Case c) {
+    private static void complexFormat(Judgement j, Case c, Set<String> writing) {
         String why = lacking(c, COMPLEX_OPTIONS, DIGIT_BOUNDS);
         if (why != null) {
-            notAsked("ComplexFormat", why);
+            notAsked("ComplexFormat", why, c);
             return;
         }
-        Supplier<ComplexFormat.Builder> builder = () -> {
-            ComplexFormat.Builder b = ComplexFormat.builder().component(ComplexFormat.Component.DECIMAL)
-                    .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
-                    .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
-                    .refuseExponent(on(c, "refuse_exponent"));
-            figure(c, "min_length", b::minLength);
-            figure(c, "max_length", b::maxLength);
-            return b;
-        };
+        Supplier<ComplexFormat.Builder> builder = () -> complexBuilder(c);
         ComplexFormat f = make(j, "ComplexFormat", !refusesOptions(c), () -> builder.get().build());
         HubAnswers.tally("ComplexFormat asked");
         if (f == null) {
@@ -1334,12 +1510,39 @@ class HubVectorsTest {
         ComplexFormat caller = builder.get().readRefusal(answering).writeRefusal(answering).build();
         answering.format = caller;
         ComplexValue<List<BigDecimal>> parts = (real, imaginary) -> List.of(real, imaginary);
-        formatReads(j, c, f, caller, c.options() == null ? ComplexFormat.STANDARD : null, List.of(
-                new Read("ComplexFormat.readComplex", v -> v, "ComplexFormat.tryReadComplex", v -> v,
-                        k -> accepted(k, k.accepted() == null ? null : complexValue(k.accepted()))),
-                readString("ComplexFormat")), "ComplexFormat.isValid", false);
-        valueReads(j, c, f, caller, "ComplexFormat", parts, k -> accepted(k, k.accepted() == null ? null
-                : complexParts(k.accepted())));
+        ComplexFormat standard = c.options() == null ? ComplexFormat.STANDARD : null;
+        if (c.input() != null) {
+            formatReads(j, c, f, caller, standard, List.of(
+                    new Read("ComplexFormat.readComplex", v -> v, "ComplexFormat.tryReadComplex", v -> v,
+                            k -> accepted(k, k.accepted() == null ? null : complexValue(k.accepted()))),
+                    readString("ComplexFormat")), "ComplexFormat.isValid", false);
+            valueReads(j, c, f, caller, "ComplexFormat", parts, k -> accepted(k, k.accepted() == null ? null
+                    : complexParts(k.accepted())));
+        }
+        if (writing.contains(c.format())) {
+            ValueWrites.ask(j, c, new ValueWrites.Formats(f, caller, standard, k -> complexBuilder(k).build()), heldWritten,
+                    exactBounds);
+        }
+    }
+
+    /** A {@link RationalFormat}'s builder of the case's options. */
+    static RationalFormat.Builder rationalBuilder(Case c) {
+        RationalFormat.Builder b = RationalFormat.builder().allowPlusSign(on(c, "allow_plus_sign"))
+                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"));
+        figure(c, "min_length", b::minLength);
+        figure(c, "max_length", b::maxLength);
+        return b;
+    }
+
+    /** A {@link ComplexFormat}'s builder of the case's options. */
+    static ComplexFormat.Builder complexBuilder(Case c) {
+        ComplexFormat.Builder b = ComplexFormat.builder().component(ComplexFormat.Component.DECIMAL)
+                .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
+                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .refuseExponent(on(c, "refuse_exponent"));
+        figure(c, "min_length", b::minLength);
+        figure(c, "max_length", b::maxLength);
+        return b;
     }
 
     /** The reads by parts, {@code readValue} and {@code tryReadValue}, of a format given {@code parts}. */
