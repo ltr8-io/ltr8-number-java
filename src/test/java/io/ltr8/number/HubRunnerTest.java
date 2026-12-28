@@ -865,6 +865,12 @@ class HubRunnerTest {
                 });
         assertTrue(writers.values().stream().anyMatch(m -> m.contains("writer's options of integer")),
                 writers.toString());
+        Map<String, String> reasons = run(copy(dir.resolve("c"), r -> r.replace(
+                "No format of this library has a writer's reason.\n", "| Reason | Of |\n|---|---|\n"
+                        + "| `PLANTED` | `integer` |\n")), HubVectorsTest.TALLIES, () -> {
+                });
+        assertTrue(reasons.values().stream().anyMatch(m -> m.contains("writer's reasons of integer are [PLANTED]")),
+                reasons.toString());
         Map<String, String> version = run(copy(dir.resolve("b"), r -> r.replace("written to version 3 of",
                 "written to version 4 of")), HubVectorsTest.TALLIES, () -> {
                 });
