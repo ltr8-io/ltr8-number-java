@@ -228,20 +228,14 @@ final class Formats {
 
     /**
      * The constraints of the step alone, or null where it is unset, once the options are found to admit a value:
-     * each within the size a parser's option has, and some value, a multiple of the step where one is set, above the
-     * tighter lower bound and below the tighter upper. A lower bound and an exclusive one may both be set, and so may
-     * two upper ones: each is judged, and refuses for itself.
+     * each within the size a parser's option has, no lower bound and exclusive one both set, nor two upper ones, and
+     * some value, a multiple of the step where one is set, between the bounds.
      *
      * @throws IllegalArgumentException naming the options, as {@link NumberParser.Builder#build()} does
      */
     static NumberConstraints step(BigDecimal min, BigDecimal exclusiveMin, BigDecimal max, BigDecimal exclusiveMax,
             BigDecimal multipleOf) {
-        NumberConstraints.of(min, null, max, null, null);
-        NumberConstraints.of(null, exclusiveMin, null, exclusiveMax, null);
-        boolean lowerExclusive = exclusiveMin != null && (min == null || exclusiveMin.compareTo(min) >= 0);
-        boolean upperExclusive = exclusiveMax != null && (max == null || exclusiveMax.compareTo(max) <= 0);
-        NumberConstraints.of(lowerExclusive ? null : min, lowerExclusive ? exclusiveMin : null,
-                upperExclusive ? null : max, upperExclusive ? exclusiveMax : null, multipleOf);
+        NumberConstraints.of(min, exclusiveMin, max, exclusiveMax, multipleOf);
         return multipleOf == null ? null : NumberConstraints.of(null, null, null, null, multipleOf);
     }
 

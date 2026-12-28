@@ -6,10 +6,11 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 
 /**
- * A {@link NumberParser}'s bounds and {@code multipleOf}, which judge the exact value a text names whatever the read's
- * target, so that the reads of one text agree on every verdict. Prepared once, so that a {@code long} judges in
- * {@code long} arithmetic and a {@code double} or a {@code float} in comparisons of its own type, falling back to the
- * text's exact value only where those cannot tell.
+ * A {@link NumberParser}'s bounds and {@code multipleOf}. An integer's and a decimal's bounds judge the exact value a
+ * text names. A float's bounds are each rounded once to the read's width, and judge the float the text rounds to, as
+ * the hub's suite has it of ltr8-io/ltr8-number#93; its step judges the text's exact value still. Prepared once, so
+ * that a {@code long} judges in {@code long} arithmetic and a {@code double} or a {@code float} in comparisons of its
+ * own type.
  */
 final class NumberConstraints {
 
@@ -38,7 +39,7 @@ final class NumberConstraints {
     /** The integer whose multiples are the integer multiples of {@code multipleOf}, or 0 where no {@code long} holds it. */
     private final long longStep;
 
-    /** Each bound rounded to the nearest {@code double} and {@code float}, as a read to either rounds its text. */
+    /** Each bound rounded once to the nearest {@code double} and {@code float}, as a read to either rounds its text. */
     private final double lowerDouble;
     private final double upperDouble;
     private final float lowerFloat;
@@ -90,6 +91,17 @@ final class NumberConstraints {
      */
     static NumberConstraints of(BigDecimal min, BigDecimal exclusiveMin, BigDecimal max, BigDecimal exclusiveMax,
             BigDecimal multipleOf) {
+        return of(min, exclusiveMin, max, exclusiveMax, multipleOf, null);
+    }
+
+    /**
+     * The constraints of these options, or null where none is set, whose coherence is judged on the exact bounds where
+     * {@code width} is null, and on the bounds rounded to {@code width} where it is given ({@link #requireCoherent}).
+     *
+     * @throws IllegalArgumentException as {@link NumberParser.Builder#build()} states
+     */
+    static NumberConstraints of(BigDecimal min, BigDecimal exclusiveMin, BigDecimal max, BigDecimal exclusiveMax,
+            BigDecimal multipleOf, FloatFormat.Width width) {
         requireWithinSize("min", min);
         requireWithinSize("exclusiveMin", exclusiveMin);
         requireWithinSize("max", max);
@@ -109,7 +121,9 @@ final class NumberConstraints {
         }
         BigDecimal lower = min != null ? min : exclusiveMin;
         BigDecimal upper = max != null ? max : exclusiveMax;
-        if (lower != null && upper != null) {
+        if (width != null) {
+            requireCoherent(width, lower, exclusiveMin != null, upper, exclusiveMax != null, multipleOf);
+        } else if (lower != null && upper != null) {
             String bounds = (min != null ? "min " : "exclusiveMin ") + lower + (max != null ? " and max "
                     : " and exclusiveMax ") + upper;
             int sign = lower.compareTo(upper);
@@ -139,7 +153,87 @@ final class NumberConstraints {
         return new NumberConstraints(lower, exclusiveMin != null, upper, exclusiveMax != null, multipleOf);
     }
 
-    private static void requireWithinSize(String option, BigDecimal value) {
+    /**
+     * Refuses the bounds of a read of a float of {@code width} that leave it no value, judged on each bound rounded once
+     * to the width: a bound that rounds to an infinity; two bounds that leave no value of the width between them, an
+     * infinity being one where a bound is exclusive of the greatest finite value; and two bounds and a step where no
+     * multiple of the step lies among the exact values that round to a value between them. So two bounds are ordered
+     * as they round: a {@code min} of {@code 1.00000000000000000002} and a {@code max} of
+     * {@code 1.00000000000000000001}, both 1 to binary64, admit 1. A step with one bound is not judged so.
+     */
+    private static void requireCoherent(FloatFormat.Width width, BigDecimal lower, boolean lowerExclusive,
+            BigDecimal upper, boolean upperExclusive, BigDecimal multipleOf) {
+        boolean b32 = width == FloatFormat.Width.BINARY32;
+        String type = b32 ? "binary32" : "binary64";
+        double least = Double.NEGATIVE_INFINITY;
+        double greatest = Double.POSITIVE_INFINITY;
+        if (lower != null) {
+            double rounded = rounded(lower, b32, type);
+            least = lowerExclusive ? next(rounded, true, b32) : rounded;
+        }
+        if (upper != null) {
+            double rounded = rounded(upper, b32, type);
+            greatest = upperExclusive ? next(rounded, false, b32) : rounded;
+        }
+        if (lower == null || upper == null) {
+            return;
+        }
+        if (least > greatest) {
+            throw new IllegalArgumentException("the bounds leave no value of " + type + " between them, once rounded "
+                    + "to it");
+        }
+        if (multipleOf == null) {
+            return;
+        }
+        // The exact values that round to a value of [least, greatest] lie from halfway below least to halfway above
+        // greatest, an end held where a value at it rounds into the range: where its value's last bit is even.
+        BigDecimal low = halfway(least, next(least, false, b32), b32);
+        BigDecimal high = halfway(greatest, next(greatest, true, b32), b32);
+        BigInteger first = even(least, b32) ? quotientFloor(low.negate(), multipleOf).negate()
+                : quotientFloor(low, multipleOf).add(BigInteger.ONE);
+        BigInteger last = even(greatest, b32) ? quotientFloor(high, multipleOf)
+                : quotientFloor(high.negate(), multipleOf).negate().subtract(BigInteger.ONE);
+        if (first.compareTo(last) > 0) {
+            throw new IllegalArgumentException("the bounds leave no multiple of multipleOf " + multipleOf + " whose "
+                    + type + " is between them, once rounded to it");
+        }
+    }
+
+    /** {@code bound} rounded once to the width, a binary32 widened; refused where it rounds to an infinity. */
+    private static double rounded(BigDecimal bound, boolean b32, String type) {
+        double value = b32 ? bound.floatValue() : bound.doubleValue();
+        if (Double.isInfinite(value)) {
+            throw new IllegalArgumentException("the bound " + bound + " rounds to an infinity, past the greatest "
+                    + "finite " + type);
+        }
+        return value;
+    }
+
+    /** The next value of the width above {@code value}, or below it. */
+    private static double next(double value, boolean up, boolean b32) {
+        if (b32) {
+            return up ? Math.nextUp((float) value) : Math.nextDown((float) value);
+        }
+        return up ? Math.nextUp(value) : Math.nextDown(value);
+    }
+
+    /**
+     * The exact value halfway between the finite {@code value} and its neighbour {@code next}; an infinity stands for
+     * the power of two past the greatest finite value, which a value past halfway to it rounds to.
+     */
+    private static BigDecimal halfway(double value, double next, boolean b32) {
+        BigDecimal beyond = Double.isInfinite(next) ? new BigDecimal(BigInteger.TWO.pow(b32 ? 128 : 1024))
+                .multiply(BigDecimal.valueOf((long) Math.signum(next))) : new BigDecimal(next);
+        return new BigDecimal(value).add(beyond).divide(BigDecimal.TWO);
+    }
+
+    /** Whether the last bit of {@code value}'s significand is 0, as a tie between it and a neighbour rounds to it. */
+    private static boolean even(double value, boolean b32) {
+        return b32 ? (Float.floatToRawIntBits((float) value) & 1) == 0 : (Double.doubleToRawLongBits(value) & 1) == 0;
+    }
+
+    /** Refuses {@code value}, the option named {@code option}, where it is past the size of an option. */
+    static void requireWithinSize(String option, BigDecimal value) {
         if (value != null && (value.precision() > MOST_DIGITS || Math.abs((long) value.scale()) > MOST_EXPONENT)) {
             throw new IllegalArgumentException(option + " has " + value.precision() + " digits and the exponent "
                     + -(long) value.scale() + ", and an option has at most " + MOST_DIGITS + " and one of -"
@@ -174,68 +268,64 @@ final class NumberConstraints {
         return null;
     }
 
-    /**
-     * Whether the verdict on a text of a finite number, whose nearest {@code double} is {@code value}, needs its exact
-     * value: {@code multipleOf} is set, which no {@code double} comparison answers, or {@code value} is a bound's own
-     * nearest {@code double}, which a text on either side of the bound rounds to. That may be an infinity, of a text and
-     * a bound that are both past the largest {@code double}.
-     */
-    boolean settlesExactly(double value) {
-        return settlesExactly(value, lowerDouble, upperDouble);
-    }
-
-    /** {@link #settlesExactly(double)} of the text's nearest {@code float}. */
-    boolean settlesExactly(float value) {
-        return settlesExactly(value, lowerFloat, upperFloat);
-    }
-
-    private boolean settlesExactly(double value, double nearestLower, double nearestUpper) {
-        return step != null || lower != null && value == nearestLower || upper != null && value == nearestUpper;
+    /** Whether a step is set, which a float's bounds leave to the text's exact value. */
+    boolean hasStep() {
+        return step != null;
     }
 
     /**
-     * The first constraint a special value breaks, or a number of this nearest {@code double} that does not
-     * {@link #settlesExactly(double) settle exactly}, or null. Rounding to the nearest {@code double} keeps order, so a
-     * text whose {@code double} lies to one side of a bound's own lies to that side of the bound. A NaN is never
-     * judged: a read refuses it under a bound before it is compared. An infinity lies beyond every bound on its side
-     * and within every other, which is asked of the infinity itself: a bound past the largest {@code double} rounds to
-     * one, and the two compare equal. Neither is a multiple.
+     * The first bound a float read of a binary64, {@code value}, breaks, or null: each bound rounded once to a
+     * {@code double}, and compared as IEEE 754 compares, so that two zeros are equal. A NaN is never judged: a read
+     * refuses it under a bound before it is compared. An infinity breaks every bound on its side but one that rounds
+     * to it, which an inclusive bound admits and an exclusive one refuses, and is within every other. The step is
+     * judged apart, on the text's exact value ({@link #step}).
      */
-    Constraint judge(double value) {
-        return judge(value, lowerDouble, upperDouble);
+    Constraint bounds(double value) {
+        return bounds(value, lowerDouble, upperDouble);
     }
 
-    /** {@link #judge(double)} of a special value or the text's nearest {@code float}. */
-    Constraint judge(float value) {
-        return judge(value, lowerFloat, upperFloat);
+    /** {@link #bounds(double)} of a binary32, each bound rounded once to a {@code float}. */
+    Constraint bounds(float value) {
+        return bounds(value, lowerFloat, upperFloat);
     }
 
-    private Constraint judge(double value, double nearestLower, double nearestUpper) {
-        if (lower != null && !(value > nearestLower || value == Double.POSITIVE_INFINITY)) {
+    private Constraint bounds(double value, double roundedLower, double roundedUpper) {
+        if (lower != null && (lowerConstraint == Constraint.MIN ? !(value >= roundedLower) : !(value > roundedLower))) {
             return lowerConstraint;
         }
-        if (upper != null && !(value < nearestUpper || value == Double.NEGATIVE_INFINITY)) {
+        if (upper != null && (upperConstraint == Constraint.MAX ? !(value <= roundedUpper) : !(value < roundedUpper))) {
             return upperConstraint;
         }
-        return step != null ? Constraint.MULTIPLE_OF : null;
+        return null;
+    }
+
+    /** {@link Constraint#MULTIPLE_OF} where a step is set and {@code value} is no multiple of it, or null. */
+    Constraint step(BigDecimal value) {
+        return step != null && !isMultiple(value) ? Constraint.MULTIPLE_OF : null;
+    }
+
+    /** {@link #step(BigDecimal)} of {@code digits * 2^exponent}, of a hex float's exact value. */
+    Constraint step(BigInteger digits, int exponent) {
+        return step(value(digits, exponent));
     }
 
     /**
-     * The first constraint {@code digits * 2^exponent} breaks, or null. No power of two is multiplied out past what the
-     * options' own size settles, so an exponent costs nothing: a value nearer zero than every option but zero is answered
-     * as another is, and so is one greater than them all, which keeps twos enough for the step to divide.
+     * A decimal that every option judges as it judges {@code digits * 2^exponent}, of no more digits than they need. No
+     * power of two is multiplied out past what the options' own size settles, so an exponent costs nothing: a value
+     * nearer zero than every option but zero is answered as another is, and so is one greater than them all, which keeps
+     * twos enough for the step to divide.
      */
-    Constraint judge(BigInteger digits, int exponent) {
+    private BigDecimal value(BigInteger digits, int exponent) {
         // Not at 2^-bits itself, which a negative power of two has the bit length of: -1 has none.
         if (digits.bitLength() + exponent < -bits(leastPlaces)) {
-            return judge(BigDecimal.valueOf(digits.signum(), leastPlaces + 1));
+            return BigDecimal.valueOf(digits.signum(), leastPlaces + 1);
         }
         if (exponent < 0) {
-            return judge(new BigDecimal(digits.multiply(BigInteger.valueOf(5).pow(-exponent)), -exponent));
+            return new BigDecimal(digits.multiply(BigInteger.valueOf(5).pow(-exponent)), -exponent);
         }
         // A step of decimal places may have more twos than its value has bits: 2^100 * 10^-30 is 1.26.
         int twos = Math.max(topBits, step == null ? 0 : step.bitLength());
-        return judge(new BigDecimal(digits.shiftLeft(Math.min(exponent, twos))));
+        return new BigDecimal(digits.shiftLeft(Math.min(exponent, twos)));
     }
 
     /** The first constraint {@code value} breaks, or null. */

@@ -659,8 +659,7 @@ class IntegerSizeTest {
                 IntegerFormat.builder().size(uint8).min(1).multipleOf(256),
                 IntegerFormat.builder().size(uint8).min(201).multipleOf(100),
                 IntegerFormat.builder().size(int8).max(-1).multipleOf(200),
-                IntegerFormat.builder().size(IntegerSize.unsigned(1)).exclusiveMin(0).multipleOf(2),
-                IntegerFormat.builder().size(uint8).min(0).exclusiveMin(255));
+                IntegerFormat.builder().size(IntegerSize.unsigned(1)).exclusiveMin(0).multipleOf(2));
         for (IntegerFormat.Builder builder : none) {
             assertThrows(IllegalArgumentException.class, builder::build);
         }

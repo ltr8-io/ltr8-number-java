@@ -281,10 +281,18 @@ Each is easy to break silently; the test that holds it is named.
   character where the switch is off, and `SPECIAL_VALUE` where it is on, and every other text at the production's own
   index (`NumberScannerEquivalenceTest` for the 128 grammars, `FloatReadsTest`, `RationalComplexFormatTest`; the hub's
   rule, ltr8-io/ltr8-number#90). `scan` does not change.
-- **The parser's constraint judges the exact value the text writes**, whatever the read's target, so its reads of one
-  text agree on every verdict, and a text's own refusal comes before the value's (`NumberConstraintsTest`;
-  `FloatReadsTest` for a hex float). A `FloatFormat` judges instead a value of its width, each bound rounded once to
-  it (`FormatWriteTest.aFloatIsJudgedAsTheValueOfItsType` and `aBoundIsRoundedOnceToTheWidthStraightFromItsDecimal`).
+- **A read of an integer or a decimal judges the exact value the text writes, and a read of a float the value it
+  rounds to**, against each bound rounded once to its width, ties to even, and its step against the exact value; a
+  text's own refusal comes before the value's (`NumberConstraintsTest`, `FloatReadsTest` for a hex float; the hub's
+  rule, ltr8-io/ltr8-number#94). A `FloatFormat` judges so: it builds its parsers with no bounds and no width, and
+  judges its own bounds, refusing at `build()` a bound that rounds to an infinity and rounded bounds that leave no
+  value (`FloatFormatBoundsTest`, `FormatWriteTest.aFloatIsJudgedAsTheValueOfItsType` and
+  `aBoundIsRoundedOnceToTheWidthStraightFromItsDecimal`). A parser given a width (`NumberParser.Builder.floatWidth`),
+  which the suite's reader and the tests set and no code of the library does, refuses at `build()` the same, and two
+  bounds and a step that leave no multiple, as the hub's suite does
+  (`NumberConstraintsTest.aFloatsBoundsAreJudgedAtBuildAsTheyRound`). A
+  side's bound is one or the other: every builder refuses a `min` with an `exclusiveMin`, and a `max` with an
+  `exclusiveMax`.
 - **No exponent is multiplied out past what a verdict needs**: a `double` or `BigDecimal` read
   multiplies none, and a constraint none past what its own size settles. That is 10^3402 at most for
   a decimal, and for a hex float fewer than 31,400 decimal places, as many as its digits and the

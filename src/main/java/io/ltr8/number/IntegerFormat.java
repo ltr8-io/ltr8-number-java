@@ -1249,8 +1249,8 @@ public final class IntegerFormat {
 
     /**
      * The options of an {@link IntegerFormat}, each off or unset until given, and its refusals, each the library's
-     * until given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so
-     * may {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     * until given; an option given twice is the second. {@code min} and {@code exclusiveMin} are one or the other, and
+     * so are {@code max} and {@code exclusiveMax}: {@link #build()} refuses both of either given.
      */
     public static final class Builder {
 
@@ -1433,6 +1433,7 @@ public final class IntegerFormat {
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
          *         ({@link NumberGrammar.Builder#build()}), where a bound or the step has more than 1,024 digits, where
+         *         {@code min} and {@code exclusiveMin} are both set, or {@code max} and {@code exclusiveMax}, where
          *         {@code multipleOf} is not greater than zero, where the options admit no value, where the size's bits
          *         are 0 or below, or above 3,401, where a bound, exclusive or not, lies outside the size's range, or
          *         where the bounds and the size leave no value, or no multiple of the step, between them
@@ -1449,7 +1450,7 @@ public final class IntegerFormat {
             Formats.step(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax), decimal(multipleOf));
             if (range != null) {
                 range.requireCoherent(decimal(min), decimal(exclusiveMin), decimal(max), decimal(exclusiveMax),
-                        decimal(multipleOf));
+                        decimal(multipleOf), null);
             }
             // Bounds that leave a fraction and no integer make a format, by the hub's rule for a parser, and every
             // read under them refuses by the bounds.

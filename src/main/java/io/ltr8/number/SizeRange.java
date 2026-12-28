@@ -156,23 +156,33 @@ final class SizeRange {
 
     /**
      * Refuses bounds that, with the size, leave no value, or no multiple of {@code multipleOf}, between them: each
-     * bound is first held within the size, and a size's end stands for a bound not given. A lower bound and an
-     * exclusive one may both be given, as a format takes them, and each is judged.
+     * bound is first held within the size, and a size's end stands for a bound not given. Where {@code width} is given,
+     * of a read of a float, the bounds are judged as rounded to it ({@link NumberConstraints#of}), and an end that
+     * rounds to an infinity stands for no bound, since no finite value of the width is past it.
      *
      * @throws IllegalArgumentException naming the options
      */
     void requireCoherent(BigDecimal min, BigDecimal exclusiveMin, BigDecimal max, BigDecimal exclusiveMax,
-            BigDecimal multipleOf) {
+            BigDecimal multipleOf, FloatFormat.Width width) {
         requireWithin("min", min);
         requireWithin("exclusiveMin", exclusiveMin);
         requireWithin("max", max);
         requireWithin("exclusiveMax", exclusiveMax);
+        BigDecimal lower = min == null && exclusiveMin == null ? end(least, width) : min;
+        BigDecimal upper = max == null && exclusiveMax == null ? end(greatest, width) : max;
         try {
-            Formats.step(min == null && exclusiveMin == null ? new BigDecimal(least) : min, exclusiveMin,
-                    max == null && exclusiveMax == null ? new BigDecimal(greatest) : max, exclusiveMax, multipleOf);
+            NumberConstraints.of(lower, exclusiveMin, upper, exclusiveMax, multipleOf, width);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("the bounds and the size leave no value between them: "
                     + e.getMessage(), e);
         }
+    }
+
+    /** The end {@code end} as a bound, or null where it rounds to an infinity of {@code width}. */
+    private static BigDecimal end(BigInteger end, FloatFormat.Width width) {
+        BigDecimal bound = new BigDecimal(end);
+        double rounded = width == null ? 0 : width == FloatFormat.Width.BINARY32 ? bound.floatValue()
+                : bound.doubleValue();
+        return Double.isInfinite(rounded) ? null : bound;
     }
 }

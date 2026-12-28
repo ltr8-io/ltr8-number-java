@@ -22,10 +22,13 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * A parser's bounds and {@code multipleOf} against an oracle of {@link BigDecimal} arithmetic on the exact value
- * {@link NumberForms} reads the same text's form to: every read of a text the target holds is refused with the first
- * constraint that value breaks, whatever the target, and otherwise answers what the same read answers with no
- * constraint. Fuzzed across the reads of a {@code number}, both forms of each, and at the boundaries by hand.
+ * A parser's bounds and {@code multipleOf} against an oracle: of {@link BigDecimal} arithmetic on the exact value
+ * {@link NumberForms} reads the same text's form to, for an integer's and a decimal's reads; and for a read of a
+ * {@code double} or a {@code float}, of IEEE 754 comparison of the value read with each bound rounded once to its type
+ * by the JDK's reading of the bound's text, the step judged on the exact value still, as the hub's suite has it of
+ * ltr8-io/ltr8-number#93. Every read of a text the target holds is refused with the first constraint broken, and
+ * otherwise answers what the same read answers with no constraint. Fuzzed across the reads of a {@code number}, both
+ * forms of each, and at the boundaries by hand.
  */
 class NumberConstraintsTest {
 
@@ -114,21 +117,32 @@ class NumberConstraintsTest {
             return null;
         }
 
-        /** The same for an infinity, which is beyond every bound on its side, and no multiple. */
-        Constraint broken(double infinity) {
-            if (min != null && infinity < 0) {
+        /**
+         * The first constraint a read of a float breaks, of {@code value}, the {@code double} or the {@code float}
+         * read, an infinity among them, and {@code exact}, the text's exact value, null for an infinity read: each bound
+         * rounded once to the type, compared with the value as IEEE 754 compares, and the step judged on the exact
+         * value, of which an infinity is none.
+         */
+        Constraint broken(double value, boolean single, BigDecimal exact) {
+            if (min != null && !(value >= rounded(min, single))) {
                 return Constraint.MIN;
             }
-            if (exclusiveMin != null && infinity < 0) {
+            if (exclusiveMin != null && !(value > rounded(exclusiveMin, single))) {
                 return Constraint.EXCLUSIVE_MIN;
             }
-            if (max != null && infinity > 0) {
+            if (max != null && !(value <= rounded(max, single))) {
                 return Constraint.MAX;
             }
-            if (exclusiveMax != null && infinity > 0) {
+            if (exclusiveMax != null && !(value < rounded(exclusiveMax, single))) {
                 return Constraint.EXCLUSIVE_MAX;
             }
-            return multipleOf != null ? Constraint.MULTIPLE_OF : null;
+            return multipleOf != null && (exact == null || exact.remainder(multipleOf).signum() != 0)
+                    ? Constraint.MULTIPLE_OF : null;
+        }
+
+        /** {@code bound} rounded once by the JDK's reading of its text, a {@code float} never through a double. */
+        private static double rounded(BigDecimal bound, boolean single) {
+            return single ? Float.parseFloat(bound.toString()) : Double.parseDouble(bound.toString());
         }
 
         /** Whether any bound or the step is set, under which a NaN is refused as a NaN and compared with none. */
@@ -174,23 +188,27 @@ class NumberConstraintsTest {
         if (outcome.refusal() != null) {
             return Optional.of(new Verdict(null, outcome.refusal(), outcome.index()));
         }
+        boolean floating = target == Target.DOUBLE || target == Target.FLOAT;
+        double read = floating ? ((Number) outcome.value()).doubleValue() : 0;
         Constraint broken;
         switch (parser.grammar().parse(text)) {
             case NumberForm.SpecialValueForm special -> {
-                double value = ((Number) outcome.value()).doubleValue();
-                if (Double.isNaN(value) && options.any()) {
+                if (Double.isNaN(read) && options.any()) {
                     return Optional.of(Verdict.refused(Reason.NAN, 0));
                 }
-                broken = Double.isNaN(value) ? null : options.broken(value);
+                broken = Double.isNaN(read) ? null : options.broken(read, target == Target.FLOAT, null);
             }
             case NumberForm.FloatForm form -> {
                 BigDecimal value = NumberParserTest.exactly(form).orElse(null);
                 if (value == null) {
                     return Optional.empty();
                 }
-                broken = options.broken(value);
+                broken = floating ? options.broken(read, target == Target.FLOAT, value) : options.broken(value);
             }
-            case NumberForm form -> broken = options.broken(new BigDecimal(NumberForms.toBigInteger(form)));
+            case NumberForm form -> {
+                BigDecimal value = new BigDecimal(NumberForms.toBigInteger(form));
+                broken = floating ? options.broken(read, target == Target.FLOAT, value) : options.broken(value);
+            }
         }
         return Optional.of(broken != null ? Verdict.broken(broken) : Verdict.of(outcome.value()));
     }
@@ -334,11 +352,12 @@ class NumberConstraintsTest {
     }
 
     /**
-     * Texts that round to a bound's own {@code double} or {@code float}, on either side of the bound and on it, where a
-     * comparison of the two cannot tell and the text's exact value settles the verdict.
+     * Texts that round to a bound's own {@code double} or {@code float}, on either side of the bound and on it: a read of
+     * a float judges the value it rounds to against the bound rounded, so each is within an inclusive bound and outside
+     * an exclusive one, and a read of an integer or a decimal judges the exact value.
      */
     @Test
-    void aTextRoundingToABoundsDoubleIsJudgedOnItsExactValue() {
+    void aTextRoundingToABoundsDoubleIsJudgedAsThatDouble() {
         Random random = new Random(20261210L);
         int[] admittedAndBroken = new int[2];
         for (int i = 0; i < 3_000; i++) {
@@ -459,14 +478,18 @@ class NumberConstraintsTest {
         NumberParser wide = all().min(d("-1e30")).max(d("1e30")).build();
         assertAdmitted(wide, "-9223372036854775808");
         assertAdmitted(wide, "9223372036854775807");
+        // A bound past the doubles rounds to an infinity, which the infinity read equals: a parser of a float's width
+        // makes no parser of it (aFloatsBoundsAreJudgedAtBuildAsTheyRound), and one of none judges so.
         NumberParser pastDoubles = all().max(d("1e400")).build();
         assertAdmitted(pastDoubles, "1e308", Target.DOUBLE, Target.BIG_INTEGER, Target.BIG_DECIMAL);
         assertAdmitted(pastDoubles, "1e399", Target.BIG_DECIMAL);
-        assertBroken(pastDoubles, "1e401", Constraint.MAX, Target.DOUBLE, Target.FLOAT, Target.BIG_DECIMAL);
-        assertBroken(pastDoubles, ".inf", Constraint.MAX, Target.DOUBLE);
+        assertBroken(pastDoubles, "1e401", Constraint.MAX, Target.BIG_DECIMAL);
+        assertAdmitted(pastDoubles, "1e401", Target.DOUBLE, Target.FLOAT);
+        assertAdmitted(pastDoubles, ".inf", Target.DOUBLE);
         assertBroken(all().min(d("1e400")).build(), "1e308", Constraint.MIN, Target.DOUBLE, Target.BIG_INTEGER,
                 Target.BIG_DECIMAL);
-        assertBroken(all().min(d("-1e400")).build(), "-.inf", Constraint.MIN, Target.DOUBLE);
+        assertAdmitted(all().min(d("-1e400")).build(), "-.inf", Target.DOUBLE);
+        assertBroken(all().exclusiveMin(d("-1e400")).build(), "-.inf", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
         NumberParser fraction = all().min(d("0.2")).max(d("0.8")).build();
         assertBroken(fraction, "0", Constraint.MIN);
         assertBroken(fraction, "1", Constraint.MAX);
@@ -549,13 +572,23 @@ class NumberConstraintsTest {
     }
 
     /**
-     * An infinity breaks the bounds on its side and meets the others, the bounds whose own {@code double} is that
-     * infinity included: past the largest {@code double}, and at the edge where rounding reaches it.
+     * An infinity breaks the bounds on its side and meets the others, of every bound that rounds to a finite
+     * {@code double}, the greatest among them; a bound that rounds to an infinity is that infinity, which an inclusive
+     * bound admits and an exclusive one refuses, on its own side.
      */
     @Test
     void anInfinityMeetsEveryBoundOnTheOtherSide() {
-        for (String bound : List.of("1e300", "1.7976931348623157e308", "1.7976931348623158e308",
-                "1.7976931348623159e308", "1e400", "1e8192")) {
+        for (String bound : List.of("1.7976931348623159e308", "1e400", "1e8192")) {
+            BigDecimal above = d(bound);
+            assertReads(Double.POSITIVE_INFINITY, all().max(above).build(), ".inf");
+            assertBroken(all().exclusiveMax(above).build(), ".inf", Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
+            assertReads(Double.POSITIVE_INFINITY, all().min(above).build(), ".inf");
+            assertBroken(all().exclusiveMin(above).build(), ".inf", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+            assertReads(Double.NEGATIVE_INFINITY, all().min(above.negate()).build(), "-.inf");
+            assertBroken(all().exclusiveMin(above.negate()).build(), "-.inf", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+            assertReads(Double.NEGATIVE_INFINITY, all().exclusiveMax(above).build(), "-.inf");
+        }
+        for (String bound : List.of("1e300", "1.7976931348623157e308", "1.7976931348623158e308")) {
             BigDecimal above = d(bound);
             BigDecimal below = above.negate();
             for (BigDecimal either : List.of(above, below)) {
@@ -597,24 +630,105 @@ class NumberConstraintsTest {
         assertEquals(Verdict.of(value), read(parser, Target.DOUBLE, text, 0, text.length()));
     }
 
-    /** The text's exact value is judged, not the {@code double} it rounds to, which may lie on the bound. */
+    /**
+     * A read of a float judges the value it rounds to, against each bound rounded once to its type, as the hub's README
+     * states it in A float's bound; a decimal read of the same text judges its exact value.
+     */
     @Test
-    void aDoubleReadIsJudgedOnTheTextNotOnItsRounding() {
+    void aFloatReadIsJudgedOnItsRoundingAgainstTheBoundRounded() {
         NumberParser tenth = all().max(d("0.1")).build();
         assertEquals(0.1, tenth.parseDouble("0.1"));
-        assertBroken(tenth, "0.10000000000000001", Constraint.MAX, Target.DOUBLE);
-        assertEquals(0.09999999999999999, tenth.parseDouble("0.09999999999999999"));
-        assertEquals(0.0, all().exclusiveMin(d("0")).build().parseDouble("1e-400"));
-        assertBroken(all().exclusiveMin(d("1e-400")).build(), "1e-400", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
-        assertEquals(0.0, all().exclusiveMin(d("1e-401")).build().parseDouble("1e-400"));
-        assertEquals(0.0, all().exclusiveMin(d("0")).build().parseDouble("1e-99999999999"));
-        assertBroken(all().max(d("0")).build(), "1e-99999999999", Constraint.MAX, Target.DOUBLE);
-        assertEquals(Double.MAX_VALUE, all().max(d("1.7976931348623158e308")).build()
+        assertEquals(0.1, tenth.parseDouble("0.10000000000000001"));
+        assertBroken(tenth, "0.10000000000000001", Constraint.MAX, Target.BIG_DECIMAL);
+        assertBroken(all().exclusiveMin(d("1")).build(), "1.00000000000000000000000001", Constraint.EXCLUSIVE_MIN,
+                Target.DOUBLE, Target.FLOAT);
+        assertEquals(1.0, all().min(d("1")).build().parseDouble("0.99999999999999999999999999"));
+        assertEquals(0.0, all().min(d("1e-400")).build().parseDouble("0"));
+        NumberParser aboveAZero = all().exclusiveMin(d("1e-400")).build();
+        assertBroken(aboveAZero, "2e-400", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+        assertEquals(Double.MIN_VALUE, aboveAZero.parseDouble("5e-324"));
+        assertBroken(all().exclusiveMin(d("0")).build(), "1e-400", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+        assertBroken(all().exclusiveMin(d("-0")).build(), "0", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+        assertEquals(-0.0, all().min(d("0")).build().parseDouble("-0"));
+        assertEquals(0.0, all().max(d("0")).build().parseDouble("1e-99999999999"));
+        assertBroken(all().exclusiveMax(d("1.00000000000000011102230246251565404236316680908203125")).build(), "1",
+                Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
+        assertEquals(Double.MIN_VALUE, all().min(d("3e-324")).build().parseDouble("2.5e-324"));
+        assertEquals(Double.MAX_VALUE, all().max(d("1.7976931348623157e308")).build()
                 .parseDouble("1.7976931348623158e308"));
-        assertBroken(all().max(d("1.7976931348623157e308")).build(), "1.7976931348623158e308", Constraint.MAX,
-                Target.DOUBLE);
+        assertEquals(1.00000006f, all().max(d("1.0000000596046447753906251")).build().parseBinary32("1.00000006"));
         assertEquals(16.0, all().max(d("16")).build().parseDouble("0x10"));
         assertBroken(all().exclusiveMax(d("16")).build(), "0x10", Constraint.EXCLUSIVE_MAX, Target.DOUBLE);
+        // The step judges the exact value still: 1.00000000000000000000000001 is the double 1, and no multiple of 1.
+        NumberParser whole = all().multipleOf(d("1")).build();
+        assertEquals(1.0, whole.parseDouble("1"));
+        assertBroken(whole, "1.00000000000000000000000001", Constraint.MULTIPLE_OF, Target.DOUBLE);
+    }
+
+    private static NumberParser.Builder binary64() {
+        return all().floatWidth(FloatFormat.Width.BINARY64);
+    }
+
+    /**
+     * A parser given a float's width judges its bounds at build as they round to it, as the hub's README states it in
+     * The options: a bound that rounds to an infinity, bounds that leave no value of the width, and bounds and a step
+     * that leave no multiple whose value of the width is between them make none; two bounds are ordered as they round;
+     * and an infinity is a value of the width beyond an exclusive bound of the greatest finite one.
+     */
+    @Test
+    void aFloatsBoundsAreJudgedAtBuildAsTheyRound() {
+        assertRefusedBuild(binary64().max(d("1e400")),
+                "the bound 1E+400 rounds to an infinity, past the greatest finite binary64");
+        assertRefusedBuild(binary64().min(d("-1.7976931348623159e308")),
+                "the bound -1.7976931348623159E+308 rounds to an infinity, past the greatest finite binary64");
+        assertRefusedBuild(all().floatWidth(FloatFormat.Width.BINARY32).max(d("3.4028236e38")),
+                "the bound 3.4028236E+38 rounds to an infinity, past the greatest finite binary32");
+        all().max(d("3.4028236e38")).floatWidth(FloatFormat.Width.BINARY64).build();
+        assertRefusedBuild(binary64().exclusiveMin(d("1")).exclusiveMax(d("1.0000000000000002")),
+                "the bounds leave no value of binary64 between them, once rounded to it");
+        assertRefusedBuild(binary64().exclusiveMin(d("1")).max(d("1.00000000000000000001")),
+                "the bounds leave no value of binary64 between them, once rounded to it");
+        NumberParser ordered = binary64().min(d("1.00000000000000000002")).max(d("1.00000000000000000001")).build();
+        assertEquals(1.0, ordered.parseDouble("1"));
+        assertRefusedBuild(all().min(d("1.00000000000000000002")).max(d("1.00000000000000000001")),
+                "min 1.00000000000000000002 and max 1.00000000000000000001 leave nothing between them: the lower is "
+                        + "greater than the upper");
+        NumberParser greatest = binary64().exclusiveMin(d("1.7976931348623157e308")).build();
+        assertEquals(Double.POSITIVE_INFINITY, greatest.parseDouble("1e999"));
+        assertBroken(greatest, "1.7976931348623157e308", Constraint.EXCLUSIVE_MIN, Target.DOUBLE);
+        // A step with two bounds: a multiple whose double is within the rounded bounds, though it is outside the exact.
+        assertEquals(1.0, binary64().min(d("0.9999999999999999999")).max(d("0.99999999999999999995"))
+                .multipleOf(d("1")).build().parseDouble("1"));
+        assertRefusedBuild(binary64().exclusiveMin(d("0.99999999999999999999")).max(d("1.5")).multipleOf(d("1")),
+                "the bounds leave no multiple of multipleOf 1 whose binary64 is between them, once rounded to it");
+        // At the ends of the exact values that round to a double: 2 - 2^-53 rounds to 2, whose word is even, and
+        // 1 + 2^-53 does not round to the double above 1, whose word is odd.
+        binary64().min(d("2")).max(d("2")).multipleOf(d("2").subtract(new BigDecimal(0x1p-53))).build();
+        BigDecimal aboveOne = new BigDecimal(Math.nextUp(1.0));
+        assertRefusedBuild(binary64().min(aboveOne).max(aboveOne).multipleOf(d("1").add(new BigDecimal(0x1p-53))),
+                "the bounds leave no multiple of multipleOf " + d("1").add(new BigDecimal(0x1p-53)) + " whose binary64 is "
+                        + "between them, once rounded to it");
+        // Past the greatest finite value, a value rounds to it up to halfway to the next power of two, 2^1024 or
+        // 2^128, which is excluded: the greatest's word is odd.
+        for (FloatFormat.Width width : FloatFormat.Width.values()) {
+            boolean b32 = width == FloatFormat.Width.BINARY32;
+            BigDecimal top = new BigDecimal(b32 ? Float.MAX_VALUE : Double.MAX_VALUE);
+            BigDecimal half = new BigDecimal(BigInteger.TWO.pow(b32 ? 103 : 970));
+            BigDecimal within = top.add(half.divide(BigDecimal.TWO));
+            all().floatWidth(width).min(top).max(top).multipleOf(within).build();
+            assertThrows(IllegalArgumentException.class, () -> all().floatWidth(width).min(top).max(top)
+                    .multipleOf(top.add(half)).build());
+            all().floatWidth(width).min(top.negate()).max(top.negate()).multipleOf(within).build();
+        }
+        // A step with one bound is not judged so: a min of the greatest double and a step of 1e300 reads nothing.
+        binary64().min(d("1.7976931348623157e308")).multipleOf(d("1e300")).build();
+        // A size changes neither rule.
+        assertEquals(1.0, binary64().size(new IntegerSize(8, false)).min(d("1.00000000000000000002"))
+                .max(d("1.00000000000000000001")).build().parseDouble("1"));
+        assertRefusedBuild(binary64().size(new IntegerSize(8, false)).exclusiveMax(d("0")),
+                "the bounds and the size leave no value between them: the bounds leave no value of binary64 between "
+                        + "them, once rounded to it");
+        binary64().size(new IntegerSize(3_401, true)).min(d("0")).build();
     }
 
     @Test
@@ -766,7 +880,8 @@ class NumberConstraintsTest {
                 assertAdmitted(parser, "0", Target.BIG_DECIMAL);
             }
             NumberParser least = all().min(d("1e-8192")).build();
-            assertBroken(least, "9e-8193", Constraint.MIN, Target.DOUBLE);
+            // 9e-8193 is below the bound, and its double, 0, is the bound's own.
+            assertAdmitted(least, "9e-8193", Target.DOUBLE);
             assertAdmitted(least, "1e-8192", Target.DOUBLE);
         });
     }

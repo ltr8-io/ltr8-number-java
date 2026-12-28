@@ -509,14 +509,16 @@ equals a bound of `5`), and a value is a multiple where the division is exact (`
 float format's judge the value of its width the text rounds to, each bound rounded once to that width too
 ([below](#the-formats)).
 
-`build()` throws an `IllegalArgumentException` naming the options where they cannot hold together: a `multipleOf`
-that is not greater than zero, and options that admit no value: the lower bound greater than the upper, the two one
-value and either exclusive, or no multiple of `multipleOf` between them. Bounds that admit only fractions (`min` `0.2`,
-`max` `0.8`) are coherent for a decimal format, and so are an integer format's that leave a fraction and no integer
-(`exclusiveMin` 254, `exclusiveMax` 255), whose every read and write refuses by the bounds, as the hub's parser is
-built for them. An integer's, a
-decimal's and a fraction's option has at most 1,024 digits, and a decimal's an exponent, its `scale()` negated, of
--8,192 to 8,192, and one past either is refused too.
+`build()` throws an `IllegalArgumentException` naming the options where they cannot hold together: a `min` and an
+`exclusiveMin` both set, or a `max` and an `exclusiveMax`, since a side's bound is one or the other, as the hub's suite
+makes no parser of both; a `multipleOf` that is not greater than zero; and options that admit no value: the lower bound
+greater than the upper, the two one value and either exclusive, or no multiple of `multipleOf` between them. Bounds that
+admit only fractions (`min` `0.2`, `max` `0.8`) are coherent for a decimal format, and so are an integer format's that
+leave a fraction and no integer (`exclusiveMin` 254, `exclusiveMax` 255), whose every read and write refuses by the
+bounds, as the hub's parser is built for them. An integer's, a decimal's and a fraction's option has at most 1,024
+digits, and a decimal's and a float's an exponent, its `scale()` negated, of -8,192 to 8,192, and one past either is
+refused too: a float's is judged on the decimal given, before it is rounded, so `0e8193` and `-1.0e-8192`, of the
+exponent -8,193, are refused, though each would round to a zero.
 
 **What protects a reader of untrusted text** is the bound on the text's length, which every read has, and the range
 of a `BigDecimal`'s exponents. Within them, no read multiplies an exponent out past the bound's own number of digits,
@@ -562,9 +564,8 @@ refused `NAN` at 0. An integer format and a decimal format refuse `.nan` as `NAN
 that opens with `0x` after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's
 exponent, and `refuseExponent` does not refuse it.
 
-A `min` and an `exclusiveMin` may both be set, and so may a `max` and an `exclusiveMax`: each is judged, and a value
-that breaks one is refused for that one, so a refusal names `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A
-float format takes no step.
+A refusal names the bound as it was given, `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A float format takes
+no step.
 
 **A float format is of one IEEE 754 type, its `width`**: `BINARY64` until given, or `BINARY32`. A text is rounded once
 to that type, and so is each bound, at `build()`, straight from the value given: a `BigDecimal` from its decimal, and a
@@ -572,22 +573,26 @@ to that type, and so is each bound, at `build()`, straight from the value given:
 may differ from once. The bounds, `refuseOverflow`, `refuseSubnormal` and `refuseNegativeZero` all judge a value of that
 type. So under `BINARY32` the text `0.1` is within a `max` of `0.1`, since both are the `float` nearest 0.1, and
 `0.0999999999` is not below an `exclusiveMax` of `0.1`, since it rounds to that same `float`; under `BINARY64` `0.1` is
-within a `max` of `0.1` and every text that rounds to the same `double` is too. A NaN is compared with no bound: where
-any bound is set, `.nan` is refused for what it is, the syntax `NAN` at the number's start (0, or the range's start), as
-a format that reads no NaN refuses it, by every read, check and write, `readBigDecimal` among them, after the length and
-before the bounds, the bounds on digits holding no special value; a write of NaN is handed `.nan` and refused `NAN` at
-0, and no `bound` refusal is ever handed a NaN. An infinity is compared, and breaks the bound on its side. With no bound
-set, a NaN is read under `allowNan`, and `refuseSubnormal` and `refuseNegativeZero` are no bounds. Version 1.0.0 refused
-a NaN under a bound for the first bound set, `MIN`, `EXCLUSIVE_MIN`, `MAX`, `EXCLUSIVE_MAX` or `MULTIPLE_OF`; the owner
-ruled that a fault, and the hub's suite now states `NAN` (ltr8-io/ltr8-number#85). `build()` refuses a finite bound that
-rounds to an infinity of the width, and bounds that, once rounded, leave no value of the width between them, as an
-`exclusiveMin` and an `exclusiveMax` on adjacent `float`s, and a `double` bound that is NaN or an infinity, which no
-decimal holds: `allowNan` and `allowInfinity` admit or refuse the special values. Each with an
-`IllegalArgumentException` that names the option, as every builder of the library refuses its options, at `build()` and
-not at the setter. `min()` and the other bounds answer a `double` bound as a `BigDecimal`, which holds no negative zero,
-so a bound of `-0.0` is answered `0.0`; `roundedMin()` and the others answer `-0.0`, and the two judge alike, since
-`-0.0 == 0.0`. `allowNan()` and `allowInfinity()` answer the options as given, a bound set or not. `width()` answers the
-width.
+within a `max` of `0.1` and every text that rounds to the same `double` is too. Two bounds are ordered as they round: a
+`min` of `1.00000000000000000002` and a `max` of `1.00000000000000000001` round to the one `double` 1, and make a format
+that reads it. Two zeros are equal, so a `min` of `1e-8192`, which rounds to 0, admits `1e-400`, which reads as a zero.
+The overflow is judged before the bounds: under an `exclusiveMin` of the greatest finite `double`, `1e999` is refused as
+`REFUSE_OVERFLOW` without `allowInfinity`, and read as the infinity, which is beyond it, with it. A NaN is compared with
+no bound: where any bound is set, `.nan` is refused for what it is, the syntax `NAN` at the number's start (0, or the
+range's start), as a format that reads no NaN refuses it, by every read, check and write, `readBigDecimal` among them,
+after the length and before the bounds, the bounds on digits holding no special value; a write of NaN is handed `.nan`
+and refused `NAN` at 0, and no `bound` refusal is ever handed a NaN. An infinity is compared, and breaks the bound on
+its side. With no bound set, a NaN is read under `allowNan`, and `refuseSubnormal` and `refuseNegativeZero` are no
+bounds. Version 1.0.0 refused a NaN under a bound for the first bound set, `MIN`, `EXCLUSIVE_MIN`, `MAX`,
+`EXCLUSIVE_MAX` or `MULTIPLE_OF`; the owner ruled that a fault, and the hub's suite now states `NAN`
+(ltr8-io/ltr8-number#85). `build()` refuses a finite bound that rounds to an infinity of the width, and bounds that,
+once rounded, leave no value of the width between them, as an `exclusiveMin` and an `exclusiveMax` on adjacent `float`s,
+and a `double` bound that is NaN or an infinity, which no decimal holds: `allowNan` and `allowInfinity` admit or refuse
+the special values. Each with an `IllegalArgumentException` that names the option, as every builder of the library
+refuses its options, at `build()` and not at the setter. `min()` and the other bounds answer a `double` bound as a
+`BigDecimal`, which holds no negative zero, so a bound of `-0.0` is answered `0.0`; `roundedMin()` and the others answer
+`-0.0`, and the two judge alike, since `-0.0 == 0.0`. `allowNan()` and `allowInfinity()` answer the options as given, a
+bound set or not. `width()` answers the width.
 
 `readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
 as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as

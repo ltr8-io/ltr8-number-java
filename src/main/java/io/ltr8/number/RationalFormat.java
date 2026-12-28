@@ -737,8 +737,8 @@ public final class RationalFormat {
 
     /**
      * The options of a {@link RationalFormat}, each off or unset until given, and its refusals, each the library's
-     * until given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so
-     * may {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     * until given; an option given twice is the second. {@code min} and {@code exclusiveMin} are one or the other, and
+     * so are {@code max} and {@code exclusiveMax}: {@link #build()} refuses both of either given.
      */
     public static final class Builder {
 
@@ -856,7 +856,9 @@ public final class RationalFormat {
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
          *         ({@link NumberGrammar.Builder#build()}), where a part of a bound or the step has more than 1,024
-         *         digits, where {@code multipleOf} is not greater than zero, or where the options admit no value
+         *         digits, where {@code min} and {@code exclusiveMin} are both set, or {@code max} and
+         *         {@code exclusiveMax}, where {@code multipleOf} is not greater than zero, or where the options admit
+         *         no value
          */
         public RationalFormat build() {
             NumberGrammar grammar = NumberGrammar.builder().allowPlusSign(plusSign).allowSeparators(separators)
@@ -869,12 +871,20 @@ public final class RationalFormat {
                             + NumberConstraints.MOST_DIGITS + " digits, and an option has at most that many");
                 }
             }
+            if (min != null && exclusiveMin != null) {
+                throw new IllegalArgumentException("min " + min + " and exclusiveMin " + exclusiveMin
+                        + " are both set, and a lower bound is one or the other");
+            }
+            if (max != null && exclusiveMax != null) {
+                throw new IllegalArgumentException("max " + max + " and exclusiveMax " + exclusiveMax
+                        + " are both set, and an upper bound is one or the other");
+            }
             if (multipleOf != null && multipleOf.numerator().signum() <= 0) {
                 throw new IllegalArgumentException("multipleOf " + multipleOf + " is not greater than zero, and a step "
                         + "is");
             }
-            boolean lowerExclusive = exclusiveMin != null && (min == null || exclusiveMin.compareTo(min) >= 0);
-            boolean upperExclusive = exclusiveMax != null && (max == null || exclusiveMax.compareTo(max) <= 0);
+            boolean lowerExclusive = exclusiveMin != null;
+            boolean upperExclusive = exclusiveMax != null;
             Rational lower = lowerExclusive ? exclusiveMin : min;
             Rational upper = upperExclusive ? exclusiveMax : max;
             if (lower != null && upper != null) {

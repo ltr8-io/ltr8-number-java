@@ -46,14 +46,17 @@ import java.util.Optional;
  *
  * <p>A value the read holds is then judged against its lower bound, {@code min} or {@code exclusiveMin}, its upper,
  * {@code max} or {@code exclusiveMax}, and then {@code multipleOf}, and refused with the first
- * {@link NumberConstraintException.Constraint} it breaks. Each judges the exact value the text writes, whatever the
- * read's target, so the reads of a text agree on every verdict: a {@code double} read admits {@code 0.1} under
- * {@code max} {@code 0.1}, and {@code 0.3} as a multiple of {@code 0.1}, though neither {@code double} is exactly
- * that. So a {@code max} at or past the point from which a value rounds to an infinity still admits one: {@code 1e350}
- * is within {@code 1e400}. {@code .inf} breaks every upper bound and {@code -.inf} every lower, and neither is a
- * multiple. A NaN is compared with none: where any bound or the step is set, a {@code double} or {@code float} read
- * refuses {@code .nan} for what it is, the syntax {@code NAN} at the number's start, as a grammar that reads no special
- * value refuses it, after the grammar and before {@code refuseOverflow} and the bounds.
+ * {@link NumberConstraintException.Constraint} it breaks. A read of an integer or a decimal judges the exact value the
+ * text writes. A read of a {@code double} or a {@code float} judges the value it answers against each bound rounded
+ * once to its type, ties to even, as the hub's README states it in A float's bound: under {@code max} {@code 0.1} it
+ * admits {@code 0.10000000000000001}, whose {@code double} is the bound's, which a decimal read refuses. Two zeros are
+ * equal, and a bound that rounds to an infinity is that infinity: {@code 1e401} reads as one within a {@code max} of
+ * {@code 1e400}, and as one beyond an {@code exclusiveMax} of it. {@code multipleOf} judges the exact value in every
+ * read, so a {@code double} read admits {@code 0.3} as a multiple of {@code 0.1}, and neither infinity is a multiple. A
+ * parser given a float's width makes none of bounds that bound no float of it ({@link Builder#floatWidth}). A NaN is
+ * compared with none: where any bound or the step is set, a {@code double} or {@code float} read refuses {@code .nan}
+ * for what it is, the syntax {@code NAN} at the number's start, as a grammar that reads no special value refuses it,
+ * after the grammar and before {@code refuseOverflow} and the bounds.
  *
  * <p>A read refuses through the {@link NumberRefusal} of its answer's type that the parser was built with, one for each
  * of {@code long}, {@code double}, {@code float}, {@code BigInteger} and {@code BigDecimal}, and
@@ -368,8 +371,10 @@ final class NumberParser {
         if (constraints == null) {
             return value;
         }
-        Constraint broken = !special && constraints.settlesExactly(value)
-                ? constraints.judge(exact(text, begin, end, s, radix, negative)) : constraints.judge(value);
+        Constraint broken = constraints.bounds(value);
+        if (broken == null && constraints.hasStep()) {
+            broken = special ? Constraint.MULTIPLE_OF : constraints.step(exact(text, begin, end, s, radix, negative));
+        }
         return broken == null ? value : refusal.constraint(text, begin, end, broken, -1);
     }
 
@@ -422,8 +427,10 @@ final class NumberParser {
         if (constraints == null) {
             return value;
         }
-        Constraint broken = !special && constraints.settlesExactly(value)
-                ? constraints.judge(exact(text, begin, end, s, radix, negative)) : constraints.judge(value);
+        Constraint broken = constraints.bounds(value);
+        if (broken == null && constraints.hasStep()) {
+            broken = special ? Constraint.MULTIPLE_OF : constraints.step(exact(text, begin, end, s, radix, negative));
+        }
         return broken == null ? value : refusal.constraint(text, begin, end, broken, -1);
     }
 
@@ -460,7 +467,10 @@ final class NumberParser {
         if (constraints == null) {
             return value;
         }
-        Constraint broken = constraints.settlesExactly(value) ? judgeHexFloat(text, begin, end) : constraints.judge(value);
+        Constraint broken = constraints.bounds(value);
+        if (broken == null && constraints.hasStep()) {
+            broken = stepOfHexFloat(text, begin, end);
+        }
         return broken == null ? value : refusal.constraint(text, begin, end, broken, -1);
     }
 
@@ -495,7 +505,10 @@ final class NumberParser {
         if (constraints == null) {
             return value;
         }
-        Constraint broken = constraints.settlesExactly(value) ? judgeHexFloat(text, begin, end) : constraints.judge(value);
+        Constraint broken = constraints.bounds(value);
+        if (broken == null && constraints.hasStep()) {
+            broken = stepOfHexFloat(text, begin, end);
+        }
         return broken == null ? value : refusal.constraint(text, begin, end, broken, -1);
     }
 
@@ -784,8 +797,8 @@ final class NumberParser {
         return radix == 10 ? exact(text, begin, end) : new BigDecimal(signed(text, s + 2, end, radix, negative));
     }
 
-    /** The first constraint the exact value of the {@code hex-float} {@code [begin, end)} breaks, or null. */
-    private Constraint judgeHexFloat(CharSequence text, int begin, int end) {
+    /** {@link Constraint#MULTIPLE_OF} where the exact value of the {@code hex-float} {@code [begin, end)} is no multiple. */
+    private Constraint stepOfHexFloat(CharSequence text, int begin, int end) {
         char[] digits = new char[end - begin];
         int n = 0;
         int fraction = 0;
@@ -800,7 +813,7 @@ final class NumberParser {
             }
         }
         BigInteger value = new BigInteger(new String(digits, 0, n), 16);
-        return constraints.judge(NumberScanner.charAt(text, begin) == '-' ? value.negate() : value,
+        return constraints.step(NumberScanner.charAt(text, begin) == '-' ? value.negate() : value,
                 exponent(text, i, end) - 4 * fraction);
     }
 
@@ -904,6 +917,7 @@ final class NumberParser {
         private boolean integralDecimals;
         private boolean overflowRefused;
         private boolean hexInfinity;
+        private FloatFormat.Width floatWidth;
         private BigDecimal min;
         private BigDecimal exclusiveMin;
         private BigDecimal max;
@@ -938,7 +952,7 @@ final class NumberParser {
          * and by a {@code hex-float} read: a read that reads no infinity answers none. A value rounds to one from the
          * point halfway between the greatest finite one and the next power of two. One that rounds to a zero and a
          * special value are no overflow, and no other read changes. It is judged after the form and before the bounds
-         * and the step, and a {@code max} at or past that point does not stand for it.
+         * and the step, so a value past the greatest float is refused as the overflow whatever bound it meets.
          */
         public Builder refuseOverflow(boolean refuse) {
             overflowRefused = refuse;
@@ -953,6 +967,20 @@ final class NumberParser {
          */
         Builder hexInfinity(boolean read) {
             hexInfinity = read;
+            return this;
+        }
+
+        /**
+         * The width of the read of a float the parser is made for, which the suite's reader and the tests set; no code
+         * of the library does, since a {@link FloatFormat} builds its parsers with no bounds and judges its own at its
+         * own build. The bounds are then judged at {@link #build()} as the reads of a float judge them, each rounded
+         * once to the width, so that a bound that rounds to an infinity, bounds that leave no value of the width, and
+         * bounds and a step that leave no multiple whose value of the width is between them make no parser, and two
+         * bounds are ordered as they round. Null, the default, judges them on their exact values, as an integer's and a
+         * decimal's reads do.
+         */
+        Builder floatWidth(FloatFormat.Width width) {
+            floatWidth = width;
             return this;
         }
 
@@ -1045,15 +1073,18 @@ final class NumberParser {
          *         {@value NumberConstraints#MOST_EXPONENT}; where {@code min} and {@code exclusiveMin} are both
          *         set, or {@code max} and {@code exclusiveMax}; where {@code multipleOf} is not greater than zero; or
          *         where the options admit no value: the lower bound greater than the upper, the two one value and
-         *         either exclusive, or no multiple of {@code multipleOf} between them; where the size's bits are 0 or
-         *         below, or above 3,401; or where a bound lies outside the size's range, or the bounds and the size
-         *         leave no value, or no multiple of {@code multipleOf}, between them
+         *         either exclusive, or no multiple of {@code multipleOf} between them, or, with a
+         *         {@link #floatWidth}, as the bounds round to it: a bound rounds to an infinity, or the rounded bounds
+         *         leave no value of the width, or no multiple of {@code multipleOf} whose value of the width is between
+         *         them; where the size's bits are 0 or below, or above 3,401; or where a bound lies outside the size's
+         *         range, or the bounds and the size leave no value, or no multiple of {@code multipleOf}, between them
          */
         public NumberParser build() {
-            NumberConstraints constraints = NumberConstraints.of(min, exclusiveMin, max, exclusiveMax, multipleOf);
+            NumberConstraints constraints = NumberConstraints.of(min, exclusiveMin, max, exclusiveMax, multipleOf,
+                    floatWidth);
             SizeRange range = size == null ? null : SizeRange.of(size);
             if (range != null) {
-                range.requireCoherent(min, exclusiveMin, max, exclusiveMax, multipleOf);
+                range.requireCoherent(min, exclusiveMin, max, exclusiveMax, multipleOf, floatWidth);
             }
             return new NumberParser(this, constraints, range);
         }

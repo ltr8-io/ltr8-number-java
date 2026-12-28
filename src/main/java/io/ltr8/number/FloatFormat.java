@@ -1032,8 +1032,8 @@ public final class FloatFormat {
 
     /**
      * The options of a {@link FloatFormat}, each off or unset until given, and its refusals, each the library's until
-     * given; an option given twice is the second. {@code min} and {@code exclusiveMin} may both be set, and so may
-     * {@code max} and {@code exclusiveMax}: each is judged, and a value that breaks one is refused for that one.
+     * given; an option given twice is the second. {@code min} and {@code exclusiveMin} are one or the other, and so are
+     * {@code max} and {@code exclusiveMax}: {@link #build()} refuses both of either given.
      *
      * <p>Every option is judged at {@link #build()}, and not when given, so a value given and then given again is judged
      * as the second alone: {@code max(Double.NaN).max(2)} builds, of a {@code max} of 2. Where more than one option
@@ -1324,13 +1324,20 @@ public final class FloatFormat {
             return this;
         }
 
+        /** A bound given as a decimal, or null: a {@code double} given is within the size of a bound. */
+        private static BigDecimal given(Number bound) {
+            return bound instanceof BigDecimal decimal ? decimal : null;
+        }
+
         /**
          * The format of these options and refusals.
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
-         *         ({@link NumberGrammar.Builder#build()}), where a {@code double} bound is NaN or an infinity, where a
-         *         finite bound rounds to an infinity of the width, or where the bounds, once rounded to the width, admit
-         *         no value of it
+         *         ({@link NumberGrammar.Builder#build()}), where {@code min} and {@code exclusiveMin} are both given, or
+         *         {@code max} and {@code exclusiveMax}, where a {@code BigDecimal} bound has more than 1,024 digits or a
+         *         power of ten, its scale negated, outside -8,192 to 8,192, where a {@code double} bound is NaN or an
+         *         infinity, where a finite bound rounds to an infinity of the width, or where the bounds, once rounded to
+         *         the width, admit no value of it
          */
         public FloatFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
@@ -1347,6 +1354,19 @@ public final class FloatFormat {
             if (fractionDigits != null) {
                 grammar.maxFractionDigits(Formats.figure(fractionDigits, 0));
             }
+            if (min != null && exclusiveMin != null) {
+                throw new IllegalArgumentException("min " + min + " and exclusiveMin " + exclusiveMin
+                        + " are both set, and a lower bound is one or the other");
+            }
+            if (max != null && exclusiveMax != null) {
+                throw new IllegalArgumentException("max " + max + " and exclusiveMax " + exclusiveMax
+                        + " are both set, and an upper bound is one or the other");
+            }
+            // A bound past the size of a bound is refused, as every read's is, though it would round within the width.
+            NumberConstraints.requireWithinSize("min", given(min));
+            NumberConstraints.requireWithinSize("exclusiveMin", given(exclusiveMin));
+            NumberConstraints.requireWithinSize("max", given(max));
+            NumberConstraints.requireWithinSize("exclusiveMax", given(exclusiveMax));
             // The least and the greatest value of the type the bounds admit, each rounded to the type first.
             double least = Double.NEGATIVE_INFINITY;
             double greatest = Double.POSITIVE_INFINITY;
