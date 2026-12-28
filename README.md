@@ -564,13 +564,17 @@ An integer format reads no decimal, but with `allowIntegralDecimals`, and answer
 `allowSpecialValues` the grammar reads `.nan`, `.inf` and `.infinity`, and the read refuses each as `SPECIAL_VALUE` at the
 number's first character, where without it they are `NAN` and `INFINITY`. With `allowLeadingPoint`, `.5` is a decimal,
 refused `DECIMAL`, and `.5e1` read as 5 with `allowIntegralDecimals`; `refuseExponent` refuses `1e3` at the `e`; and
-`maxDecimalIntegerDigits` and `maxFractionDigits` bound the digits of a decimal the read takes. None changes a write,
-whose text has no point and no exponent. A decimal format reads no radix prefix and no special value. A float format
-allows NaN and the infinities apart: `allowNan` and `allowInfinity` both on are the grammar's `allowSpecialValues`. Each
-refuses what it leaves out as the grammar does with the switch off: with `allowNan` alone, `.inf` and `-.infinity` are
-refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is refused `NAN` at 0. An integer format and a decimal
-format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text that opens with `0x` after its sign is read as a
-`hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and `refuseExponent` does not refuse it.
+`maxDecimalIntegerDigits` and `maxFractionDigits` bound a decimal's digits with or without `allowIntegralDecimals`,
+judged before the decimal is refused as one. A point or an exponent's letter after more digits than
+`maxDecimalIntegerDigits` is the character refused: under 2, `123.5` and `123e5` are each `CHARACTER` at 3, where with
+no bound and no switch they are `DECIMAL`. Under a `maxFractionDigits` of 3, `1.2345` is `CHARACTER` at 5, the first
+digit past it. None changes a write, whose text has no point and no exponent. A decimal format reads no radix prefix and
+no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity` both on are the
+grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off: with `allowNan`
+alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is refused `NAN` at 0.
+An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text that opens with `0x`
+after its sign is read as a `hex-float`, and refused as one; a hex float's `p` is no decimal's exponent, and
+`refuseExponent` does not refuse it.
 
 A refusal names the bound as it was given, `EXCLUSIVE_MIN` where the option was `exclusiveMin`. A float format takes
 no step.
@@ -982,7 +986,7 @@ each is measured.
 | the same, a range | `BigInteger` (288) | 72: the range as a `String`, which `new BigInteger` takes | | 0 |
 | `parseBigDecimal`, an integer a `long` holds | `BigDecimal` (40) | 0 | | 0 |
 | `parseBigDecimal`, `-122.4194155`, whole or ranged | `BigDecimal` (40) | 40: the characters copied for the JDK's constructor, as `new BigDecimal(String)` copies them | | 0 |
-| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,808, refused by a constraint | 0 |
+| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,816, refused by a constraint | 0 |
 | `parseDouble` under bounds, the value not at a bound's `double` | `double` | 64, as without them | | |
 | `parseDouble` at a bound's `double`, or under a `multipleOf` | `double` | 184 and 456 in all: the 64, and the text's exact value to settle the verdict | | |
 | `parseBigInteger` under bounds, a value a `long` holds | `BigInteger` (64) | 0 | | |
@@ -992,7 +996,7 @@ each is measured.
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
-| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,904 for a text past the bound | |
+| `NumberGrammar.parse` | `NumberForm` | 160 | 2,880; 2,912 for a text past the bound | |
 | `parseHexFloat`, `-0x1.91eb851eb851fp1`, a whole `String` | `double` | 24: `Double.parseDouble`'s own | | 0 |
 | the same, a range | `double` | 88: the range as a `String`, and the 24 | | 0 |
 | `parseBinary32`, `-122.4194155`, a whole `String` | `float` | 304: `Float.parseFloat`'s own | | 0 |

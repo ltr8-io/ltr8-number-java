@@ -219,8 +219,10 @@ gains, loses and must change.
   reads, and refuses as syntax with a reason and an index: with `allowSpecialValues` a special value is
   `SPECIAL_VALUE` at the number's first character, where without it it is `NAN` or `INFINITY`; with
   `allowLeadingPoint` `.5` is `DECIMAL` at 0, and `.5e1` is 5 with `allowIntegralDecimals`; `refuseExponent` refuses
-  `1e3` `CHARACTER` at 1; the two bounds hold a decimal's digits, `CHARACTER` at the first past one. None changes a
-  write.
+  `1e3` `CHARACTER` at 1. The two bounds hold a decimal's digits with or without `allowIntegralDecimals`, judged
+  before the decimal is refused as `DECIMAL`: a point or an exponent's letter after more digits than
+  `maxDecimalIntegerDigits` is the character refused, so that under 2 `123.5` and `123e5` are each `CHARACTER` at 3,
+  and under a `maxFractionDigits` of 3 `1.2345` is `CHARACTER` at 5, the first digit past it. None changes a write.
 
 ## 1.0.0 - 2026-12-17
 

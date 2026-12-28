@@ -82,6 +82,23 @@ class IntegerFormatGrammarOptionsTest {
         assertEquals(42, special.readLong("42"));
     }
 
+    /** A leading point reads {@code .5}, and no special value: those are refused as with no switch at all. */
+    @Test
+    void aLeadingPointAloneReadsNoSpecialValue() {
+        IntegerFormat point = format(b -> b.allowLeadingPoint(true));
+        IntegerFormat integral = format(b -> b.allowLeadingPoint(true).allowIntegralDecimals(true));
+        for (IntegerFormat format : new IntegerFormat[] {point, integral}) {
+            syntax(Reason.NAN, 0, () -> format.readLong(".nan"));
+            syntax(Reason.NAN, 0, () -> format.readUnsignedLong(".nan"));
+            syntax(Reason.NAN, 0, () -> format.readBigInteger(".nan"));
+            syntax(Reason.INFINITY, 0, () -> format.readLong("-.inf"));
+            syntax(Reason.INFINITY, 0, () -> format.readUnsignedLong("-.inf"));
+            syntax(Reason.INFINITY, 0, () -> format.readBigInteger("-.inf"));
+            syntax(Reason.INFINITY, 0, () -> format.readBigInteger(".infinity"));
+            assertFalse(format.isValid(".nan"));
+        }
+    }
+
     @Test
     void anExponentIsRefusedAtItsE() {
         IntegerFormat integral = format(b -> b.allowIntegralDecimals(true));
@@ -106,6 +123,22 @@ class IntegerFormatGrammarOptionsTest {
         // Without integral decimals the bound is judged first, as the grammar's.
         syntax(Reason.CHARACTER, 3, () -> format(b -> b.maxFractionDigits(1)).readLong("1.00"));
         syntax(Reason.DECIMAL, 1, () -> format(b -> b.maxFractionDigits(1)).readLong("1.0"));
+        // A point or an exponent's letter after more digits than the integer part's bound is the character refused.
+        IntegerFormat two = format(b -> b.maxDecimalIntegerDigits(2));
+        IntegerFormat twoIntegral = format(b -> b.allowIntegralDecimals(true).maxDecimalIntegerDigits(2));
+        for (IntegerFormat bounded : new IntegerFormat[] {two, twoIntegral}) {
+            syntax(Reason.CHARACTER, 3, () -> bounded.readLong("123.5"));
+            syntax(Reason.CHARACTER, 3, () -> bounded.readBigInteger("123e5"));
+            syntax(Reason.CHARACTER, 3, () -> bounded.readUnsignedLong("123.5"));
+        }
+        // With no bound and no switch the same texts are decimals, refused for what they are.
+        syntax(Reason.DECIMAL, 3, () -> IntegerFormat.builder().build().readLong("123.5"));
+        syntax(Reason.DECIMAL, 3, () -> IntegerFormat.builder().build().readLong("123e5"));
+        assertEquals(123, two.readLong("123"), "an integer has no point, and is no decimal");
+        IntegerFormat three = format(b -> b.maxFractionDigits(3));
+        syntax(Reason.CHARACTER, 5, () -> three.readLong("1.2345"));
+        syntax(Reason.CHARACTER, 5, () -> format(b -> b.allowIntegralDecimals(true).maxFractionDigits(3))
+                .readLong("1.2345"));
         assertThrows(IllegalArgumentException.class, () -> format(b -> b.maxIntegerDigits(1)
                 .maxDecimalIntegerDigits(2)), "a bound above the one it narrows makes no grammar");
         assertThrows(IllegalArgumentException.class, () -> format(b -> b.maxFractionDigits(0)));

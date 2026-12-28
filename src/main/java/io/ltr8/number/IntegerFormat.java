@@ -1404,8 +1404,11 @@ public final class IntegerFormat {
         }
 
         /**
-         * As {@link NumberGrammar.Builder#maxDecimalIntegerDigits}: it bounds the digits before a decimal's point,
-         * which a read takes with {@link #allowIntegralDecimals} alone, and refuses no write, whose text has no point.
+         * As {@link NumberGrammar.Builder#maxDecimalIntegerDigits}: it bounds the digits before a decimal's point or
+         * exponent, with or without {@link #allowIntegralDecimals}, and is judged before a decimal is refused as one. A
+         * point or an exponent's letter after more digits than the bound is the character refused: under 2,
+         * {@code 123.5} and {@code 123e5} are each {@code CHARACTER} at 3, where with no bound and no switch they are
+         * {@code DECIMAL}. It refuses no write, whose text has no point.
          */
         public Builder maxDecimalIntegerDigits(long digits) {
             decimalIntegerDigits = digits;
@@ -1413,8 +1416,10 @@ public final class IntegerFormat {
         }
 
         /**
-         * As {@link NumberGrammar.Builder#maxFractionDigits}: it bounds the digits after a decimal's point, which a
-         * read takes with {@link #allowIntegralDecimals} alone, and refuses no write, whose text has no point.
+         * As {@link NumberGrammar.Builder#maxFractionDigits}: it bounds the digits after a decimal's point, with or
+         * without {@link #allowIntegralDecimals}, and is judged before a decimal is refused as one: the first digit past
+         * the bound is refused, so that under 3 {@code 1.2345} is {@code CHARACTER} at 5. It refuses no write, whose text
+         * has no point.
          */
         public Builder maxFractionDigits(long digits) {
             fractionDigits = digits;
