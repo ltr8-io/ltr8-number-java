@@ -425,14 +425,14 @@ public final class DecimalFormat {
     /** The write of {@code value} through {@code refusal}, into {@code sink}, or into nothing where it is null. */
     private void write(StringBuilder sink, BigDecimal value, Formats.Refusals refusal) {
         int precision = value.precision();
-        // Every text of the value writes each of its digits.
-        if (precision > grammar.maxLength) {
-            throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
-                    Formats.fewest(value));
-        }
         long scale = value.scale();
         if (value.signum() == 0) {
             scale = Math.max(0, Math.min(scale, -NumberParser.LEAST_EXPONENT));
+        }
+        // Every text of the value writes each of its digits.
+        if (precision > grammar.maxLength) {
+            throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
+                    NumberText.decimalLength(value.signum() < 0, precision, scale, grammar.exponentRefused));
         }
         NumberText text = NumberText.ofDecimal(value.signum() < 0, value.unscaledValue().abs().toString(), scale,
                 grammar.exponentRefused);
@@ -547,7 +547,7 @@ public final class DecimalFormat {
         /**
          * The exception for a text of {@code count} code points, which breaks {@code constraint},
          * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}. Of a
-         * value of more digits than the bound, whose text is not made, {@code count} is the fewest it would have.
+         * value of more digits than the bound, whose text is not made, {@code count} is still the text's, exactly.
          */
         RuntimeException length(DecimalFormat format, Constraint constraint, long count, long bound);
 

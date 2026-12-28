@@ -187,6 +187,17 @@ gains, loses and must change.
   and write of the format then refuses by the bounds. The formats' first form on `main` threw an
   `IllegalArgumentException` for them, "the bounds leave no integer between them"; a caller that counted on that
   refusal now gets a format.
+- Must change: a refused write's `length` is handed the count of code points of the text the write would have
+  written, exactly, where a value is too long for its text to be made: a `BigInteger` to `IntegerFormat`, a
+  numerator and denominator to `RationalFormat`, a `BigDecimal` to `DecimalFormat`, and two parts to `ComplexFormat`.
+  The formats' first form on `main` handed the fewest the text could have, from the value's bits or its precision, so
+  that under the default `maxLength` `IntegerFormat` handed 10^155 a count of 155 where its text is 156 code points,
+  and `DecimalFormat` handed a decimal of 129 digits and a scale of 1, whose text is 130 code points, its 129 digits.
+- Must change: `IntegerFormat`'s `readBigInteger` with `allowIntegralDecimals`, and the reads and the write of a text
+  that judge as it does, hand a caller's `length` a count of -1, none, where the text is within `maxLength` and its
+  integer written out is past it: `1e128` under the default. A text past the bound is handed its code points, as
+  before. The formats' first form on `main` handed the text's code points there too, a count within the bound it
+  broke. The library's own exception holds no count, and is unchanged.
 - **A break**: `build()` refuses a `min` set with an `exclusiveMin`, and a `max` with an `exclusiveMax`, with an
   `IllegalArgumentException`, in `IntegerFormat`, `DecimalFormat`, `FloatFormat` and `RationalFormat`, as 1.0.0's
   `NumberParser` did and the hub's suite has it (ltr8-io/ltr8-number#94). The formats' first form on `main` judged

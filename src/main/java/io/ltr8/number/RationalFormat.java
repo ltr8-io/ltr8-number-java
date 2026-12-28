@@ -503,7 +503,7 @@ public final class RationalFormat {
         // Past 4 bits a digit of the bound, either part alone has more digits than the bound.
         if (numerator.bitLength() > 4L * grammar.maxLength || denominator.bitLength() > 4L * grammar.maxLength) {
             throw Formats.refused(grammar, refusal, null, Formats.length(grammar, Long.MAX_VALUE),
-                    Formats.fewest(numerator) + 1 + Formats.fewest(denominator));
+                    Formats.characters(numerator) + 1 + Formats.characters(denominator));
         }
         String n = numerator.toString();
         String d = denominator.toString();
@@ -719,7 +719,7 @@ public final class RationalFormat {
         /**
          * The exception for a text of {@code count} code points, which breaks {@code constraint},
          * {@link Constraint#MIN_LENGTH} or {@link Constraint#MAX_LENGTH}, of the bound in force {@code bound}. Of
-         * parts too long for their digits to be made, {@code count} is the fewest the text would have.
+         * parts too long for their digits to be made, {@code count} is still the text's, exactly.
          */
         RuntimeException length(RationalFormat format, Constraint constraint, long count, long bound);
 
