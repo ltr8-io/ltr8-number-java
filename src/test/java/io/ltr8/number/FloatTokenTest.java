@@ -2,6 +2,7 @@ package io.ltr8.number;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,7 @@ class FloatTokenTest {
     @Test
     void aFloatIsWrittenAsTheTextThatReadsBackToIt() {
         assertEquals(".nan", NumberForms.floatToken(Float.NaN));
-        assertEquals("+.inf", NumberForms.floatToken(Float.POSITIVE_INFINITY));
+        assertEquals(".inf", NumberForms.floatToken(Float.POSITIVE_INFINITY));
         assertEquals("-.inf", NumberForms.floatToken(Float.NEGATIVE_INFINITY));
         assertEquals("0.1", NumberForms.floatToken(0.1f));
         assertEquals("3.4028235E38", NumberForms.floatToken(Float.MAX_VALUE));
@@ -26,6 +27,33 @@ class FloatTokenTest {
             assertEquals(Float.floatToIntBits(value),
                     Float.floatToIntBits(JSON.parseBinary32(NumberForms.floatToken(value))));
         }
+    }
+
+    /**
+     * The helper and {@link FloatFormat}'s write give one text of NaN and of each infinity, of a {@code Float}, a
+     * {@code Double} and a {@code BigDecimal} past the largest {@code double}, and a format that admits both special
+     * values and no plus sign reads each back (ltr8-io/ltr8-number#95).
+     */
+    @Test
+    void theSpecialValuesAreWrittenAsAFormatWritesThemAndReadBack() {
+        FloatFormat binary64 = FloatFormat.builder().allowNan(true).allowInfinity(true).build();
+        FloatFormat binary32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32).allowNan(true)
+                .allowInfinity(true).build();
+        for (double value : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            StringBuilder wide = new StringBuilder();
+            binary64.write(wide, value);
+            StringBuilder narrow = new StringBuilder();
+            binary32.write(narrow, (float) value);
+            String token = NumberForms.floatToken(value);
+            assertEquals(wide.toString(), token, "a Double " + value);
+            assertEquals(narrow.toString(), NumberForms.floatToken((float) value), "a Float " + value);
+            assertEquals(Double.doubleToLongBits(value), Double.doubleToLongBits(binary64.readDouble(token)), token);
+            assertEquals(Float.floatToIntBits((float) value), Float.floatToIntBits(binary32.readFloat(token)), token);
+        }
+        assertEquals(List.of(".nan", ".inf", "-.inf"), List.of(NumberForms.floatToken(Double.NaN),
+                NumberForms.floatToken(Double.POSITIVE_INFINITY), NumberForms.floatToken(Double.NEGATIVE_INFINITY)));
+        assertEquals(".inf", NumberForms.floatToken(new BigDecimal("1e400")));
+        assertEquals("-.inf", NumberForms.floatToken(new BigDecimal("-1e400")));
     }
 
     @Test

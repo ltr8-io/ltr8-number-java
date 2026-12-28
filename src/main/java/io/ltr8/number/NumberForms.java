@@ -84,15 +84,19 @@ public final class NumberForms {
 
     /**
      * A {@code float} or {@code double} as the text that reads back to it -- the grammar's own spellings for the
-     * three IEEE special values ({@code .nan}, {@code +.inf}, {@code -.inf}), which have no Java
+     * three IEEE special values ({@code .nan}, {@code .inf}, {@code -.inf}), which have no Java
      * counterpart: {@code Double#toString} prints {@code NaN}/{@code Infinity}/{@code -Infinity}, none of
      * which the grammar reads.
      *
      * <p>A {@code Float} and a {@code Double} are written exactly: the text, read to the same type, is the same value,
      * a NaN's bits aside. Any other {@code Number} is first narrowed by {@link Number#doubleValue()}, and nothing says
      * what that lost: the {@code Long} {@code 9007199254740993} is written {@code 9.007199254740992E15}, and a
-     * {@link BigDecimal} past the largest {@code double} is written {@code +.inf}. An integer or a {@code BigDecimal}
+     * {@link BigDecimal} past the largest {@code double} is written {@code .inf}. An integer or a {@code BigDecimal}
      * is written exactly by its own {@code toString}.
+     *
+     * <p>The special values are written as {@link FloatFormat} writes them, and each is read back by a grammar with
+     * {@code allowSpecialValues} and no other switch; 1.0.0 wrote the positive infinity {@code +.inf}, which needs
+     * {@code allowPlusSign} too (ltr8-io/ltr8-number#95).
      *
      * <p>A {@code Float} is formatted via {@link Float#toString()} directly rather than widened to
      * {@code double} first -- widening introduces noise digits {@code Double#toString} would then print
@@ -107,7 +111,7 @@ public final class NumberForms {
                 return ".nan";
             }
             if (Float.isInfinite(f)) {
-                return f > 0 ? "+.inf" : "-.inf";
+                return f > 0 ? ".inf" : "-.inf";
             }
             return Float.toString(f);
         }
@@ -116,7 +120,7 @@ public final class NumberForms {
             return ".nan";
         }
         if (Double.isInfinite(d)) {
-            return d > 0 ? "+.inf" : "-.inf";
+            return d > 0 ? ".inf" : "-.inf";
         }
         return Double.toString(d);
     }
