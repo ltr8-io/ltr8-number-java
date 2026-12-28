@@ -253,6 +253,68 @@ class LengthCountTest {
         }
     }
 
+    @Test
+    void aTextOfExactlyTheBoundIsWithinIt() {
+        for (long maxLength : new long[] {128, 9}) {
+            int bound = (int) maxLength;
+            // Of the bound's code points, and one past it, each an integer of more digits than the bound written out.
+            String at = "1e" + "9".repeat(bound - 2);
+            String past = "1e" + "9".repeat(bound - 1);
+            Handed handed = new Handed();
+            IntegerFormat format = integers(maxLength, handed);
+            for (String text : new String[] {at, past}) {
+                long count = text.equals(at) ? -1 : bound + 1;
+                String what = text.length() + " code points under " + bound;
+                String framed = "[" + text + "]";
+                assertEquals(count, read(handed, () -> format.readBigInteger(text)), what);
+                assertEquals(count, read(handed, () -> format.readBigInteger(framed, 1, framed.length() - 1)),
+                        what + ", of a range");
+                assertEquals(count, read(handed, () -> format.readString(text)), what + ", as text");
+                assertEquals(count, written(handed, sink -> {
+                    format.write(sink, text);
+                    return null;
+                }), what + ", written as given");
+                assertEquals(bound, handed.bound, what);
+            }
+        }
+    }
+
+    @Test
+    void anIntegerComponentsPartIsCountedPlain() {
+        Handed handed = new Handed();
+        ComplexFormat format = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER)
+                .writeRefusal(recording(ComplexFormat.WriteRefusal.class, handed)).build();
+        // Of 130 digits and a negative scale, written with its zeros: 133 digits, and +1i.
+        BigDecimal real = new BigDecimal(BigInteger.TEN.pow(129).add(BigInteger.ONE), -3);
+        assertEquals(136, written(handed, sink -> {
+            format.write(sink, real, BigDecimal.ONE);
+            return null;
+        }));
+        assertEquals(128, handed.bound);
+        assertEquals(136, real.toPlainString().length() + "+1i".length(), "the text written plain");
+    }
+
+    @Test
+    void theBoundsOfABitLengthHoldTheirMargin() {
+        // 325,147 times log10 2 is 97,879 and 1.6e-7: the least bit length where the upper bound without its margin
+        // miscounts.
+        BigInteger power = BigInteger.TEN.pow(97_879);
+        BigInteger[] values = {power, power.subtract(BigInteger.ONE), BigInteger.ONE.shiftLeft(325_147)
+                .subtract(BigInteger.ONE), BigInteger.ONE.shiftLeft(325_146)};
+        long[] counts = {97_880, 97_879, 97_880, 97_879};
+        for (int i = 0; i < values.length; i++) {
+            assertEquals(counts[i], values[i].toString().length());
+            assertEquals(counts[i], Formats.characters(values[i]), values[i].bitLength() + " bits");
+        }
+        // 4,481,281 times log10 2 is 1,349,000 less 9.2e-7: the least where the lower bound without its margin
+        // miscounts. Its text is held by the powers of ten either side, which cost less than the text.
+        BigInteger least = BigInteger.ONE.shiftLeft(4_481_281);
+        BigInteger below = BigInteger.TEN.pow(1_348_999);
+        assertTrue(least.compareTo(below) >= 0);
+        assertTrue(least.compareTo(below.multiply(BigInteger.TEN)) < 0);
+        assertEquals(1_349_000, Formats.characters(least), "4,481,282 bits");
+    }
+
     /** The count {@code read} hands its length refusal. */
     private static long read(Handed handed, Runnable read) {
         handed.method = null;
