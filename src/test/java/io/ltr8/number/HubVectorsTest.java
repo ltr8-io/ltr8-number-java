@@ -142,12 +142,46 @@ class HubVectorsTest {
         }
     }
 
-    /** A section of {@code readme}, from its heading of {@code level} to the next of that level or above, or "". */
-    static String section(String readme, String level, String title) {
-        int from = readme.indexOf("\n" + level + " " + title + "\n");
-        if (from < 0) {
-            return "";
+    /**
+     * The README's headings the reader reads a section under, its own and those {@link HubSuite} reads. Each is there
+     * once: a section absent would read as one of no rows, and a second would be read by no one, so either refuses the
+     * suite before any case is judged.
+     */
+    static final List<String> HEADINGS = List.of("## The limits", "### The length of a text", "## Writing",
+            "## The formats", "## The constraints no write breaks", "## The bounds of a text's exact value",
+            "## The capabilities", "## The writer's reasons", "## The writer's options");
+
+    /** Where {@code heading} is not a line of {@code readme} once, a fault of the suite or of the reader; or null. */
+    static String headingFault(String readme, String heading) {
+        String line = "\n" + heading + "\n";
+        int first = readme.indexOf(line);
+        if (first < 0) {
+            return "fault of the suite or of the reader: the README has no heading " + heading;
         }
+        if (readme.indexOf(line, first + 1) >= 0) {
+            return "fault of the suite or of the reader: the README has the heading " + heading + " twice";
+        }
+        return null;
+    }
+
+    /** Refuses a README any of whose {@link #HEADINGS} is absent or there twice. */
+    static void headings(String readme) {
+        List<String> faults = HEADINGS.stream().map(h -> headingFault(readme, h)).filter(f -> f != null).toList();
+        if (!faults.isEmpty()) {
+            throw new IllegalStateException(String.join("\n", faults));
+        }
+    }
+
+    /**
+     * A section of {@code readme}, from its heading of {@code level} to the next of that level or above. A heading
+     * absent or there twice is refused, as {@link #headings} refuses it.
+     */
+    static String section(String readme, String level, String title) {
+        String fault = headingFault(readme, level + " " + title);
+        if (fault != null) {
+            throw new IllegalStateException(fault);
+        }
+        int from = readme.indexOf("\n" + level + " " + title + "\n");
         int to = from + 1;
         while ((to = readme.indexOf("\n#", to + 1)) >= 0) {
             int depth = 0;
@@ -194,6 +228,13 @@ class HubVectorsTest {
         }
         return held;
     }
+
+    /**
+     * The bounds of a text's exact value, by the reader: each option a format judges on the exact value of the text
+     * read and not on the value it rounds to, which {@link ValueWrites} judges so and the README's section must name.
+     */
+    static final Map<String, Set<String>> EXACT_BOUNDS = Map.of("multiple_of",
+            java.util.Collections.unmodifiableSortedSet(new TreeSet<>(List.of("binary32", "binary64"))));
 
     private static final Pattern EXACT_ROW = Pattern.compile("(?m)^\\| `([a-z_]+)` \\| ([^|]*) \\|$");
 
@@ -330,9 +371,9 @@ class HubVectorsTest {
 
     /** What the reader counts over the suite at the pin, each by its name ({@link HubAnswers#tallies}). */
     static final Map<String, Integer> TALLIES = Map.ofEntries(
-            Map.entry("ComplexFormat asked", 1200),
+            Map.entry("ComplexFormat asked", 1206),
             Map.entry("ComplexFormat not asked: allow_radix_prefixes", 476),
-            Map.entry("ComplexFormat not asked: allow_special_values", 81),
+            Map.entry("ComplexFormat not asked: allow_special_values", 75),
             Map.entry("ComplexFormat not asked: max_decimal_integer_digits", 1),
             Map.entry("ComplexFormat not asked: max_fraction_digits", 1),
             Map.entry("ComplexFormat not asked: max_integer_digits", 1),
@@ -348,16 +389,16 @@ class HubVectorsTest {
             Map.entry("IntegerFormat asked", 2962),
             Map.entry("IntegerFormat held to the README's allowed difference", 24),
             Map.entry("IntegerFormat not asked: a bound with a fraction", 121),
-            Map.entry("RationalFormat asked", 451),
+            Map.entry("RationalFormat asked", 463),
             Map.entry("RationalFormat not asked: allow_leading_point", 530),
             Map.entry("RationalFormat not asked: allow_radix_prefixes", 4),
-            Map.entry("RationalFormat not asked: allow_special_values", 62),
+            Map.entry("RationalFormat not asked: allow_special_values", 56),
             Map.entry("RationalFormat not asked: max_decimal_integer_digits", 1),
             Map.entry("RationalFormat not asked: max_fraction_digits", 1),
             Map.entry("RationalFormat not asked: max_integer_digits", 1),
-            Map.entry("RationalFormat not asked: refuse_exponent", 252),
+            Map.entry("RationalFormat not asked: refuse_exponent", 246),
             Map.entry("again writes asked", 2720),
-            Map.entry("answers compared", 788_217),
+            Map.entry("answers compared", 789_255),
             Map.entry("binary32, accepted", 515),
             Map.entry("binary32, options", 125),
             Map.entry("binary32, refused for a constraint", 266),
@@ -453,7 +494,7 @@ class HubVectorsTest {
             Map.entry("unbounded write not asked: written breaks the default", 5),
             Map.entry("write asked: binary32", 338),
             Map.entry("write asked: binary64", 422),
-            Map.entry("write asked: complex", 335),
+            Map.entry("write asked: complex", 336),
             Map.entry("write asked: decimal", 397),
             Map.entry("write asked: rational", 21),
             Map.entry("write not asked: binary32, allow_radix_prefixes", 200),
@@ -463,7 +504,6 @@ class HubVectorsTest {
             Map.entry("write not asked: binary64, multiple_of", 47),
             Map.entry("write not asked: binary64, size", 31),
             Map.entry("write not asked: complex, allow_radix_prefixes", 176),
-            Map.entry("write not asked: complex, allow_special_values", 1),
             Map.entry("write not asked: decimal, allow_radix_prefixes", 236),
             Map.entry("write not asked: decimal, size", 29),
             Map.entry("write not asked: int64, a bound with a fraction", 10),
@@ -508,8 +548,9 @@ class HubVectorsTest {
         HubAnswers.tallies();
         HubAnswers.spellings();
         Forms.counted();
-        Map<String, Format> formats = formats(cases);
         String readme = readme(cases);
+        headings(readme);
+        Map<String, Format> formats = formats(cases);
         Set<String> writing = writing(readme);
         rules(cases);
         List<DynamicTest> tests = new ArrayList<>(HubSuite.tests(cases, HUB, formats, HubVectorsTest::marks, LACKS,
@@ -589,6 +630,10 @@ class HubVectorsTest {
         if (!noWriteBreaks(readme).equals(NO_WRITE_BREAKS)) {
             faults.add("fault of the suite or of the reader: the README's constraints no write breaks are "
                     + noWriteBreaks(readme) + ", and the reader's " + new TreeMap<>(NO_WRITE_BREAKS));
+        }
+        if (!exactBounds(readme).equals(EXACT_BOUNDS)) {
+            faults.add("fault of the suite or of the reader: the README's bounds of a text's exact value are "
+                    + exactBounds(readme) + ", and the reader's " + new TreeMap<>(EXACT_BOUNDS));
         }
         return faults;
     }
@@ -1005,12 +1050,19 @@ class HubVectorsTest {
         }
     }
 
-    /** The options of the case a format's builder has no option for, but those it reads as with none. */
+    /**
+     * The options of the case a format's builder has no option for, but those it reads as with none: a switch given
+     * {@code false}, which the README says is the same as one not given, and {@code asNone} unless the options are
+     * refused.
+     */
     static String lacking(Case c, Set<String> takes, Set<String> asNone) {
         if (c.options() == null) {
             return null;
         }
         for (String option : new TreeSet<>(c.options().keySet())) {
+            if (SWITCHES.contains(option) && Boolean.FALSE.equals(c.option(option))) {
+                continue;
+            }
             if (!takes.contains(option) && !(asNone.contains(option) && !refusesOptions(c))) {
                 return option;
             }

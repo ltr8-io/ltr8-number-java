@@ -847,6 +847,74 @@ class HubRunnerTest {
                 + " and the reader's {refuse_overflow=[binary32, binary64]}"), failed.toString());
     }
 
+    /**
+     * Each heading the reader reads a section under, absent from the README or there twice with its section, refuses
+     * the suite through the entry point before a case is judged; a section read twice would be read by no one.
+     */
+    @Test
+    void aHeadingTheReaderReadsAbsentOrTwiceRefusesTheSuiteThroughTheEntryPoint(@TempDir Path dir) throws Throwable {
+        String pin = HubVectorsTest.readme(CASES);
+        int planted = 0;
+        for (String heading : HubVectorsTest.HEADINGS) {
+            String line = "\n" + heading + "\n";
+            assertNull(HubVectorsTest.headingFault(pin, heading), heading);
+            int space = heading.indexOf(' ');
+            String section = HubVectorsTest.section(pin, heading.substring(0, space), heading.substring(space + 1));
+            Path twice = copy(dir.resolve("twice-" + planted), r -> r + section);
+            Path absent = copy(dir.resolve("absent-" + planted++), r -> r.replace(line, "\n"));
+            IllegalStateException doubled = assertThrows(IllegalStateException.class,
+                    () -> run(twice, HubVectorsTest.TALLIES, () -> {
+                    }), heading);
+            // A section doubled doubles the headings within it, each refused.
+            assertTrue(List.of(doubled.getMessage().split("\n")).contains("fault of the suite or of the reader: the"
+                    + " README has the heading " + heading + " twice"), doubled.getMessage());
+            IllegalStateException missing = assertThrows(IllegalStateException.class,
+                    () -> run(absent, HubVectorsTest.TALLIES, () -> {
+                    }), heading);
+            assertEquals("fault of the suite or of the reader: the README has no heading " + heading,
+                    missing.getMessage());
+            assertThrows(IllegalStateException.class, () -> HubVectorsTest.section(Files.readString(twice.resolve(
+                    "README.md"), StandardCharsets.UTF_8), heading.substring(0, space), heading.substring(space + 1)));
+        }
+        assertEquals(9, planted);
+    }
+
+    /** A row added to the README's constraints no write breaks fails through the entry point, as a row dropped does. */
+    @Test
+    void aConstraintNoWriteBreaksAddedToTheReadmeFailsThroughTheEntryPoint(@TempDir Path dir) throws Throwable {
+        String row = "| `refuse_overflow` | `binary64`, `binary32` | a finite float's";
+        Map<String, String> failed = run(copy(dir, r -> r.replace("\n" + row, "\n| `max` | `binary64` | planted |\n"
+                + row)), HubVectorsTest.TALLIES, () -> {
+                });
+        assertEquals(Set.of(HubVectorsTest.README_TEST), failed.keySet());
+        assertTrue(failed.get(HubVectorsTest.README_TEST).contains("the README's constraints no write breaks are"
+                + " {max=[binary64], refuse_overflow=[binary32, binary64]}, and the reader's"
+                + " {refuse_overflow=[binary32, binary64]}"), failed.toString());
+    }
+
+    /**
+     * The README's bounds of a text's exact value are the reader's: a row added, or a format dropped from a row, fails
+     * through the entry point.
+     */
+    @Test
+    void aBoundOfATextsExactValueAddedOrDroppedInTheReadmeFailsThroughTheEntryPoint(@TempDir Path dir)
+            throws Throwable {
+        String row = "| `multiple_of` | `binary64`, `binary32` |\n";
+        Map<String, String> added = run(copy(dir.resolve("added"), r -> r.replace(row, row
+                + "| `max` | `binary64` |\n")), HubVectorsTest.TALLIES, () -> {
+                });
+        assertTrue(added.containsKey(HubVectorsTest.README_TEST), added.toString());
+        assertTrue(added.get(HubVectorsTest.README_TEST).contains("the README's bounds of a text's exact value are"
+                + " {max=[binary64], multiple_of=[binary32, binary64]}, and the reader's"
+                + " {multiple_of=[binary32, binary64]}"), added.toString());
+        Map<String, String> dropped = run(copy(dir.resolve("dropped"), r -> r.replace(row,
+                "| `multiple_of` | `binary64` |\n")), HubVectorsTest.TALLIES, () -> {
+                });
+        assertTrue(dropped.containsKey(HubVectorsTest.README_TEST), dropped.toString());
+        assertTrue(dropped.get(HubVectorsTest.README_TEST).contains("the README's bounds of a text's exact value are"
+                + " {multiple_of=[binary64]}, and the reader's {multiple_of=[binary32, binary64]}"), dropped.toString());
+    }
+
     @Test
     void aLimitOrTheDefaultLengthMovedInTheReadmeFailsThroughTheEntryPoint(@TempDir Path dir) throws Throwable {
         Map<String, String> failed = run(copy(dir, r -> r.replace("| `RANGE` | `int64` |", "| `RANGE` | `int32` |")
