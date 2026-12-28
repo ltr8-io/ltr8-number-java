@@ -28,12 +28,10 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
- * Reads the hub's conformance suite, {@code .suite/cases/} at the hub commit {@code SUITE_PIN} names, as the contract
- * in its {@code README.md} says, and judges every case with the library's own {@link Judge}. This holds what every
- * hub's suite shares; what a format reads, writes and refuses is the library's test's.
- *
- * <p>The suite is never skipped: a run without it, or with it at another commit, fails and says to run
- * {@code scripts/fetch-suite.sh}, since a skipped suite reads as a passing one.
+ * Reads the hub's conformance suite from {@code .suite/cases/}, the hub's {@code conformance/cases/} at the commit
+ * {@code SUITE_PIN} names, as the contract in its {@code README.md} says, and judges every case with the port's own
+ * {@link Judge}. This holds what every hub's suite shares; what a format reads, writes and refuses is the port's
+ * test's.
  *
  * <p>Each file of the suite is one test, which fails naming every case of it that failed and every fault of its shape,
  * and a last test gives the totals: a test a case would make thousands of tests and a report in which a failure is
@@ -42,7 +40,20 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 public final class HubSuite {
 
     /** The versions of the case format this reader reads. */
-    public static final Set<Integer> READS = Set.of(2);
+    public static final Set<Integer> READS = Set.of(3);
+
+    /**
+     * The capabilities of an answer: a port that declares one is held to less of a refused write's answer, or of a
+     * length's, and skips no case for it.
+     */
+    public static final Set<String> ANSWERS = Set.of("write_reasons", "count");
+
+    /** The constraints that bound a length, beside which, and beside no other, a refusal holds its {@code count}. */
+    public static final Set<String> LENGTHS = Set.of("min_length", "max_length", "length");
+
+    // Gradle runs the tests in the project's directory, which holds SUITE_PIN and .suite/.
+    private static final Path ROOT = Path.of("").toAbsolutePath();
+    private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}");
 
     private static final Pattern VERSION =
             Pattern.compile("^The cases are written to version ([0-9]+) of the case format\\.$", Pattern.MULTILINE);
@@ -57,32 +68,61 @@ public final class HubSuite {
     }
 
     /**
-     * What a hub's README lists for a format, which a case naming anything else breaches: each reason, read or
-     * written, with whether it names an index where a text is read; the constraints, those that are no option being
-     * rules of the format's parser; and, of the options, those in force by default: the limits on a length, and a
-     * float's {@code refuse_overflow} where no infinity is read. A case may refuse a text for such an option without
-     * setting it. {@code writes} is whether the format writes: where it does, every text
-     * accepted has its {@code written}, and where it does not, none has.
+     * What a hub's README lists for a format, which a case naming anything else breaches: each reason of a read, with
+     * whether it names an index; the constraints, those that are no option being rules of the format's reads; and, of
+     * the options, the limits on a length that have a default. A case may refuse a text for such a limit without
+     * setting it. {@code writerReasons} are the rows of the README's The writer's reasons that name the format, a
+     * reason of a read too or not, which only a {@code value} may be refused for where it is no reason of a read; and
+     * {@code writerOptions} the rows of The writer's options that name it, the options a {@code value} may hold and
+     * mark no capability. {@code writes} is whether the format writes: where it does, every text accepted has its
+     * {@code written}, and where it does not, none has. {@code twoUnits} maps each length of two units, which the README
+     * says counts the text in one read and the value in another, to its default: a read's refusal for one holds the
+     * text's count where the text breaks the bound, and none where it is within it.
      */
     public record Format(Set<String> options, Map<String, Boolean> reasons, Set<String> constraints,
-                         Set<String> limits, boolean whether, boolean writes) {
+                         Set<String> limits, Set<String> writerReasons, Set<String> writerOptions, boolean whether,
+                         boolean writes, Map<String, Long> twoUnits) {
 
         public Format(Set<String> options, Map<String, Boolean> reasons, Set<String> constraints) {
             this(options, reasons, constraints, Set.of());
         }
 
         public Format(Set<String> options, Map<String, Boolean> reasons, Set<String> constraints, Set<String> limits) {
-            this(options, reasons, constraints, limits, false, true);
+            this(options, reasons, constraints, limits, Set.of(), Set.of(), false, true, Map.of());
         }
 
         /** A format that answers only whether a text is of it: {@code accepted} is a boolean, and only options refuse. */
         public static Format whether(Set<String> options) {
-            return new Format(options, Map.of(), Set.of(), Set.of(), true, false);
+            return new Format(options, Map.of(), Set.of(), Set.of(), Set.of(), Set.of(), true, false, Map.of());
         }
 
         /** This format, which writes nothing. */
         public Format writingNothing() {
-            return new Format(options, reasons, constraints, limits, whether, false);
+            return new Format(options, reasons, constraints, limits, writerReasons, writerOptions, whether, false,
+                    twoUnits);
+        }
+
+        /** This format, which writes where {@code writes} says, every text it accepts then holding its written. */
+        public Format writing(boolean writes) {
+            return new Format(options, reasons, constraints, limits, writerReasons, writerOptions, whether, writes,
+                    twoUnits);
+        }
+
+        /** This format, with its writer's reasons and its writer's options. */
+        public Format writer(Set<String> written, Set<String> taken) {
+            return new Format(options, reasons, constraints, limits, Set.copyOf(written), Set.copyOf(taken), whether,
+                    writes, twoUnits);
+        }
+
+        /** This format, whose lengths of two units are {@code twoUnits}, each with its default. */
+        public Format twoUnits(Map<String, Long> twoUnits) {
+            return new Format(options, reasons, constraints, limits, writerReasons, writerOptions, whether, writes,
+                    Map.copyOf(twoUnits));
+        }
+
+        /** Whether {@code reason} is one of the format's: of a read, or of its writer. */
+        public boolean hasReason(String reason) {
+            return reasons.containsKey(reason) || writerReasons.contains(reason);
         }
     }
 
@@ -90,8 +130,21 @@ public final class HubSuite {
     public record Counts(int run, Map<String, Integer> skipped) {
     }
 
-    /** A refusal: exactly one of a reason, with an index or none, a constraint, and the options. */
-    public record Refusal(String reason, Integer index, String constraint, boolean options) {
+    /**
+     * A refusal: exactly one of a reason, with an index or none, a constraint, and the options; and beside a
+     * constraint that bounds a length, {@code count}, the count the bound was held to, null beside any other. A
+     * port's refusal for a length holds its {@code bound} too, the figure the length was held to; a case's holds none,
+     * since a case states it by its options or the default.
+     */
+    public record Refusal(String reason, Integer index, String constraint, boolean options, Long count, Long bound) {
+
+        public Refusal(String reason, Integer index, String constraint, boolean options) {
+            this(reason, index, constraint, options, null, null);
+        }
+
+        public Refusal(String reason, Integer index, String constraint, boolean options, Long count) {
+            this(reason, index, constraint, options, count, null);
+        }
     }
 
     /**
@@ -135,7 +188,7 @@ public final class HubSuite {
         }
     }
 
-    /** Judges one case against the module, answering what differed, empty where the case holds. */
+    /** Judges one case against the port, answering what differed, empty where the case holds. */
     @FunctionalInterface
     public interface Judge {
         List<String> judge(Case c);
@@ -159,10 +212,10 @@ public final class HubSuite {
         }
     }
 
-    private record Marked(Case c, List<String> marks) {
+    record Marked(Case c, List<String> marks) {
     }
 
-    private record SuiteFile(String name, List<String> faults, List<Marked> cases) {
+    record SuiteFile(String name, List<String> faults, List<Marked> cases) {
     }
 
     private static final class Totals {
@@ -177,7 +230,8 @@ public final class HubSuite {
     /**
      * The tests of every file of {@code hub}'s suite, each case judged by {@code judge} but those a capability in
      * {@code lacks} marks, which are skipped, and a last test of the totals. {@code lacks} is the port's declarations,
-     * which the hub's {@code docs/differences.md} states.
+     * which the hub's {@code docs/differences.md} states. Fails, and never skips, where {@code .suite/} does not hold
+     * the suite at the commit {@code SUITE_PIN} names.
      *
      * <p>{@code counts} is what the suite at the pin comes to, so that a case lost on its way to the judge fails.
      */
@@ -192,8 +246,16 @@ public final class HubSuite {
      */
     public static List<DynamicTest> tests(String hub, Map<String, Format> formats, Function<Case, List<String>> marks,
                                           Set<String> lacks, Counts counts, Judge judge) {
+        return tests(casesDirectory(), hub, formats, marks, lacks, counts, judge);
+    }
+
+    /**
+     * As the suite's tests, of the suite in {@code cases}: {@link #casesDirectory()} for the suite at the pin, and a
+     * planted one for the reader's own tests.
+     */
+    public static List<DynamicTest> tests(Path cases, String hub, Map<String, Format> formats,
+                                   Function<Case, List<String>> marks, Set<String> lacks, Counts counts, Judge judge) {
         long start = System.nanoTime();
-        Path cases = casesDirectory(hub);
         String refused = version(cases);
         if (refused != null) {
             return List.of(dynamicTest(hub + "'s suite", () -> fail(refused)));
@@ -204,7 +266,7 @@ public final class HubSuite {
         List<Path> files = suiteFiles(cases);
         List<String> faults = new ArrayList<>();
         int irregular = 0;
-        Set<String> marked = new TreeSet<>();
+        Map<String, Integer> marked = new TreeMap<>();
         for (Path path : files) {
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                 faults.add("fault of the suite: " + path.getFileName()
@@ -213,15 +275,17 @@ public final class HubSuite {
                 continue;
             }
             SuiteFile file = read(path, formats, marks, ids);
-            file.cases().forEach(m -> marked.addAll(m.marks()));
+            file.cases().forEach(m -> m.marks().forEach(mark -> marked.merge(mark, 1, Integer::sum)));
             tests.add(dynamicTest(file.name(), () -> run(file, lacks, judge, totals)));
         }
         for (String capability : new TreeSet<>(lacks)) {
-            if (!marked.contains(capability)) {
+            if (!marked.containsKey(capability) && !ANSWERS.contains(capability)) {
                 faults.add("fault of the reader: the port declares it lacks " + capability
                         + ", which marks no case of the suite");
             }
         }
+        faults.addAll(capabilities(cases, marked));
+        faults.addAll(writers(cases, formats));
         int expected = files.size() - irregular;
         tests.add(dynamicTest(hub + "'s suite", () -> {
             String report = hub + "'s suite at " + cases + ": " + totals.files + " files, "
@@ -245,35 +309,49 @@ public final class HubSuite {
     }
 
     /**
-     * {@code .suite/cases/} of the working directory, which Gradle sets to the project's, where {@code .suite/PIN}
-     * holds the commit {@code SUITE_PIN} names.
+     * The suite's directory, after checking that {@code .suite/} holds the suite at the commit {@code SUITE_PIN} names.
+     * It never looks elsewhere: a suite from any other place or commit is no claim about this port.
      */
-    static Path casesDirectory(String hub) {
-        Path root = Path.of("").toAbsolutePath();
-        Path cases = root.resolve(".suite").resolve("cases");
-        String fetch = ": run scripts/fetch-suite.sh";
-        String pin = firstLine(root.resolve("SUITE_PIN"));
-        if (pin == null) {
-            fail(root + " holds no SUITE_PIN naming the commit of " + hub + "'s suite");
+    public static Path casesDirectory() {
+        Path pinFile = ROOT.resolve("SUITE_PIN");
+        if (!Files.isRegularFile(pinFile)) {
+            fail("there is no SUITE_PIN in " + ROOT + ": the tests run in the repository's root");
         }
+        String pin = commitIn(pinFile, "SUITE_PIN");
+        Path suite = ROOT.resolve(".suite");
+        if (!Files.isDirectory(suite)) {
+            fail(".suite/ is absent: run scripts/fetch-suite.sh, which fetches the conformance suite at " + pin
+                    + ", the commit SUITE_PIN names");
+        }
+        Path fetched = suite.resolve("PIN");
+        if (!Files.isRegularFile(fetched)) {
+            fail(".suite/PIN is absent: remove .suite/ and run scripts/fetch-suite.sh");
+        }
+        String held = commitIn(fetched, ".suite/PIN");
+        if (!held.equals(pin)) {
+            fail(".suite/ holds the conformance suite at " + held + ", and SUITE_PIN names " + pin
+                    + ": run scripts/fetch-suite.sh");
+        }
+        Path cases = suite.resolve("cases");
         if (!Files.isDirectory(cases)) {
-            fail(hub + "'s suite is not at " + cases + fetch);
-        }
-        String fetched = firstLine(root.resolve(".suite").resolve("PIN"));
-        if (!pin.equals(fetched)) {
-            fail(hub + "'s suite at " + cases + " is of " + (fetched == null ? "no stated commit" : fetched)
-                    + ", and SUITE_PIN names " + pin + fetch);
+            fail(".suite/cases/ is absent: remove .suite/ and run scripts/fetch-suite.sh");
         }
         return cases;
     }
 
-    private static String firstLine(Path file) {
+    /** The one commit {@code file} holds, a line of 40 lower-case hexadecimal digits. */
+    private static String commitIn(Path file, String name) {
+        String text;
         try {
-            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
-            return lines.isEmpty() || lines.get(0).isBlank() ? null : lines.get(0).strip();
+            text = Files.readString(file, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            return null;
+            throw new UncheckedIOException(e);
         }
+        String commit = text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
+        if (!COMMIT.matcher(commit).matches()) {
+            fail(name + " does not hold one commit, a line of 40 lower-case hexadecimal digits");
+        }
+        return commit;
     }
 
     /**
@@ -297,6 +375,127 @@ public final class HubSuite {
         int found = Integer.parseInt(stated.group(1));
         return READS.contains(found) ? null : "fault of the suite: it is written to version " + found
                 + " of the case format; this reader reads version " + reads();
+    }
+
+    /**
+     * Where the README's table under {@code ## The capabilities} and the cases this reader marks part: each row's
+     * capability and the number of cases it marks, against the marks the reader counts, both ways. The two
+     * capabilities of an answer have their rows at 0 where no case marks one. A difference is the suite's or the
+     * reader's, and fails the reader either way.
+     */
+    static List<String> capabilities(Path cases, Map<String, Integer> marked) {
+        String readme;
+        try {
+            readme = Files.readString(cases.resolve("README.md"), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        int from = readme.indexOf("\n## The capabilities\n");
+        if (from < 0) {
+            return List.of("fault of the suite: its README has no section The capabilities");
+        }
+        int to = readme.indexOf("\n## ", from + 1);
+        Matcher row = Pattern.compile("(?m)^\\| `([a-z_A-Z0-9]+)` \\| ([0-9,]+) \\|")
+                .matcher(to < 0 ? readme.substring(from) : readme.substring(from, to));
+        Map<String, Integer> listed = new TreeMap<>();
+        while (row.find()) {
+            listed.put(row.group(1), Integer.parseInt(row.group(2).replace(",", "")));
+        }
+        List<String> faults = new ArrayList<>();
+        for (String answer : new TreeSet<>(ANSWERS)) {
+            if (!listed.containsKey(answer)) {
+                faults.add("fault of the suite: its README's capabilities have no row of " + answer);
+            }
+        }
+        Set<String> names = new TreeSet<>(listed.keySet());
+        names.addAll(marked.keySet());
+        for (String name : names) {
+            int stated = listed.getOrDefault(name, -1);
+            int counted = marked.getOrDefault(name, 0);
+            if (stated != counted && !(stated == -1 && counted == 0)) {
+                faults.add("fault of the suite or of the reader: the README's capabilities "
+                        + (stated < 0 ? "have no row of " + name : "say " + name + " marks " + stated + " cases")
+                        + ", and the reader marks " + counted);
+            }
+        }
+        return faults;
+    }
+
+    /**
+     * Where the README's tables under {@code ## The writer's reasons} and {@code ## The writer's options} and the
+     * formats' {@link Format#writerReasons} and {@link Format#writerOptions} part, both ways: each row's reason or
+     * option and the formats its second cell names in backquotes. A section may say instead that there is none, in the
+     * contract's words. A difference fails the reader as a fault of the suite or of the reader, since the reader's
+     * lists decide which cases mark a capability.
+     */
+    static List<String> writers(Path cases, Map<String, Format> formats) {
+        String readme;
+        try {
+            readme = Files.readString(cases.resolve("README.md"), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<String> faults = new ArrayList<>();
+        Map<String, Set<String>> reasons = table(readme, "The writer's reasons",
+                "No format of this library has a writer's reason.", "[A-Z_0-9]+", faults);
+        Map<String, Set<String>> options = table(readme, "The writer's options",
+                "No option of this library is a writer's.", "[a-z_0-9]+", faults);
+        for (String name : new TreeSet<>(formats.keySet())) {
+            Format format = formats.get(name);
+            Set<String> listedReasons = rows(reasons, name);
+            if (!listedReasons.equals(new TreeSet<>(format.writerReasons()))) {
+                faults.add("fault of the suite or of the reader: the README's writer's reasons of " + name + " are "
+                        + listedReasons + ", and the reader's are " + new TreeSet<>(format.writerReasons()));
+            }
+            Set<String> listedOptions = rows(options, name);
+            if (!listedOptions.equals(new TreeSet<>(format.writerOptions()))) {
+                faults.add("fault of the suite or of the reader: the README's writer's options of " + name + " are "
+                        + listedOptions + ", and the reader's are " + new TreeSet<>(format.writerOptions()));
+            }
+        }
+        for (Map<String, Set<String>> table : List.of(reasons, options)) {
+            table.values().stream().flatMap(Set::stream).filter(f -> !formats.containsKey(f)).distinct().sorted()
+                    .forEach(f -> faults.add("fault of the suite: the README's writer's tables name " + f
+                            + ", which is none of its formats"));
+        }
+        return faults;
+    }
+
+    /** The rows of a section's table, each name with the formats its second cell names; empty where it says none. */
+    private static Map<String, Set<String>> table(String readme, String section, String none, String name,
+                                                  List<String> faults) {
+        int from = readme.indexOf("\n## " + section + "\n");
+        if (from < 0) {
+            faults.add("fault of the suite: its README has no section " + section);
+            return Map.of();
+        }
+        int to = readme.indexOf("\n## ", from + 1);
+        String body = to < 0 ? readme.substring(from) : readme.substring(from, to);
+        Matcher row = Pattern.compile("(?m)^\\| `(" + name + ")` \\| ([^|]*) \\|").matcher(body);
+        Map<String, Set<String>> rows = new TreeMap<>();
+        while (row.find()) {
+            Matcher named = Pattern.compile("`([a-z0-9-]+)`").matcher(row.group(2));
+            Set<String> of = new TreeSet<>();
+            while (named.find()) {
+                of.add(named.group(1));
+            }
+            rows.put(row.group(1), of);
+        }
+        if (rows.isEmpty() != body.contains("\n" + none + "\n")) {
+            faults.add("fault of the suite: its README's section " + section + " has " + (rows.isEmpty()
+                    ? "no row and does not say " + none : "rows and says " + none));
+        }
+        return rows;
+    }
+
+    private static Set<String> rows(Map<String, Set<String>> table, String format) {
+        Set<String> names = new TreeSet<>();
+        table.forEach((name, of) -> {
+            if (of.contains(format)) {
+                names.add(name);
+            }
+        });
+        return names;
     }
 
     private static String reads() {
@@ -323,7 +522,7 @@ public final class HubSuite {
         int passed = 0;
         int run = 0;
         for (Marked m : file.cases()) {
-            List<String> lacked = m.marks().stream().filter(lacks::contains).toList();
+            List<String> lacked = m.marks().stream().filter(lacks::contains).filter(n -> !ANSWERS.contains(n)).toList();
             if (!lacked.isEmpty()) {
                 lacked.forEach(capability -> skipped.merge(capability, 1, Integer::sum));
                 continue;
@@ -370,9 +569,22 @@ public final class HubSuite {
                 + (skipped.isEmpty() ? "" : " " + skipped) + ", " + failed + " failed, " + faults + " faults";
     }
 
+    /**
+     * Every case of the suite in {@code cases} that has no fault, in the files' order, for the reader's own tests, which
+     * plant wrong answers in the judging of real cases.
+     */
+    public static List<Case> cases(Path cases, Map<String, Format> formats) {
+        List<Case> read = new ArrayList<>();
+        Map<String, String> ids = new HashMap<>();
+        for (Path path : suiteFiles(cases)) {
+            read(path, formats, c -> List.of(), ids).cases().forEach(m -> read.add(m.c()));
+        }
+        return read;
+    }
+
     // Reading the shape of a file
 
-    private static SuiteFile read(Path path, Map<String, Format> formats, Function<Case, List<String>> marks,
+    static SuiteFile read(Path path, Map<String, Format> formats, Function<Case, List<String>> marks,
                                   Map<String, String> ids) {
         String name = path.getFileName().toString();
         List<String> faults = new ArrayList<>();
@@ -506,6 +718,21 @@ public final class HubSuite {
         if (refused != null && refused.options() != subjects.isEmpty()) {
             faults.add(where + ": options are refused exactly in a case of no input, octets or value");
         }
+        // An index counts the code points of the text, or its octets, and the end of the text is its length.
+        long end = input != null ? input.codePointCount(0, input.length()) : octets != null ? octets.length : -1;
+        if (refused != null && input != null && refused.constraint() != null
+                && format.twoUnits().containsKey(refused.constraint())) {
+            Object set = options == null ? null : options.get(refused.constraint());
+            long bound = set instanceof BigInteger n ? n.longValue() : format.twoUnits().get(refused.constraint());
+            if (refused.count() == null ? end > bound : end <= bound || refused.count() != end) {
+                faults.add(where + ": its text of " + end + " code points " + (end > bound ? "breaks" : "is within")
+                        + " the bound " + bound + " of " + refused.constraint() + ", a length of two units, and its"
+                        + " refusal holds " + (refused.count() == null ? "no count" : "the count " + refused.count()));
+            }
+        }
+        if (refused != null && refused.index() != null && end >= 0 && refused.index() > end) {
+            faults.add(where + ": its index " + refused.index() + " is past the end of its text, of length " + end);
+        }
         String written = object.containsKey("written") ? text(object.get("written"), where + ": its written", faults)
                 : null;
         Object subject = texts(object.get("value"), where + ": its value", codePoints, faults);
@@ -530,8 +757,20 @@ public final class HubSuite {
         if (codePoints[0] || object.get("input") instanceof List<?> || object.get("written") instanceof List<?>) {
             marks.add("lone_surrogates");
         }
-        if (object.containsKey("value") && refused != null && refused.reason() != null) {
+        // Only a writer's reason marks a capability: a value refused for a reason of a read alone marks none.
+        if (object.containsKey("value") && refused != null && refused.reason() != null
+                && format.writerReasons().contains(refused.reason())) {
             marks.add(refused.reason());
+        }
+        if (object.containsKey("value") && options != null
+                && !format.writerOptions().containsAll(options.keySet())) {
+            marks.add("write_options");
+        }
+        if (object.containsKey("value") && refused != null) {
+            marks.add("write_reasons");
+        }
+        if (refused != null && refused.count() != null) {
+            marks.add("count");
         }
         marks.addAll(hubMarks.apply(c));
         return new Marked(c, List.copyOf(marks));
@@ -575,15 +814,19 @@ public final class HubSuite {
             faults.add(where + " is " + kind(value) + ", not an object");
             return null;
         }
-        keys(object, Set.of(), Set.of("reason", "index", "constraint", "options"), where, faults);
+        keys(object, Set.of(), Set.of("reason", "index", "constraint", "count", "options"), where, faults);
+        if (object.containsKey("count") && !(object.get("constraint") instanceof String c && LENGTHS.contains(c))) {
+            faults.add(where + " holds a count beside no constraint that bounds a length");
+            return null;
+        }
         if (object.get("reason") instanceof String reason) {
-            Boolean indexed = format.reasons().get(reason);
-            if (indexed == null) {
-                faults.add(where + ": its format has no reason \"" + reason + "\"");
+            if (!(written ? format.hasReason(reason) : format.reasons().containsKey(reason))) {
+                faults.add(where + (format.hasReason(reason) ? ": the reason \"" + reason + "\" is a writer's alone,"
+                        + " beside a text read" : ": its format has no reason \"" + reason + "\""));
                 return null;
             }
-            // A value has no position, so a writer's refusal names none whatever the reason names when read.
-            indexed &= !written;
+            // A value has no position, so a write's refusal names none whatever the reason names when read.
+            boolean indexed = !written && format.reasons().get(reason);
             Object index = object.get("index");
             if (indexed != (index != null) || object.size() != (indexed ? 2 : 1)) {
                 faults.add(where + ": the reason " + reason + " names " + (indexed ? "an index" : "no index")
@@ -596,8 +839,11 @@ public final class HubSuite {
             }
             return new Refusal(reason, index == null ? null : ((BigInteger) index).intValueExact(), null, false);
         }
-        if (object.get("constraint") instanceof String constraint && object.size() == 1) {
-            // A constraint that is no option of the format is a rule its parser holds every value to, and an option the
+        if (object.get("constraint") instanceof String constraint
+                && object.size() == (object.containsKey("count") ? 2 : 1)
+                && (object.containsKey("count") || !LENGTHS.contains(constraint)
+                        || !written && format.twoUnits().containsKey(constraint))) {
+            // A constraint that is no option of the format is a rule its reads hold every value to, and an option the
             // case does not set is broken only where it has a default.
             boolean option = format.options().contains(constraint);
             boolean set = options != null && options.containsKey(constraint);
@@ -606,7 +852,25 @@ public final class HubSuite {
                         + " held by default, nor a rule of its format");
                 return null;
             }
-            return new Refusal(null, null, constraint, false);
+            if (!LENGTHS.contains(constraint)) {
+                return new Refusal(null, null, constraint, false);
+            }
+            Object count = object.get("count");
+            if (count == null) {
+                // Of a read, a length of two units holds no count where the value written out broke it, and readCase
+                // holds the text to be within the bound.
+                return new Refusal(null, null, constraint, false);
+            }
+            if (!(count instanceof BigInteger n && n.signum() >= 0 && n.compareTo(LARGEST) <= 0)) {
+                faults.add(where + ": its count is " + describe(count) + ", not an integer of zero or more");
+                return null;
+            }
+            return new Refusal(null, null, constraint, false, n.longValueExact());
+        }
+        if (object.get("constraint") instanceof String constraint && LENGTHS.contains(constraint)
+                && !object.containsKey("count")) {
+            faults.add(where + ": the constraint \"" + constraint + "\" bounds a length, and the refusal holds no count");
+            return null;
         }
         if (Boolean.TRUE.equals(object.get("options")) && object.size() == 1) {
             return new Refusal(null, null, null, true);
@@ -683,7 +947,7 @@ public final class HubSuite {
         }
     }
 
-    // Values, for a module's judge
+    // Values, for a port's judge
 
     /** The JSON value as an int, which the judge's caller has read from a case the contract admits. */
     public static int integer(Object value) {
@@ -695,7 +959,7 @@ public final class HubSuite {
         return ((BigInteger) value).longValueExact();
     }
 
-    /** A difference worded for a report: what was expected, and what the module answered. */
+    /** A difference worded for a report: what was expected, and what the port answered. */
     public static String differs(String what, Object expected, Object actual) {
         return what + " " + describe(actual) + ", expected " + describe(expected);
     }
@@ -703,7 +967,8 @@ public final class HubSuite {
     /** The answer a refusing entry point should have given, worded for a report. */
     public static String expected(Refusal refused) {
         return refused.options() ? "the options refused" : refused.constraint() != null
-                ? "the constraint " + refused.constraint() : "the reason " + refused.reason()
+                ? "the constraint " + refused.constraint() + (refused.count() == null ? "" : " of the count "
+                + refused.count()) : "the reason " + refused.reason()
                 + (refused.index() == null ? "" : " at " + refused.index());
     }
 
