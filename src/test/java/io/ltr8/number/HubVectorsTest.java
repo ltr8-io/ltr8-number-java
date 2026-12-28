@@ -38,8 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * {@code CharBuffer}, and over a range of a larger text, raising and answering quietly. A refusal the hub's README
  * lists under {@code ## The limits} is held to be this port's {@link NumberLimitException}, and every limit and length
  * refusal to carry its figure. A case of a float read is given to the parser with its width
- * ({@link NumberParser.Builder#floatWidth}), as a {@link FloatFormat} gives it, so that its bounds are judged at build
- * as they round; the cases of the integer reads are asked of an {@link IntegerFormat} too, and those of the float reads
+ * ({@link NumberParser.Builder#floatWidth}), so that its bounds are judged at build as they round, as the suite's
+ * parser judges them; the cases of the integer reads are asked of an {@link IntegerFormat} too, and those of the float reads
  * of a {@link FloatFormat}, each where its builder takes the case's options.
  */
 class HubVectorsTest {

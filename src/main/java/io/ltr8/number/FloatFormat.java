@@ -1355,12 +1355,12 @@ public final class FloatFormat {
                 grammar.maxFractionDigits(Formats.figure(fractionDigits, 0));
             }
             if (min != null && exclusiveMin != null) {
-                throw new IllegalArgumentException("min and exclusiveMin are both set, and a lower bound is one or the "
-                        + "other");
+                throw new IllegalArgumentException("min " + min + " and exclusiveMin " + exclusiveMin
+                        + " are both set, and a lower bound is one or the other");
             }
             if (max != null && exclusiveMax != null) {
-                throw new IllegalArgumentException("max and exclusiveMax are both set, and an upper bound is one or the "
-                        + "other");
+                throw new IllegalArgumentException("max " + max + " and exclusiveMax " + exclusiveMax
+                        + " are both set, and an upper bound is one or the other");
             }
             // A bound past the size of a bound is refused, as every read's is, though it would round within the width.
             NumberConstraints.requireWithinSize("min", given(min));

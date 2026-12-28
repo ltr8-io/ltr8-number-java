@@ -753,15 +753,21 @@ class FormatWriteTest {
                 .max(BigDecimal.ONE).build());
         assertThrows(IllegalArgumentException.class, () -> FloatFormat.builder().min(1).exclusiveMax(1).build());
         // A side's bound is one or the other: the suite makes no parser of both, and no format is made of them.
-        for (Runnable both : List.<Runnable>of(() -> IntegerFormat.builder().min(0).exclusiveMin(5).build(),
-                () -> IntegerFormat.builder().max(100).exclusiveMax(50).build(),
-                () -> DecimalFormat.builder().min(BigDecimal.ZERO).exclusiveMin(BigDecimal.ONE).build(),
-                () -> DecimalFormat.builder().max(BigDecimal.TEN).exclusiveMax(BigDecimal.ONE).build(),
-                () -> FloatFormat.builder().min(0).exclusiveMin(1).build(),
-                () -> FloatFormat.builder().max(new BigDecimal("10")).exclusiveMax(1).build())) {
-            assertTrue(assertThrows(IllegalArgumentException.class, both::run).getMessage().contains(
-                    "are both set, and a"), "one side's two bounds");
-        }
+        // Each names its two bounds' values, in each format alike.
+        String lower = " are both set, and a lower bound is one or the other";
+        String upper = " are both set, and an upper bound is one or the other";
+        java.util.Map<String, Runnable> pairs = new java.util.LinkedHashMap<>();
+        pairs.put("min 0 and exclusiveMin 5" + lower, () -> IntegerFormat.builder().min(0).exclusiveMin(5).build());
+        pairs.put("max 100 and exclusiveMax 50" + upper, () -> IntegerFormat.builder().max(100).exclusiveMax(50).build());
+        pairs.put("min 0 and exclusiveMin 1" + lower, () -> DecimalFormat.builder().min(BigDecimal.ZERO)
+                .exclusiveMin(BigDecimal.ONE).build());
+        pairs.put("max 10 and exclusiveMax 1" + upper, () -> DecimalFormat.builder().max(BigDecimal.TEN)
+                .exclusiveMax(BigDecimal.ONE).build());
+        pairs.put("min 0.0 and exclusiveMin 1.0" + lower, () -> FloatFormat.builder().min(0).exclusiveMin(1).build());
+        pairs.put("max 10 and exclusiveMax 1.0" + upper, () -> FloatFormat.builder().max(new BigDecimal("10"))
+                .exclusiveMax(1).build());
+        pairs.forEach((message, both) -> assertEquals(message, assertThrows(IllegalArgumentException.class,
+                both::run).getMessage()));
         // A bound no decimal holds is refused at build(), as every option is, and not when given.
         for (double special : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
             for (java.util.function.UnaryOperator<FloatFormat.Builder> bound : List.<java.util.function.UnaryOperator<

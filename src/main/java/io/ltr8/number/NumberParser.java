@@ -53,10 +53,10 @@ import java.util.Optional;
  * equal, and a bound that rounds to an infinity is that infinity: {@code 1e401} reads as one within a {@code max} of
  * {@code 1e400}, and as one beyond an {@code exclusiveMax} of it. {@code multipleOf} judges the exact value in every
  * read, so a {@code double} read admits {@code 0.3} as a multiple of {@code 0.1}, and neither infinity is a multiple. A
- * format of a float makes no parser of bounds that bound no float ({@link Builder#floatWidth}). A NaN is compared with
- * none: where any bound or the step is set, a {@code double} or {@code float} read
- * refuses {@code .nan} for what it is, the syntax {@code NAN} at the number's start, as a grammar that reads no special
- * value refuses it, after the grammar and before {@code refuseOverflow} and the bounds.
+ * parser given a float's width makes none of bounds that bound no float of it ({@link Builder#floatWidth}). A NaN is
+ * compared with none: where any bound or the step is set, a {@code double} or {@code float} read refuses {@code .nan}
+ * for what it is, the syntax {@code NAN} at the number's start, as a grammar that reads no special value refuses it,
+ * after the grammar and before {@code refuseOverflow} and the bounds.
  *
  * <p>A read refuses through the {@link NumberRefusal} of its answer's type that the parser was built with, one for each
  * of {@code long}, {@code double}, {@code float}, {@code BigInteger} and {@code BigDecimal}, and
@@ -971,11 +971,13 @@ final class NumberParser {
         }
 
         /**
-         * The width of the read of a float the parser is made for, which a format of one width gives: the bounds are
-         * then judged at {@link #build()} as the reads of a float judge them, each rounded once to the width, so that a
-         * bound that rounds to an infinity, bounds that leave no value of the width, and bounds and a step that leave
-         * no multiple whose value of the width is between them make no parser, and two bounds are ordered as they
-         * round. Null, the default, judges them on their exact values, as an integer's and a decimal's reads do.
+         * The width of the read of a float the parser is made for, which the suite's reader and the tests set; no code
+         * of the library does, since a {@link FloatFormat} builds its parsers with no bounds and judges its own at its
+         * own build. The bounds are then judged at {@link #build()} as the reads of a float judge them, each rounded
+         * once to the width, so that a bound that rounds to an infinity, bounds that leave no value of the width, and
+         * bounds and a step that leave no multiple whose value of the width is between them make no parser, and two
+         * bounds are ordered as they round. Null, the default, judges them on their exact values, as an integer's and a
+         * decimal's reads do.
          */
         Builder floatWidth(FloatFormat.Width width) {
             floatWidth = width;

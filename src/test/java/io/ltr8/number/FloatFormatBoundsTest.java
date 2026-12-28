@@ -27,8 +27,9 @@ class FloatFormatBoundsTest {
 
     private static String read(FloatFormat format, String text) {
         try {
-            return "value " + (format.width() == FloatFormat.Width.BINARY32 ? format.readFloat(text)
-                    : format.readDouble(text));
+            Object value = format.width() == FloatFormat.Width.BINARY32 ? (Object) format.readFloat(text)
+                    : (Object) format.readDouble(text);
+            return "value " + value;
         } catch (NumberParserException e) {
             return refusal(e);
         }
@@ -36,10 +37,14 @@ class FloatFormatBoundsTest {
 
     @Test
     void aSidesTwoBoundsAreRefused() {
-        assertEquals("min and exclusiveMin are both set, and a lower bound is one or the other",
+        // Each bound is named as it was given, a double or a decimal, as the other formats name theirs.
+        assertEquals("min 0.0 and exclusiveMin -1.0 are both set, and a lower bound is one or the other",
                 built(() -> FloatFormat.builder().min(0).exclusiveMin(-1).build()));
-        assertEquals("max and exclusiveMax are both set, and an upper bound is one or the other",
+        assertEquals("max 10 and exclusiveMax 11.0 are both set, and an upper bound is one or the other",
                 built(() -> FloatFormat.builder().max(new BigDecimal("10")).exclusiveMax(11).build()));
+        assertEquals("min 1E-400 and exclusiveMin 0.5 are both set, and a lower bound is one or the other",
+                built(() -> FloatFormat.builder().min(new BigDecimal("1e-400")).exclusiveMin(new BigDecimal("0.5"))
+                        .build()));
         assertEquals("built", built(() -> FloatFormat.builder().min(0).exclusiveMax(1).build()));
         assertEquals("built", built(() -> FloatFormat.builder().exclusiveMin(0).max(1).build()));
     }
@@ -78,6 +83,29 @@ class FloatFormatBoundsTest {
                         .exclusiveMin(new BigDecimal("-3.4028236e38")).build()));
         assertEquals("built", built(() -> FloatFormat.builder().width(FloatFormat.Width.BINARY32)
                 .exclusiveMin(new BigDecimal("-3.4028235677973366e38")).build()));
+    }
+
+    /**
+     * A bound is rounded to binary32 once, from its decimal: {@code 1.000000059604644775390625000001} is just past the
+     * point halfway from 1 to the {@code float} above, so it rounds to that {@code float}, where through a {@code double}
+     * it would be the halfway point itself, which goes to the even one, 1. Each side is held, inclusive and exclusive.
+     */
+    @Test
+    void aBinary32BoundIsRoundedOnceOnEitherSide() {
+        BigDecimal past = new BigDecimal("1.000000059604644775390625000001");
+        FloatFormat.Builder b32 = FloatFormat.builder().width(FloatFormat.Width.BINARY32);
+        assertEquals("constraint MIN -1", read(b32.min(past).build(), "1"));
+        assertEquals("value 1.0000001", read(FloatFormat.builder().width(FloatFormat.Width.BINARY32).min(past).build(),
+                "1.0000001"));
+        FloatFormat above = FloatFormat.builder().width(FloatFormat.Width.BINARY32).exclusiveMin(past).build();
+        assertEquals("constraint EXCLUSIVE_MIN -1", read(above, "1.0000001"));
+        assertEquals("value 1.0000002", read(above, "1.0000002"));
+        assertEquals("value 1.0000001", read(FloatFormat.builder().width(FloatFormat.Width.BINARY32).max(past).build(),
+                "1.0000001"));
+        assertEquals("value 1.0", read(FloatFormat.builder().width(FloatFormat.Width.BINARY32).exclusiveMax(past)
+                .build(), "1"));
+        assertEquals("constraint EXCLUSIVE_MAX -1", read(FloatFormat.builder().width(FloatFormat.Width.BINARY32)
+                .exclusiveMax(past).build(), "1.0000001"));
     }
 
     /** Point 5 of A float's bound: {@code min} above {@code max} that round to one float make a format that reads it. */
