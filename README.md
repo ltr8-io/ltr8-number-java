@@ -923,9 +923,10 @@ the family's other ports; `NumberGrammar` keeps `begin` and `end`, as released.
   is past and index -1 ([the limits](#the-limits)). It throws `ArithmeticException` for a form that holds more than
   1,024 digits, its leading zeros among them, since a form does not hold the bound of the grammar that read it, and no
   grammar's text has more. `floatToken` writes a `float` or `double` back in the grammar with every switch on, the
-  special values as `.nan`, `+.inf` and `-.inf`. It takes any `Number`, and narrows one of another type to a `double`
-  first, losing what that does not hold. The bound is on a text that is read, so it may write a `BigInteger` or a
-  `BigDecimal` as a text longer than a read admits.
+  special values as `.nan`, `.inf` and `-.inf`, as `FloatFormat` writes them, each read back with `allowSpecialValues`
+  alone; 1.0.0 wrote `+.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what
+  that does not hold, so every `Number` that is or narrows to the positive infinity is written `.inf`. The bound is on
+  a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer than a read admits.
 - `DecimalWriter`, made by `DecimalWriter.builder()`, writes a `BigDecimal` as plain text: an optional `-`, the
   integer digits, `0` where there are none, and a point and the fraction where there is a fraction digit to write;
   never an exponent. `maxFractionDigits`, 0 to 1,024 and unset until given, rounds a value of more places by

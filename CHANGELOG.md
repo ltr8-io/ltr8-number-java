@@ -60,6 +60,13 @@ port; its patch is this port's own.
   `String`, empty for a real alone, as `realMagnitude()` is for an imaginary part alone
   (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
   owner ruled that the break be made now and recorded.
+- **A break**: `NumberForms.floatToken` writes the positive infinity as `.inf`, where 1.0.0 wrote
+  `+.inf`, as `FloatFormat` writes it (ltr8-io/ltr8-number#95). It holds for every `Number` that
+  is, or narrows by `doubleValue()` to, the positive infinity: a `Float` or a `Double` infinity, and
+  a `BigDecimal` or a `BigInteger` past the largest `double`, among others. A grammar with `allowSpecialValues` alone reads
+  `.inf` back, where `+.inf` needed `allowPlusSign` too. NaN is still `.nan` and the negative
+  infinity `-.inf`. A caller who compares the helper's text with `+.inf` compares with `.inf`. A
+  read of `+.inf` is unchanged.
 
 The lines below are the experiment branch for ltr8-io/ltr8-io-standards#99, against 1.0.0: what a caller of 1.0.0
 gains, loses and must change.
