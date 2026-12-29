@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 /**
  * The writes of {@code int64}, {@code uint64} and {@code integer}, which the README says are written: of the value an
@@ -38,16 +39,17 @@ final class IntegerWrites {
             Spelling spelling = spelling(c);
             if (spelling == null) {
                 writes(j, c, "write", f, caller, standard, value, Answer.value(c.written()));
+                readBack(j, c, "read back", f, caller, standard);
             } else {
                 HubAnswers.spelling(c.id());
                 writes(j, c, "write", f, caller, standard, value, spelling.refused());
-                if (unbounded(c, spelling)) {
-                    Map<String, Object> others = new TreeMap<>(c.options());
-                    others.remove(spelling.set());
-                    IntegerFormat unbounded = HubVectorsTest.integerBuilder(c, others).build();
-                    writes(j, c, "unbounded write", unbounded, null, null, value, Answer.value(c.written()));
-                } else if (spelling.set() != null) {
-                    HubAnswers.tally("unbounded write not asked: written breaks the default");
+                Map<String, Object> options = lifted(c, IntegerWrites::spelling);
+                if (options != null) {
+                    IntegerFormat lifted = HubVectorsTest.integerBuilder(c, options).build();
+                    writes(j, c, "lifted write", lifted, null, null, value, Answer.value(c.written()));
+                    readBack(j, c, "lifted read back", lifted, null, null);
+                } else {
+                    HubAnswers.tally("lifted write not asked: written past the ceiling");
                 }
             }
         } else if (c.value() != null) {
@@ -125,13 +127,55 @@ final class IntegerWrites {
     }
 
     /**
-     * Whether the case sets the bound its {@code written} breaks, so that the format of its options but that one writes
-     * {@code written}: of a length, where {@code written} is within the length's default too, which no case can lift.
+     * The options of the format that writes a spelling out of bounds (the contract's A spelling out of bounds): the
+     * case's, each bound {@code written} breaks lifted, a {@code max_length}, set or by its default, to the ceiling,
+     * and any other left out; or null where {@code written} is past the ceiling, and the refused write is all that is
+     * asked. {@code rule} is the spelling of the format, asked again of the options lifted so far.
      */
-    static boolean unbounded(Case c, Spelling spelling) {
+    static Map<String, Object> lifted(Case c, Function<Case, Spelling> rule) {
         String written = c.written();
-        return spelling.set() != null && (!spelling.set().equals("max_length")
-                || written.codePointCount(0, written.length()) <= HubVectorsTest.DEFAULT_MAX_LENGTH);
+        if (written.codePointCount(0, written.length()) > HubVectorsTest.MAX_LENGTH_CEILING) {
+            return null;
+        }
+        Map<String, Object> options = new TreeMap<>(c.options() == null ? Map.of() : c.options());
+        for (Spelling broken = rule.apply(c); broken != null; broken = rule.apply(ValueWrites.with(c, options))) {
+            if (broken.refused().name().equals(Constraint.MAX_LENGTH.name())) {
+                options.put("max_length", BigInteger.valueOf(HubVectorsTest.MAX_LENGTH_CEILING));
+            } else if (broken.set() == null || options.remove(broken.set()) == null) {
+                throw new IllegalStateException("fault of the reader: " + c.id() + " breaks " + broken.refused()
+                        + ", which no option lifts");
+            }
+        }
+        return options;
+    }
+
+    /** The read of each format, and the view of its value as a case states it, that reads {@code written} back. */
+    private static final Map<String, Map.Entry<String, Function<Object, Object>>> READ_BACK = Map.of(
+            "int64", Map.entry("IntegerFormat.readLong", Object::toString),
+            "uint64", Map.entry("IntegerFormat.readUnsignedLong", v -> Long.toUnsignedString((Long) v)),
+            "integer", Map.entry("IntegerFormat.readBigInteger", Object::toString));
+
+    /**
+     * Reads {@code written} back through each format that wrote it, held to the value the case's read gave (Judging a
+     * case, Accepted).
+     */
+    private static void readBack(Judgement j, Case c, String site, IntegerFormat f, IntegerFormat caller,
+                                 IntegerFormat standard) {
+        HubAnswers.tally("written read back: " + c.format());
+        Map.Entry<String, Function<Object, Object>> read = READ_BACK.get(c.format());
+        HubVectorsTest.readBack(j, c, site, f, read.getKey(), read.getValue(), Answer.value(c.accepted()));
+        if (caller != null) {
+            HubVectorsTest.readBack(j, c, "caller " + site, caller, read.getKey(), read.getValue(),
+                    Answer.value(c.accepted()));
+        }
+        if (standard != null) {
+            HubVectorsTest.readBack(j, c, site, standard, read.getKey(), read.getValue(), Answer.value(c.accepted()));
+        }
+    }
+
+    /** The name of the read that reads {@code written} back, of the format of {@code c}. */
+    static String readBackForm(Case c) {
+        return READ_BACK.get(c.format()).getKey() + "(CharSequence) of String";
     }
 
     private static Answer length(Constraint constraint, long count, long bound) {

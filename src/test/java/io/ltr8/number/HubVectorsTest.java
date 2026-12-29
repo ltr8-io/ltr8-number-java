@@ -76,6 +76,9 @@ class HubVectorsTest {
             List.of("`RANGE`", "`uint64`", "0 to 2^64 - 1"));
     /** The default {@code max_length}, the README's. */
     static final long DEFAULT_MAX_LENGTH = 128;
+
+    /** The ceiling of {@code max_length}, past which no format is made, as the README's table of ceilings states it. */
+    static final long MAX_LENGTH_CEILING = 1_024;
     private static final Map<String, Boolean> SYNTAX = Map.of("CHARACTER", true, "END", true, "NAN", true,
             "INFINITY", true, "SPECIAL_VALUE", true);
     private static final Map<String, Boolean> NUMBER_SYNTAX = Map.of("CHARACTER", true, "END", true, "NAN", true,
@@ -398,7 +401,7 @@ class HubVectorsTest {
             Map.entry("RationalFormat not asked: max_integer_digits", 1),
             Map.entry("RationalFormat not asked: refuse_exponent", 246),
             Map.entry("again writes asked", 2720),
-            Map.entry("answers compared", 789_255),
+            Map.entry("answers compared", 793_985),
             Map.entry("binary32, accepted", 515),
             Map.entry("binary32, options", 125),
             Map.entry("binary32, refused for a constraint", 266),
@@ -456,6 +459,7 @@ class HubVectorsTest {
             Map.entry("integer, value refused", 47),
             Map.entry("integer, value written", 79),
             Map.entry("judged", 29_852),
+            Map.entry("lifted write not asked: written past the ceiling", 3),
             Map.entry("number, accepted", 2421),
             Map.entry("number, options", 21),
             Map.entry("number, refused for a length", 114),
@@ -491,7 +495,6 @@ class HubVectorsTest {
             Map.entry("uint64, refused for a reason", 120),
             Map.entry("uint64, value refused", 25),
             Map.entry("uint64, value written", 50),
-            Map.entry("unbounded write not asked: written breaks the default", 5),
             Map.entry("write asked: binary32", 338),
             Map.entry("write asked: binary64", 422),
             Map.entry("write asked: complex", 336),
@@ -527,7 +530,14 @@ class HubVectorsTest {
             Map.entry("written again: max_length", 4),
             Map.entry("written again: min", 55),
             Map.entry("written again: multiple_of", 20),
-            Map.entry("written again: size", 205));
+            Map.entry("written again: size", 205),
+            Map.entry("written read back: binary32", 270),
+            Map.entry("written read back: binary64", 354),
+            Map.entry("written read back: complex", 315),
+            Map.entry("written read back: decimal", 328),
+            Map.entry("written read back: int64", 415),
+            Map.entry("written read back: integer", 413),
+            Map.entry("written read back: uint64", 135));
 
     /** The last tests' names, after the suite's own. */
     static final String README_TEST = "the README's own sections";
@@ -604,6 +614,11 @@ class HubVectorsTest {
                 + " |")) {
             faults.add("fault of the suite or of the reader: the README's default max_length is not the reader's "
                     + DEFAULT_MAX_LENGTH);
+        }
+        String ceilings = "| " + DEFAULT_MAX_LENGTH + " | " + String.format(Locale.ROOT, "%,d", MAX_LENGTH_CEILING) + " |";
+        if (section(readme, "##", "The limits").lines().filter(line -> line.endsWith(ceilings)).count() != 1) {
+            faults.add("fault of the suite or of the reader: the README's ceilings of max_length are not the reader's "
+                    + DEFAULT_MAX_LENGTH + " and " + MAX_LENGTH_CEILING);
         }
         String writing = section(readme, "##", "Writing");
         Set<String> listed = new TreeSet<>();
@@ -858,6 +873,17 @@ class HubVectorsTest {
         j.ask(site, expected, () -> renamed(named, HubAnswers.outcome(
                 () -> Forms.call(target, form + "(CharSequence, int, int)", host(host, r.buffer()), r.from(), r.to()),
                 view, text, r.from())));
+    }
+
+    /**
+     * Asks the raising read {@code form} of {@code target} to read the case's {@code written} back, at {@code site},
+     * held to {@code expected}, its value made by {@code view}.
+     */
+    static void readBack(Judgement j, Case c, String site, Object target, String form, Function<Object, Object> view,
+                         Answer expected) {
+        String text = c.written();
+        j.ask(site, expected, () -> HubAnswers.outcome(() -> Forms.call(target, form + "(CharSequence)", text), view,
+                text, 0));
     }
 
     /** {@link #readOf} of a quiet read, which answers its value or nothing, and calls no refusal. */
