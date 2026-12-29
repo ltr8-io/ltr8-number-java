@@ -266,7 +266,8 @@ class HubRunnerTest {
     private static final Predicate<String> READS = n -> n.matches("(caller )?read: .*");
     private static final Predicate<String> QUIET = n -> n.matches("(caller )?quiet: .*")
             && !n.contains("ReadString(");
-    private static final Predicate<String> VALUE_WRITES = n -> n.matches("(caller )?(write|again|unbounded write): .*");
+    private static final Predicate<String> VALUE_WRITES = n -> n.matches("(caller )?(write|again|lifted write): .*");
+    private static final Predicate<String> READ_BACK = n -> n.matches("(caller |lifted )?read back: .*");
     private static final Predicate<String> TEXT_WRITES = n -> n.matches("(caller )?text: .*");
     private static final Set<String> NARROWER = Set.of("readInt", "readShort", "readByte", "readUnsignedInt",
             "tryReadInt", "tryReadShort", "tryReadByte", "tryReadUnsignedInt");
@@ -301,16 +302,19 @@ class HubRunnerTest {
         } else if (r == null) {
             boolean special = c.format().contains("float") || c.format().startsWith("binary");
             wrong.put("accepted", Map.entry(with(c, another(c.accepted()), null, c.written()),
-                    READS.or(QUIET).and(n -> !n.contains(".readString(") && !(special
+                    READS.or(QUIET).or(READ_BACK).and(n -> !n.contains(".readString(") && !(special
                             && n.contains("BigDecimal(")))));
             IntegerWrites.Spelling spelled = c.written() == null ? null : spelling(c);
-            // A spelling out of bounds of a default bound is refused whatever it spells, and asks nothing of it; and
+            // A spelling out of bounds past the ceiling is refused whatever it spells, and asks nothing of it; and
             // a case not asked of the format, for an option it lacks, asks no write.
             boolean asked = required(c).stream().anyMatch(VALUE_WRITES);
-            if (c.written() != null && asked && (spelled == null || IntegerWrites.unbounded(c, spelled))) {
-                // Of the same length, so that a spelling out of bounds stays one, refused with the same count.
+            if (c.written() != null && asked && (spelled == null
+                    || IntegerWrites.lifted(c, HubRunnerTest::spelling) != null)) {
+                // Of the same length, so that a spelling out of bounds stays one, refused with the same count. A float's
+                // text respelled in its last digit may read back to the same float, so its read back rests on accepted.
                 wrong.put("written", Map.entry(with(c, c.accepted(), null, respelled(c.written())),
-                        VALUE_WRITES.and(n -> spelled == null || n.startsWith("unbounded"))));
+                        VALUE_WRITES.or(READ_BACK.and(n -> !n.contains("FloatFormat.")))
+                                .and(n -> spelled == null || n.startsWith("lifted"))));
             }
         } else if (r.reason() != null) {
             wrong.put("reason", Map.entry(with(c, null, refusal(r, r.reason() + "_PLANTED", r.index(), null, null),

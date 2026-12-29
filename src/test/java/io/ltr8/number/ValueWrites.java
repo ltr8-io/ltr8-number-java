@@ -137,18 +137,18 @@ final class ValueWrites {
             IntegerWrites.Spelling spelling = spelling(c, exact);
             if (spelling == null) {
                 writes(j, c, "write", formats, value, Answer.value(c.written()));
+                readBack(j, c, "read back", formats);
             } else {
                 HubAnswers.spelling(c.id());
                 HubAnswers.tally("spelling out of bounds asked: " + c.format() + ", " + spelling.refused().name());
                 writes(j, c, "write", formats, value, spelling.refused());
-                if (IntegerWrites.unbounded(c, spelling)) {
-                    Map<String, Object> others = new TreeMap<>(c.options());
-                    others.remove(spelling.set());
-                    Object unbounded = formats.make().apply(with(c, others));
-                    writes(j, c, "unbounded write", new Formats(unbounded, null, null, formats.make()), value,
-                            Answer.value(c.written()));
-                } else if (spelling.set() != null) {
-                    HubAnswers.tally("unbounded write not asked: written breaks the default");
+                Map<String, Object> options = IntegerWrites.lifted(c, k -> spelling(k, exact));
+                if (options != null) {
+                    Formats lifted = new Formats(formats.make().apply(with(c, options)), null, null, formats.make());
+                    writes(j, c, "lifted write", lifted, value, Answer.value(c.written()));
+                    readBack(j, c, "lifted read back", lifted);
+                } else {
+                    HubAnswers.tally("lifted write not asked: written past the ceiling");
                 }
             }
         } else if (c.input() != null && onTheValue(c)) {
@@ -156,7 +156,7 @@ final class ValueWrites {
         }
     }
 
-    private static Case with(Case c, Map<String, Object> options) {
+    static Case with(Case c, Map<String, Object> options) {
         return new Case(c.id(), c.format(), options, c.input(), c.octets(), c.value(), c.refused(), c.accepted(),
                 c.written());
     }
@@ -386,6 +386,36 @@ final class ValueWrites {
                     + Math.abs(n - 1);
         }
         return (negative ? "-" : "") + text;
+    }
+
+    /** The read of each format that reads {@code written} back, and the view of its value as a case states it. */
+    private static final Map<String, Map.Entry<String, Function<Object, Object>>> READ_BACK = Map.of(
+            "binary64", Map.entry("FloatFormat.readDouble", HubVectorsTest::typedValue),
+            "binary32", Map.entry("FloatFormat.readFloat", HubVectorsTest::typedValue),
+            "decimal", Map.entry("DecimalFormat.readBigDecimal", HubVectorsTest::typedValue),
+            "complex", Map.entry("ComplexFormat.readComplex", v -> v));
+
+    /**
+     * Reads {@code written} back through each format that wrote it, held to the value the case's read gave (Judging a
+     * case, Accepted): a complex's as its two parts, whose signs a zero does not keep.
+     */
+    private static void readBack(Judgement j, Case c, String site, Formats formats) {
+        HubAnswers.tally("written read back: " + c.format());
+        Map.Entry<String, Function<Object, Object>> read = READ_BACK.get(c.format());
+        Answer expected = Answer.value(c.format().equals("complex") ? HubVectorsTest.complexValue(c.accepted())
+                : c.accepted());
+        HubVectorsTest.readBack(j, c, site, formats.f(), read.getKey(), read.getValue(), expected);
+        if (formats.caller() != null) {
+            HubVectorsTest.readBack(j, c, "caller " + site, formats.caller(), read.getKey(), read.getValue(), expected);
+        }
+        if (formats.standard() != null) {
+            HubVectorsTest.readBack(j, c, site, formats.standard(), read.getKey(), read.getValue(), expected);
+        }
+    }
+
+    /** The name of the read that reads {@code written} back, of the format of {@code c}. */
+    static String readBackForm(Case c) {
+        return READ_BACK.get(c.format()).getKey() + "(CharSequence) of String";
     }
 
     /**

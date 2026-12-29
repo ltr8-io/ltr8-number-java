@@ -201,12 +201,16 @@ final class Required {
 
     /**
      * The writes of a format of a float, a decimal, a complex or a rational a case asks: of the value stated, of the
-     * value read where the README says its reads hold {@code written}, with the write of the format of the case's
-     * options but the bound {@code written} breaks, and the read again of a value refused for a constraint on it.
+     * value read where the README says its reads hold {@code written}, and its read back, with the write of the format
+     * of the case's options, each bound {@code written} breaks lifted, and its read back, and the read again of a value
+     * refused for a constraint on it.
      */
     private static void valueWrites(Set<String> names, Case c, List<String[]> targets) {
         boolean read = c.accepted() != null && HubVectorsTest.heldWritten.contains(c.format());
         if (c.value() != null || read) {
+            IntegerWrites.Spelling spelling = read ? ValueWrites.spelling(c, HubVectorsTest.exactBounds) : null;
+            boolean lifted = spelling != null
+                    && IntegerWrites.lifted(c, k -> ValueWrites.spelling(k, HubVectorsTest.exactBounds)) != null;
             for (Map.Entry<ValueWrites.Host, Object[]> held : ValueWrites.hosts(c.format(), ValueWrites.value(c))) {
                 ValueWrites.Host host = held.getKey();
                 for (String[] target : targets) {
@@ -214,11 +218,13 @@ final class Required {
                     names.add(target[0] + "write: " + host.write() + suffix);
                     names.add(target[0] + "write check: " + host.check() + suffix);
                 }
-                IntegerWrites.Spelling spelling = read ? ValueWrites.spelling(c, HubVectorsTest.exactBounds) : null;
-                if (spelling != null && IntegerWrites.unbounded(c, spelling)) {
-                    names.add("unbounded write: " + host.write());
-                    names.add("unbounded write check: " + host.check());
+                if (lifted) {
+                    names.add("lifted write: " + host.write());
+                    names.add("lifted write check: " + host.check());
                 }
+            }
+            if (read) {
+                readBacks(names, spelling == null, lifted, ValueWrites.readBackForm(c), targets);
             }
         } else if (c.input() != null && ValueWrites.onTheValue(c)) {
             names.add("again: " + switch (c.format()) {
@@ -226,6 +232,28 @@ final class Required {
                 case "binary32" -> "FloatFormat.readFloat";
                 default -> "DecimalFormat.readBigDecimal";
             } + "(CharSequence) of String");
+        }
+    }
+
+    /** Whether an accepted case of an integer format is a spelling out of bounds whose lifted write is asked. */
+    private static boolean lifted(Case c) {
+        return c.accepted() != null && IntegerWrites.spelling(c) != null
+                && IntegerWrites.lifted(c, IntegerWrites::spelling) != null;
+    }
+
+    /**
+     * The read back of {@code written} by {@code form}: of each target where the case's own write writes it, and of
+     * the lifted format alone where that writes it.
+     */
+    private static void readBacks(Set<String> names, boolean written, boolean lifted, String form,
+                                  List<String[]> targets) {
+        if (written) {
+            for (String[] target : targets) {
+                names.add(target[0] + "read back: " + form + (target[1] == null ? "" : " on " + target[1]));
+            }
+        }
+        if (lifted) {
+            names.add("lifted read back: " + form);
         }
     }
 
@@ -240,13 +268,13 @@ final class Required {
                     names.add(target[0] + "write: " + host.write() + suffix);
                     names.add(target[0] + "write check: " + host.check() + suffix);
                 }
-                if (c.accepted() != null) {
-                    IntegerWrites.Spelling spelling = IntegerWrites.spelling(c);
-                    if (spelling != null && IntegerWrites.unbounded(c, spelling)) {
-                        names.add("unbounded write: " + host.write());
-                        names.add("unbounded write check: " + host.check());
-                    }
+                if (lifted(c)) {
+                    names.add("lifted write: " + host.write());
+                    names.add("lifted write check: " + host.check());
                 }
+            }
+            if (c.accepted() != null) {
+                readBacks(names, IntegerWrites.spelling(c) == null, lifted(c), IntegerWrites.readBackForm(c), targets);
             }
         } else if (c.input() != null && IntegerWrites.onTheValue(c) && IntegerWrites.readAgain(c)) {
             names.add("again: IntegerFormat." + switch (c.format()) {
