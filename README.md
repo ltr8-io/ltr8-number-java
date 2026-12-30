@@ -557,8 +557,16 @@ Each builder has only the switches that mean something for its family, named as 
 | Builder | Switches and bounds |
 |---|---|
 | `IntegerFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowSpecialValues`, `allowLeadingZeros`, `refuseExponent`, `allowIntegralDecimals`, the three bounds on digits, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
-| `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
-| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
+| `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
+| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
+
+`allowRadixPrefixes` reads a based integer, `0x`, `0o` or `0b` and its digits, to its value: `0x10` is 16 to an
+integer format, 16 of scale 0 to a decimal format, and 16.0 to a float format, which rounds a based integer once to
+its width as it rounds a decimal's text, to an infinity where it reads one and refused `REFUSE_OVERFLOW` where it does
+not. A hexadecimal digit `e` is no exponent: `0x1e5` is 485. The bounds on digits hold no based integer. No write
+writes a prefix. A float format is not built with both `allowRadixPrefixes` and `allowHexFloats`, since what a text
+that opens with `0x` reads as under both is not settled. A rational format and a complex format take the switch and
+read no text they would not read without it: a based integer is no term of a `rational` and no part of a `complex`.
 
 An integer format reads no decimal, but with `allowIntegralDecimals`, and answers no special value: with
 `allowSpecialValues` the grammar reads `.nan`, `.inf` and `.infinity`, and the read refuses each as `SPECIAL_VALUE` at the
@@ -811,8 +819,8 @@ gaussian.write(sink, z);                                         // 3-4i
 
 | Builder | Switches and bounds |
 |---|---|
-| `RationalFormat` | `allowPlusSign`, `allowSeparators`, `allowLeadingZeros`, which reach the denominator too, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `Rational` |
-| `ComplexFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowLeadingZeros`, `refuseExponent`, `minLength`, `maxLength`, each given once for both parts; `component`, `INTEGER` or `DECIMAL` |
+| `RationalFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, which reach the denominator too, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `Rational` |
+| `ComplexFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `minLength`, `maxLength`, each given once for both parts; `component`, `INTEGER` or `DECIMAL` |
 
 A rational is read as written, and not reduced: `2/4` has the numerator 2 and the denominator 4, and
 `Rational.equals` has it equal to `1/2`. It is written as it is held, its numerator, a `/` and its denominator, so

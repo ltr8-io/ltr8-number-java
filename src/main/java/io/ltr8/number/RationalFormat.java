@@ -14,16 +14,17 @@ import java.util.OptionalLong;
  * back, under one set of options: from {@link #builder()}. Nothing is reduced or rounded, either way. Immutable, and
  * as safe to share between threads as the refusals it is built with; safe where it is given none.
  *
- * <p>{@link #readRational} reads {@code rational = [lead-sign] decimal-natural "/" denominator}, and what the
- * builder's switches add: a {@code +}, separators, and leading zeros, which reach the denominator too, a denominator
- * of zero still refused. A text of a length the options refuse is refused first, then one that is no
- * {@code rational}, as the grammar refuses it, and then a value the bounds or the step refuse. An integer with no
- * denominator is no {@code rational}, and is refused. A read gives the fraction as written: {@code 2/4} is
- * {@code 2/4}, which {@link Rational#equals} has equal to {@code 1/2}. A text that a {@code number} reads whole as a
- * special value, {@code .nan}, {@code .inf} or {@code -.inf}, and {@code +.inf} with {@code allowPlusSign}, is
- * refused through {@link ReadRefusal#syntax} as {@link Reason#NAN NAN} or {@link Reason#INFINITY INFINITY} at its
- * first character, since the format reads none and has no switch for them; a special value as a part, {@code .inf/2},
- * is the grammar's {@code CHARACTER} where it stops.
+ * <p>{@link #readRational} reads {@code rational = [lead-sign] decimal-natural "/" denominator}, and what the builder's
+ * switches add: a {@code +}, separators, and leading zeros, which reach the denominator too, a denominator of zero
+ * still refused. {@link Builder#allowRadixPrefixes} adds no text: a based integer is no term of a {@code rational}, and
+ * {@code 0x1/2} is refused with the switch as without it. A text of a length the options refuse is refused first, then
+ * one that is no {@code rational}, as the grammar refuses it, and then a value the bounds or the step refuse. An
+ * integer with no denominator is no {@code rational}, and is refused. A read gives the fraction as written: {@code 2/4}
+ * is {@code 2/4}, which {@link Rational#equals} has equal to {@code 1/2}. A text that a {@code number} reads whole as a
+ * special value, {@code .nan}, {@code .inf} or {@code -.inf}, and {@code +.inf} with {@code allowPlusSign}, is refused
+ * through {@link ReadRefusal#syntax} as {@link Reason#NAN NAN} or {@link Reason#INFINITY INFINITY} at its first
+ * character, since the format reads none and has no switch for them; a special value as a part, {@code .inf/2}, is the
+ * grammar's {@code CHARACTER} where it stops.
  *
  * <p>{@link #write} appends the numerator, a {@code -} before a negative one, a {@code /} and the denominator, as the
  * value holds them, so that a read gives back the same fields. It refuses where the read would refuse that text,
@@ -223,6 +224,11 @@ public final class RationalFormat {
     /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
     public boolean allowSeparators() {
         return options.separators;
+    }
+
+    /** Whether a radix prefix is read: as {@link Builder#allowRadixPrefixes} was given. */
+    public boolean allowRadixPrefixes() {
+        return options.radixPrefixes;
     }
 
     /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
@@ -744,6 +750,7 @@ public final class RationalFormat {
 
         private boolean plusSign;
         private boolean separators;
+        private boolean radixPrefixes;
         private boolean leadingZeros;
         private Long minLength;
         private Long maxLength;
@@ -763,6 +770,7 @@ public final class RationalFormat {
             Builder copy = new Builder();
             copy.plusSign = plusSign;
             copy.separators = separators;
+            copy.radixPrefixes = radixPrefixes;
             copy.leadingZeros = leadingZeros;
             copy.minLength = minLength;
             copy.maxLength = maxLength;
@@ -785,6 +793,15 @@ public final class RationalFormat {
         /** As {@link NumberGrammar.Builder#allowSeparators}, in the numerator and the denominator. */
         public Builder allowSeparators(boolean allow) {
             separators = allow;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#allowRadixPrefixes}, which reads no {@code rational} it would not read
+         * without it: a based integer is no term of one.
+         */
+        public Builder allowRadixPrefixes(boolean allow) {
+            radixPrefixes = allow;
             return this;
         }
 
@@ -862,7 +879,7 @@ public final class RationalFormat {
          */
         public RationalFormat build() {
             NumberGrammar grammar = NumberGrammar.builder().allowPlusSign(plusSign).allowSeparators(separators)
-                    .allowLeadingZeros(leadingZeros)
+                    .allowRadixPrefixes(radixPrefixes).allowLeadingZeros(leadingZeros)
                     .minLength(Formats.figure(minLength, 0))
                     .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH)).build();
             for (Rational option : new Rational[] {min, exclusiveMin, max, exclusiveMax, multipleOf}) {

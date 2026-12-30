@@ -17,16 +17,18 @@ import java.util.OptionalLong;
  * <p>{@link #readComplex} reads {@code complex = [lead-sign] magnitude sign magnitude imag-unit / [lead-sign] magnitude
  * imag-unit / [lead-sign] magnitude}, the unit {@code i} or {@code j}, and what the builder's switches add or take
  * away: a leading {@code +}, a leading point, separators, leading zeros, and no exponent with {@link
- * Builder#refuseExponent}. They are given once, and reach both parts. A text of a length the options refuse is refused
- * first, then one that is no {@code complex}, as the grammar refuses it, and then a part its {@link Component} refuses,
- * the real part first. A part not written is zero, of scale 0: the real part of an imaginary part alone, {@code 4i},
- * and the imaginary part of a real part alone, {@code 42} or {@code -3.14}, which has no unit. Each part is read as
- * {@link DecimalFormat} reads a decimal: a zero's scale is 0 to 6,176, and a part whose first digit's power of ten is
- * outside decimal128's is refused as the limit {@link NumberLimitException.Limit#EXPONENT}, the whole number with it.
- * A text that a {@code number} reads whole as a special value, {@code .nan}, {@code .inf} or {@code -.inf}, and
- * {@code +.inf} with {@code allowPlusSign}, is refused through {@link ReadRefusal#syntax} as {@link Reason#NAN NAN}
- * or {@link Reason#INFINITY INFINITY} at its first character, since the format reads none and has no switch for them;
- * a special value as a part, {@code .inf+1i}, is the grammar's {@code CHARACTER} where it stops.
+ * Builder#refuseExponent}. They are given once, and reach both parts. {@link Builder#allowRadixPrefixes} adds no text:
+ * a based integer is no {@code magnitude}, and {@code 0x1F} is refused with the switch as without it. A text of a
+ * length the options refuse is refused first, then one that is no {@code complex}, as the grammar refuses it, and then
+ * a part its {@link Component} refuses, the real part first. A part not written is zero, of scale 0: the real part of
+ * an imaginary part alone, {@code 4i}, and the imaginary part of a real part alone, {@code 42} or {@code -3.14}, which
+ * has no unit. Each part is read as {@link DecimalFormat} reads a decimal: a zero's scale is 0 to 6,176, and a part
+ * whose first digit's power of ten is outside decimal128's is refused as the limit {@link
+ * NumberLimitException.Limit#EXPONENT}, the whole number with it. A text that a {@code number} reads whole as a special
+ * value, {@code .nan}, {@code .inf} or {@code -.inf}, and {@code +.inf} with {@code allowPlusSign}, is refused through
+ * {@link ReadRefusal#syntax} as {@link Reason#NAN NAN} or {@link Reason#INFINITY INFINITY} at its first character,
+ * since the format reads none and has no switch for them; a special value as a part, {@code .inf+1i}, is the grammar's
+ * {@code CHARACTER} where it stops.
  *
  * <p>{@link #write} appends the real part, the imaginary part's sign, {@code +} or {@code -}, its magnitude, and
  * {@code i}, each part laid out as {@link DecimalFormat} lays out a decimal, its scale kept, and a zero's held as that
@@ -231,6 +233,11 @@ public final class ComplexFormat {
     /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
     public boolean allowSeparators() {
         return options.separators;
+    }
+
+    /** Whether a radix prefix is read: as {@link Builder#allowRadixPrefixes} was given. */
+    public boolean allowRadixPrefixes() {
+        return options.radixPrefixes;
     }
 
     /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
@@ -749,6 +756,7 @@ public final class ComplexFormat {
         private boolean plusSign;
         private boolean leadingPoint;
         private boolean separators;
+        private boolean radixPrefixes;
         private boolean leadingZeros;
         private boolean exponentRefused;
         private Long minLength;
@@ -766,6 +774,7 @@ public final class ComplexFormat {
             copy.plusSign = plusSign;
             copy.leadingPoint = leadingPoint;
             copy.separators = separators;
+            copy.radixPrefixes = radixPrefixes;
             copy.leadingZeros = leadingZeros;
             copy.exponentRefused = exponentRefused;
             copy.minLength = minLength;
@@ -791,6 +800,15 @@ public final class ComplexFormat {
         /** As {@link NumberGrammar.Builder#allowSeparators}, in either part. */
         public Builder allowSeparators(boolean allow) {
             separators = allow;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#allowRadixPrefixes}, which reads no {@code complex} it would not read without
+         * it: a based integer is no part of one.
+         */
+        public Builder allowRadixPrefixes(boolean allow) {
+            radixPrefixes = allow;
             return this;
         }
 
@@ -844,8 +862,8 @@ public final class ComplexFormat {
          */
         public ComplexFormat build() {
             NumberGrammar grammar = NumberGrammar.builder().allowPlusSign(plusSign).allowLeadingPoint(leadingPoint)
-                    .allowSeparators(separators).allowLeadingZeros(leadingZeros).refuseExponent(exponentRefused)
-                    .minLength(Formats.figure(minLength, 0))
+                    .allowSeparators(separators).allowRadixPrefixes(radixPrefixes).allowLeadingZeros(leadingZeros)
+                    .refuseExponent(exponentRefused).minLength(Formats.figure(minLength, 0))
                     .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH)).build();
             return new ComplexFormat(this, grammar);
         }

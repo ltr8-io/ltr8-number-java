@@ -17,7 +17,9 @@ import java.util.OptionalLong;
  * {@code +}, a leading point, separators, leading zeros, and no exponent with {@link Builder#refuseExponent}. It reads
  * exactly: a zero's scale is 0 to 6,176, an integer's 0, and a value whose first
  * digit's power of ten is outside decimal128's, -6,176 to 6,144, is refused as the limit
- * {@link NumberLimitException.Limit#EXPONENT}. It takes no radix prefix and no special value.
+ * {@link NumberLimitException.Limit#EXPONENT}. With {@link Builder#allowRadixPrefixes} it reads a based integer,
+ * {@code 0x}, {@code 0o} or {@code 0b} and its digits, to an integer of scale 0: {@code 0x10} is 16. It takes no
+ * special value.
  *
  * <p>{@link #write} appends every digit of the value's unscaled value, with a point where its scale is positive and an
  * exponent where its scale is negative or its first digit's power of ten is below -6, as {@link BigDecimal#toString()}
@@ -217,6 +219,11 @@ public final class DecimalFormat {
     /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
     public boolean allowSeparators() {
         return options.separators;
+    }
+
+    /** Whether a radix prefix is read: as {@link Builder#allowRadixPrefixes} was given. */
+    public boolean allowRadixPrefixes() {
+        return options.radixPrefixes;
     }
 
     /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
@@ -579,6 +586,7 @@ public final class DecimalFormat {
         private boolean plusSign;
         private boolean leadingPoint;
         private boolean separators;
+        private boolean radixPrefixes;
         private boolean leadingZeros;
         private boolean exponentRefused;
         private Long integerDigits;
@@ -603,6 +611,7 @@ public final class DecimalFormat {
             copy.plusSign = plusSign;
             copy.leadingPoint = leadingPoint;
             copy.separators = separators;
+            copy.radixPrefixes = radixPrefixes;
             copy.leadingZeros = leadingZeros;
             copy.exponentRefused = exponentRefused;
             copy.integerDigits = integerDigits;
@@ -635,6 +644,15 @@ public final class DecimalFormat {
         /** As {@link NumberGrammar.Builder#allowSeparators}. */
         public Builder allowSeparators(boolean allow) {
             separators = allow;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#allowRadixPrefixes}: a based integer is read to its value, of scale 0. A write
+         * writes no prefix.
+         */
+        public Builder allowRadixPrefixes(boolean allow) {
+            radixPrefixes = allow;
             return this;
         }
 
@@ -733,8 +751,8 @@ public final class DecimalFormat {
          */
         public DecimalFormat build() {
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
-                    .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowLeadingZeros(leadingZeros)
-                    .refuseExponent(exponentRefused)
+                    .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowRadixPrefixes(radixPrefixes)
+                    .allowLeadingZeros(leadingZeros).refuseExponent(exponentRefused)
                     .minLength(Formats.figure(minLength, 0))
                     .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {

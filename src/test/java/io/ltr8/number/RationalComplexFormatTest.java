@@ -649,8 +649,8 @@ class RationalComplexFormatTest {
         assertEquals(complexFormat, FormatWriteTest.operations(ComplexFormat.class, Set.of("boolean isWritable(Complex)",
                 "boolean isWritable(BigDecimal, BigDecimal)", "boolean isWritable(long, long)")));
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",
-                "Builder allowLeadingZeros(boolean)", "Builder minLength(long)", "Builder maxLength(long)",
-                "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");
+                "Builder allowRadixPrefixes(boolean)", "Builder allowLeadingZeros(boolean)", "Builder minLength(long)",
+                "Builder maxLength(long)", "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");
         Set<String> rational = new HashSet<>(shared);
         rational.addAll(Set.of("Builder min(Rational)", "Builder exclusiveMin(Rational)", "Builder max(Rational)",
                 "Builder exclusiveMax(Rational)", "Builder multipleOf(Rational)", "RationalFormat build()"));
