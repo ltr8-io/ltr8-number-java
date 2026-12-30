@@ -17,6 +17,7 @@ import java.util.OptionalDouble;
  * <p>A read takes every spelling the options admit: RFC 8259's {@code number}; what the builder's switches add or take
  * away, a {@code +}, a leading point, separators, leading zeros, no exponent; {@code .nan} with
  * {@link Builder#allowNan}, {@code .inf} and {@code .infinity}, signed or not, with {@link Builder#allowInfinity}; and
+ * a based integer, {@code 0x}, {@code 0o} or {@code 0b} and its digits, with {@link Builder#allowRadixPrefixes}; and
  * a {@code hex-float} with {@link Builder#allowHexFloats}, where the text opens with {@code 0x} after its sign. It
  * rounds once from the text's exact value to the nearest value of the format's type, ties to even, a binary32 never
  * through a {@code double}. A finite text that rounds to an infinity of that type, decimal or hex, is refused as
@@ -315,6 +316,11 @@ public final class FloatFormat {
     /** Whether separators are read between digits: as {@link Builder#allowSeparators} was given. */
     public boolean allowSeparators() {
         return options.separators;
+    }
+
+    /** Whether a radix prefix is read: as {@link Builder#allowRadixPrefixes} was given. */
+    public boolean allowRadixPrefixes() {
+        return options.radixPrefixes;
     }
 
     /** Whether leading zeros are read: as {@link Builder#allowLeadingZeros} was given. */
@@ -1045,6 +1051,7 @@ public final class FloatFormat {
         private boolean plusSign;
         private boolean leadingPoint;
         private boolean separators;
+        private boolean radixPrefixes;
         private boolean leadingZeros;
         private boolean exponentRefused;
         private boolean nan;
@@ -1076,6 +1083,7 @@ public final class FloatFormat {
             copy.plusSign = plusSign;
             copy.leadingPoint = leadingPoint;
             copy.separators = separators;
+            copy.radixPrefixes = radixPrefixes;
             copy.leadingZeros = leadingZeros;
             copy.exponentRefused = exponentRefused;
             copy.nan = nan;
@@ -1123,6 +1131,16 @@ public final class FloatFormat {
         /** As {@link NumberGrammar.Builder#allowSeparators}, in a hex float's digits too. */
         public Builder allowSeparators(boolean allow) {
             separators = allow;
+            return this;
+        }
+
+        /**
+         * As {@link NumberGrammar.Builder#allowRadixPrefixes}: a based integer is read and rounded once to the nearest
+         * value of the width, as a decimal's text is. No write of a value writes a prefix. It is not given with
+         * {@link #allowHexFloats}: what a text that opens with {@code 0x} reads as under both is not settled.
+         */
+        public Builder allowRadixPrefixes(boolean allow) {
+            radixPrefixes = allow;
             return this;
         }
 
@@ -1333,17 +1351,22 @@ public final class FloatFormat {
          * The format of these options and refusals.
          *
          * @throws IllegalArgumentException naming the options, where a grammar of them would not be built
-         *         ({@link NumberGrammar.Builder#build()}), where {@code min} and {@code exclusiveMin} are both given, or
+         *         ({@link NumberGrammar.Builder#build()}), where {@code allowRadixPrefixes} and {@code allowHexFloats}
+         *         are both given, where {@code min} and {@code exclusiveMin} are both given, or
          *         {@code max} and {@code exclusiveMax}, where a {@code BigDecimal} bound has more than 1,024 digits or a
          *         power of ten, its scale negated, outside -8,192 to 8,192, where a {@code double} bound is NaN or an
          *         infinity, where a finite bound rounds to an infinity of the width, or where the bounds, once rounded to
          *         the width, admit no value of it
          */
         public FloatFormat build() {
+            if (radixPrefixes && hexFloats) {
+                throw new IllegalArgumentException("allowRadixPrefixes and allowHexFloats are both set, and what a text"
+                        + " that opens with 0x reads as under both is not settled");
+            }
             NumberGrammar.Builder grammar = NumberGrammar.builder().allowPlusSign(plusSign)
-                    .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowLeadingZeros(leadingZeros)
-                    .refuseExponent(exponentRefused).specialValues(nan, infinity).minLength(Formats.figure(minLength,
-                            0))
+                    .allowLeadingPoint(leadingPoint).allowSeparators(separators).allowRadixPrefixes(radixPrefixes)
+                    .allowLeadingZeros(leadingZeros).refuseExponent(exponentRefused).specialValues(nan, infinity)
+                    .minLength(Formats.figure(minLength, 0))
                     .maxLength(Formats.figure(maxLength, NumberGrammar.DEFAULT_MAX_LENGTH));
             if (integerDigits != null) {
                 grammar.maxIntegerDigits(Formats.figure(integerDigits, 0));

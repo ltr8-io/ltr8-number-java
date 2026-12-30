@@ -278,6 +278,12 @@ Each is easy to break silently; the test that holds it is named.
   NaN, and `refuseSubnormal` and `refuseNegativeZero` are no bounds (`NanUnderABoundTest`, `NumberConstraintsTest`;
   the hub's rule, ltr8-io/ltr8-number#85).
 - **A read of a `number` takes no hex float**, and a hex float is read by its own two reads (`FloatReadsTest`).
+- **A based integer is read by the integer, decimal and float formats, and is no part of a `rational` or a `complex`**:
+  with `allowRadixPrefixes` an integer and a decimal format read it to its value, a decimal of scale 0, and a float
+  format rounds it once to its width; its `e` is a digit, and no bound on digits holds it, and no write of a value
+  writes a prefix. A rational and a complex format take the switch and read nothing more by it. A float format refuses
+  at `build()` the switch with `allowHexFloats`, since the hub does not say what a text opening `0x` reads as under both
+  (`RadixPrefixFormatTest`, `HubVectorsTest`).
 - **A production that holds no special value names one whole**: a `rational`, a `complex` and a `hex-float` refuse a
   text that `number` would read whole as a special value with the switch on as `NAN` or `INFINITY` at its first
   character where the switch is off, and `SPECIAL_VALUE` where it is on, and every other text at the production's own

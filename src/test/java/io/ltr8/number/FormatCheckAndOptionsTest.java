@@ -251,14 +251,17 @@ class FormatCheckAndOptionsTest {
         assertEquals(Optional.empty(), integers.exclusiveMin());
         assertEquals(Optional.of(BigInteger.valueOf(5)), integers.multipleOf());
         DecimalFormat decimals = DecimalFormat.builder().refuseExponent(true).maxDecimalIntegerDigits(3)
-                .exclusiveMax(new BigDecimal("1.50")).build();
+                .allowRadixPrefixes(true).exclusiveMax(new BigDecimal("1.50")).build();
         assertTrue(decimals.refuseExponent());
+        assertTrue(decimals.allowRadixPrefixes());
         assertEquals(OptionalLong.of(3), decimals.maxDecimalIntegerDigits());
         assertEquals(OptionalLong.empty(), decimals.maxIntegerDigits(), "what was given, not what the grammar folds");
         assertEquals(Optional.of(new BigDecimal("1.50")), decimals.exclusiveMax());
         FloatFormat floats = FloatFormat.builder().width(FloatFormat.Width.BINARY32).allowNan(true)
-                .refuseSubnormal(true).max(new BigDecimal("0.1")).build();
+                .refuseSubnormal(true).allowRadixPrefixes(true).max(new BigDecimal("0.1")).build();
         assertEquals(FloatFormat.Width.BINARY32, floats.width());
+        assertTrue(floats.allowRadixPrefixes());
+        assertFalse(floats.allowHexFloats());
         assertTrue(floats.allowNan());
         assertFalse(floats.allowInfinity());
         assertTrue(floats.refuseSubnormal());
@@ -270,11 +273,14 @@ class FormatCheckAndOptionsTest {
         assertEquals(Optional.of(new BigDecimal("0.1")), given.min(), "a double as the shortest decimal of it");
         assertEquals(OptionalDouble.of(0.1f), given.roundedMin());
         RationalFormat rationals = RationalFormat.builder().allowSeparators(true).max(RationalComplexFormatTest.r(2, 3))
-                .build();
+                .allowRadixPrefixes(true).build();
         assertTrue(rationals.allowSeparators());
+        assertTrue(rationals.allowRadixPrefixes());
         assertEquals(Optional.of(RationalComplexFormatTest.r(2, 3)), rationals.max());
-        ComplexFormat complexes = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER).build();
+        ComplexFormat complexes = ComplexFormat.builder().component(ComplexFormat.Component.INTEGER)
+                .allowRadixPrefixes(true).build();
         assertEquals(ComplexFormat.Component.INTEGER, complexes.component());
+        assertTrue(complexes.allowRadixPrefixes());
         IntegerFormat.Builder builder = IntegerFormat.builder().max(10);
         IntegerFormat built = builder.build();
         builder.max(20).allowPlusSign(true);

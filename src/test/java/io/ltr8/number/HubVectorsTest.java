@@ -374,34 +374,30 @@ class HubVectorsTest {
 
     /** What the reader counts over the suite at the pin, each by its name ({@link HubAnswers#tallies}). */
     static final Map<String, Integer> TALLIES = Map.ofEntries(
-            Map.entry("ComplexFormat asked", 1206),
-            Map.entry("ComplexFormat not asked: allow_radix_prefixes", 476),
-            Map.entry("ComplexFormat not asked: allow_special_values", 75),
+            Map.entry("ComplexFormat asked", 1227),
+            Map.entry("ComplexFormat not asked: allow_special_values", 530),
             Map.entry("ComplexFormat not asked: max_decimal_integer_digits", 1),
             Map.entry("ComplexFormat not asked: max_fraction_digits", 1),
             Map.entry("ComplexFormat not asked: max_integer_digits", 1),
-            Map.entry("DecimalFormat asked", 860),
-            Map.entry("DecimalFormat not asked: allow_radix_prefixes", 457),
-            Map.entry("DecimalFormat not asked: allow_special_values", 10),
-            Map.entry("DecimalFormat not asked: size", 70),
-            Map.entry("FloatFormat asked", 3843),
+            Map.entry("DecimalFormat asked", 900),
+            Map.entry("DecimalFormat not asked: allow_special_values", 426),
+            Map.entry("DecimalFormat not asked: size", 71),
+            Map.entry("FloatFormat asked", 4583),
             Map.entry("FloatFormat not asked: a hex read's text read as a number", 530),
-            Map.entry("FloatFormat not asked: allow_radix_prefixes", 740),
             Map.entry("FloatFormat not asked: multiple_of", 404),
             Map.entry("FloatFormat not asked: size", 182),
             Map.entry("IntegerFormat asked", 2962),
             Map.entry("IntegerFormat held to the README's allowed difference", 24),
             Map.entry("IntegerFormat not asked: a bound with a fraction", 121),
-            Map.entry("RationalFormat asked", 463),
+            Map.entry("RationalFormat asked", 467),
             Map.entry("RationalFormat not asked: allow_leading_point", 530),
-            Map.entry("RationalFormat not asked: allow_radix_prefixes", 4),
             Map.entry("RationalFormat not asked: allow_special_values", 56),
             Map.entry("RationalFormat not asked: max_decimal_integer_digits", 1),
             Map.entry("RationalFormat not asked: max_fraction_digits", 1),
             Map.entry("RationalFormat not asked: max_integer_digits", 1),
             Map.entry("RationalFormat not asked: refuse_exponent", 246),
-            Map.entry("again writes asked", 2720),
-            Map.entry("answers compared", 793_985),
+            Map.entry("again writes asked", 3084),
+            Map.entry("answers compared", 844_103),
             Map.entry("binary32, accepted", 515),
             Map.entry("binary32, options", 125),
             Map.entry("binary32, refused for a constraint", 266),
@@ -423,7 +419,7 @@ class HubVectorsTest {
             Map.entry("complex, refused for a reason", 1189),
             Map.entry("complex, value refused", 3),
             Map.entry("complex, value written", 17),
-            Map.entry("counts compared", 13_222),
+            Map.entry("counts compared", 13_376),
             Map.entry("decimal, accepted", 593),
             Map.entry("decimal, options", 71),
             Map.entry("decimal, refused for a constraint", 286),
@@ -459,7 +455,7 @@ class HubVectorsTest {
             Map.entry("integer, value refused", 47),
             Map.entry("integer, value written", 79),
             Map.entry("judged", 29_852),
-            Map.entry("lifted write not asked: written past the ceiling", 3),
+            Map.entry("lifted write not asked: written past the ceiling", 4),
             Map.entry("number, accepted", 2421),
             Map.entry("number, options", 21),
             Map.entry("number, refused for a length", 114),
@@ -477,17 +473,16 @@ class HubVectorsTest {
             Map.entry("scan, refused for a reason", 2137),
             Map.entry("spelling out of bounds asked: binary32, MAX_LENGTH", 1),
             Map.entry("spelling out of bounds asked: binary32, MIN_LENGTH", 5),
-            Map.entry("spelling out of bounds asked: binary64, CHARACTER", 1),
-            Map.entry("spelling out of bounds asked: binary64, MAX_LENGTH", 1),
+            Map.entry("spelling out of bounds asked: binary64, CHARACTER", 3),
+            Map.entry("spelling out of bounds asked: binary64, MAX_LENGTH", 2),
             Map.entry("spelling out of bounds asked: binary64, MIN_LENGTH", 5),
             Map.entry("spelling out of bounds asked: complex, MAX_LENGTH", 3),
             Map.entry("spelling out of bounds asked: complex, MIN_LENGTH", 4),
-            Map.entry("spelling out of bounds asked: decimal, MAX_LENGTH", 2),
+            Map.entry("spelling out of bounds asked: decimal, MAX_LENGTH", 5),
             Map.entry("spelling out of bounds asked: decimal, MIN_LENGTH", 2),
-            Map.entry("spelling out of bounds not asked: binary64, allow_radix_prefixes", 3),
             Map.entry("spelling out of bounds not asked: binary64, multiple_of", 4),
-            Map.entry("spelling out of bounds not asked: complex, allow_radix_prefixes", 3),
-            Map.entry("spelling out of bounds not asked: decimal, allow_radix_prefixes", 17),
+            Map.entry("spelling out of bounds not asked: complex, allow_special_values", 3),
+            Map.entry("spelling out of bounds not asked: decimal, allow_special_values", 14),
             Map.entry("uint64, accepted", 135),
             Map.entry("uint64, options", 30),
             Map.entry("uint64, refused for a constraint", 109),
@@ -495,35 +490,33 @@ class HubVectorsTest {
             Map.entry("uint64, refused for a reason", 120),
             Map.entry("uint64, value refused", 25),
             Map.entry("uint64, value written", 50),
-            Map.entry("write asked: binary32", 338),
-            Map.entry("write asked: binary64", 422),
+            Map.entry("write asked: binary32", 538),
+            Map.entry("write asked: binary64", 662),
             Map.entry("write asked: complex", 336),
-            Map.entry("write asked: decimal", 397),
+            Map.entry("write asked: decimal", 419),
             Map.entry("write asked: rational", 21),
-            Map.entry("write not asked: binary32, allow_radix_prefixes", 200),
             Map.entry("write not asked: binary32, multiple_of", 36),
             Map.entry("write not asked: binary32, size", 19),
-            Map.entry("write not asked: binary64, allow_radix_prefixes", 240),
             Map.entry("write not asked: binary64, multiple_of", 47),
             Map.entry("write not asked: binary64, size", 31),
-            Map.entry("write not asked: complex, allow_radix_prefixes", 176),
-            Map.entry("write not asked: decimal, allow_radix_prefixes", 236),
-            Map.entry("write not asked: decimal, size", 29),
+            Map.entry("write not asked: complex, allow_special_values", 176),
+            Map.entry("write not asked: decimal, allow_special_values", 213),
+            Map.entry("write not asked: decimal, size", 30),
             Map.entry("write not asked: int64, a bound with a fraction", 10),
             Map.entry("write not asked: integer, a bound with a fraction", 11),
-            Map.entry("written again: binary32, exclusive_max", 33),
-            Map.entry("written again: binary32, exclusive_min", 39),
-            Map.entry("written again: binary32, max", 6),
-            Map.entry("written again: binary32, min", 6),
-            Map.entry("written again: binary64, exclusive_max", 40),
-            Map.entry("written again: binary64, exclusive_min", 42),
-            Map.entry("written again: binary64, max", 18),
-            Map.entry("written again: binary64, min", 13),
-            Map.entry("written again: decimal, exclusive_max", 23),
-            Map.entry("written again: decimal, exclusive_min", 26),
-            Map.entry("written again: decimal, max", 18),
-            Map.entry("written again: decimal, min", 20),
-            Map.entry("written again: decimal, multiple_of", 15),
+            Map.entry("written again: binary32, exclusive_max", 43),
+            Map.entry("written again: binary32, exclusive_min", 47),
+            Map.entry("written again: binary32, max", 12),
+            Map.entry("written again: binary32, min", 27),
+            Map.entry("written again: binary64, exclusive_max", 50),
+            Map.entry("written again: binary64, exclusive_min", 50),
+            Map.entry("written again: binary64, max", 24),
+            Map.entry("written again: binary64, min", 34),
+            Map.entry("written again: decimal, exclusive_max", 29),
+            Map.entry("written again: decimal, exclusive_min", 29),
+            Map.entry("written again: decimal, max", 21),
+            Map.entry("written again: decimal, min", 23),
+            Map.entry("written again: decimal, multiple_of", 18),
             Map.entry("written again: exclusive_max", 61),
             Map.entry("written again: exclusive_min", 67),
             Map.entry("written again: max", 36),
@@ -531,10 +524,10 @@ class HubVectorsTest {
             Map.entry("written again: min", 55),
             Map.entry("written again: multiple_of", 20),
             Map.entry("written again: size", 205),
-            Map.entry("written read back: binary32", 270),
-            Map.entry("written read back: binary64", 354),
+            Map.entry("written read back: binary32", 470),
+            Map.entry("written read back: binary64", 594),
             Map.entry("written read back: complex", 315),
-            Map.entry("written read back: decimal", 328),
+            Map.entry("written read back: decimal", 349),
             Map.entry("written read back: int64", 415),
             Map.entry("written read back: integer", 413),
             Map.entry("written read back: uint64", 135));
@@ -1334,32 +1327,34 @@ class HubVectorsTest {
 
     /** The options a {@link FloatFormat} has, of a case of a read of a float, each as the suite names it. */
     static final Set<String> FLOAT_OPTIONS = Set.of("allow_plus_sign", "allow_leading_point",
-            "allow_separators", "allow_special_values", "allow_leading_zeros", "refuse_exponent", "refuse_overflow",
+            "allow_separators", "allow_radix_prefixes", "allow_special_values", "allow_leading_zeros", "refuse_exponent",
+            "refuse_overflow",
             "min_length", "max_length", "max_integer_digits", "max_decimal_integer_digits", "max_fraction_digits", "min",
             "exclusive_min", "max", "exclusive_max");
 
     /** Why a case of a read of a float is not asked of a {@link FloatFormat}, or null where it is. */
     static String floatWhy(Case c) {
         boolean hex = c.format().startsWith("hex-float");
-        String why = c.option("multiple_of") != null ? "multiple_of" : c.option("size") != null ? "size"
-                : !hex && on(c, "allow_radix_prefixes") ? "allow_radix_prefixes" : null;
+        String why = c.option("multiple_of") != null ? "multiple_of" : c.option("size") != null ? "size" : null;
         if (why == null && hex && !refusesOptions(c) && !c.input().matches("[+-]?0x.*")
                 && NumberScanner.special(c.input(), 0, c.input().length(), grammar(c).allowSpecialValues(true).build())
                 != c.input().length()) {
             why = "a hex read's text read as a number";
         }
-        return why == null ? lacking(c, union(FLOAT_OPTIONS, Set.of("allow_radix_prefixes")), Set.of()) : why;
+        return why == null ? lacking(c, FLOAT_OPTIONS, Set.of()) : why;
     }
 
     /**
      * A case of a read of a float asked of a {@link FloatFormat} of its options and width. {@code binary64} and
      * {@code binary32} are a format that reads no hex float, whose {@code allowNan} and {@code allowInfinity} are both
-     * the case's {@code allow_special_values}. {@code hex-float} and {@code hex-float32} are one that reads hex floats
-     * and no special value, as the suite's read holds none: its {@code allow_radix_prefixes} changes nothing, and its
+     * the case's {@code allow_special_values}, and {@code allowRadixPrefixes} its {@code allow_radix_prefixes}.
+     * {@code hex-float} and {@code hex-float32} are one that reads hex floats and no special value, as the suite's read
+     * holds none: its {@code allow_radix_prefixes} changes nothing, and the format, which takes it with no hex float, is
+     * built without it; its
      * {@code allow_special_values} changes only the reason a special value whole is refused for, which the format
      * gives as {@code NAN} or {@code INFINITY} and the suite names {@code SPECIAL_VALUE} with the switch. So the format
      * is asked a text that opens with {@code 0x} after a sign, which it reads as a hex float, and a special value whole;
-     * not a text it would read as a decimal number. It has no step and no size, and reads no radix prefix.
+     * not a text it would read as a decimal number. It has no step and no size.
      */
     private static void floatFormat(Judgement j, Case c, Set<String> writing) {
         boolean hex = c.format().startsWith("hex-float");
@@ -1409,6 +1404,7 @@ class HubVectorsTest {
                 .width(FLOAT_WIDTHS.get(c.format())).allowHexFloats(hex)
                 .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
                 .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .allowRadixPrefixes(on(c, "allow_radix_prefixes") && !hex)
                 .refuseExponent(on(c, "refuse_exponent")).refuseOverflow(on(c, "refuse_overflow"))
                 .allowNan(switched && !hex).allowInfinity(switched && !hex);
         figure(c, "min_length", b::minLength);
@@ -1464,7 +1460,8 @@ class HubVectorsTest {
 
     /** The options a {@link DecimalFormat} has, of a case of {@code decimal}. */
     static final Set<String> DECIMAL_OPTIONS = union(union(LENGTHS, DIGIT_BOUNDS), union(BOUNDS, Set.of(
-            "allow_plus_sign", "allow_leading_point", "allow_separators", "allow_leading_zeros", "refuse_exponent")));
+            "allow_plus_sign", "allow_leading_point", "allow_separators", "allow_radix_prefixes", "allow_leading_zeros",
+            "refuse_exponent")));
 
     private static void decimalFormat(Judgement j, Case c, Set<String> writing) {
         String why = lacking(c, DECIMAL_OPTIONS, Set.of());
@@ -1497,7 +1494,8 @@ class HubVectorsTest {
     static DecimalFormat.Builder decimalBuilder(Case c) {
         DecimalFormat.Builder b = DecimalFormat.builder()
                 .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
-                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
+                .allowSeparators(on(c, "allow_separators")).allowRadixPrefixes(on(c, "allow_radix_prefixes"))
+                .allowLeadingZeros(on(c, "allow_leading_zeros"))
                 .refuseExponent(on(c, "refuse_exponent"));
         figure(c, "min_length", b::minLength);
         figure(c, "max_length", b::maxLength);
@@ -1524,7 +1522,7 @@ class HubVectorsTest {
 
     /** The options a {@link RationalFormat} has, of a case of {@code rational}. */
     static final Set<String> RATIONAL_OPTIONS = union(LENGTHS, Set.of("allow_plus_sign", "allow_separators",
-            "allow_leading_zeros"));
+            "allow_radix_prefixes", "allow_leading_zeros"));
 
     /**
      * A case of {@code rational} asked of a {@link RationalFormat} of its options, where its builder takes each, the
@@ -1565,7 +1563,7 @@ class HubVectorsTest {
 
     /** The options a {@link ComplexFormat} has, of a case of {@code complex}. */
     static final Set<String> COMPLEX_OPTIONS = union(LENGTHS, Set.of("allow_plus_sign", "allow_leading_point",
-            "allow_separators", "allow_leading_zeros", "refuse_exponent"));
+            "allow_separators", "allow_radix_prefixes", "allow_leading_zeros", "refuse_exponent"));
 
     /**
      * A case of {@code complex} asked of a {@link ComplexFormat} of its options and of decimal parts, where its builder
@@ -1606,7 +1604,8 @@ class HubVectorsTest {
     /** A {@link RationalFormat}'s builder of the case's options. */
     static RationalFormat.Builder rationalBuilder(Case c) {
         RationalFormat.Builder b = RationalFormat.builder().allowPlusSign(on(c, "allow_plus_sign"))
-                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"));
+                .allowSeparators(on(c, "allow_separators")).allowRadixPrefixes(on(c, "allow_radix_prefixes"))
+                .allowLeadingZeros(on(c, "allow_leading_zeros"));
         figure(c, "min_length", b::minLength);
         figure(c, "max_length", b::maxLength);
         return b;
@@ -1616,8 +1615,8 @@ class HubVectorsTest {
     static ComplexFormat.Builder complexBuilder(Case c) {
         ComplexFormat.Builder b = ComplexFormat.builder().component(ComplexFormat.Component.DECIMAL)
                 .allowPlusSign(on(c, "allow_plus_sign")).allowLeadingPoint(on(c, "allow_leading_point"))
-                .allowSeparators(on(c, "allow_separators")).allowLeadingZeros(on(c, "allow_leading_zeros"))
-                .refuseExponent(on(c, "refuse_exponent"));
+                .allowSeparators(on(c, "allow_separators")).allowRadixPrefixes(on(c, "allow_radix_prefixes"))
+                .allowLeadingZeros(on(c, "allow_leading_zeros")).refuseExponent(on(c, "refuse_exponent"));
         figure(c, "min_length", b::minLength);
         figure(c, "max_length", b::maxLength);
         return b;

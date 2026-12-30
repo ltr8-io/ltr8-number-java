@@ -5,6 +5,14 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+- `allowRadixPrefixes` on `FloatFormat`, `DecimalFormat`, `RationalFormat` and `ComplexFormat`, off
+  until given, as `IntegerFormat` has it. A float and a decimal format read a based integer, `0x`,
+  `0o` or `0b` and its digits, to its value: `0x10` is 16, a decimal of scale 0, and a float rounded
+  once to its width, an infinity where the format reads one and `REFUSE_OVERFLOW` where it does not.
+  `0x1e5` is 485, and no bound on digits holds a based integer. No write of a value writes a prefix.
+  A float format refuses at `build()` the switch given with `allowHexFloats`. A rational and a
+  complex format read no text by it that they would not read without it: a based integer is no term
+  of a `rational` and no part of a `complex`. With it unset, every answer is the one before.
 - Two switches of the grammar, each off until given (ltr8-io/ltr8-number#71). `allowLeadingZeros`
   reads a decimal integer part, a rational's numerator and denominator, and a complex number's
   magnitudes with zeros before their first digit, in decimal: `042` is 42, `-007.50` is -7.50 with
