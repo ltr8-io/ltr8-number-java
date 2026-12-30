@@ -1260,9 +1260,9 @@ class FormatWriteTest {
     @Test
     void eachBuilderHasOnlyItsFamilysSwitches() {
         Set<String> shared = Set.of("Builder allowPlusSign(boolean)", "Builder allowSeparators(boolean)",
-                "Builder allowRadixPrefixes(boolean)", "Builder allowLeadingZeros(boolean)", "Builder maxIntegerDigits(long)",
-                "Builder minLength(long)", "Builder maxLength(long)", "Builder readRefusal(ReadRefusal)",
-                "Builder writeRefusal(WriteRefusal)");
+                "Builder allowRadixPrefixes(boolean)", "Builder allowLeadingZeros(boolean)",
+                "Builder maxIntegerDigits(long)", "Builder minLength(long)", "Builder maxLength(long)",
+                "Builder readRefusal(ReadRefusal)", "Builder writeRefusal(WriteRefusal)");
         Set<String> fractions = Set.of("Builder allowLeadingPoint(boolean)", "Builder refuseExponent(boolean)",
                 "Builder maxDecimalIntegerDigits(long)", "Builder maxFractionDigits(long)");
         Set<String> integerBounds = new java.util.HashSet<>();
@@ -1272,7 +1272,8 @@ class FormatWriteTest {
         }
         // An integer format takes every switch and bound of the grammar, as the hub's integer formats do.
         assertEquals(union(union(union(shared, fractions), integerBounds), Set.of("Builder allowSpecialValues(boolean)",
-                "Builder allowIntegralDecimals(boolean)", "Builder size(IntegerSize)", "IntegerFormat build()")), surface(IntegerFormat.Builder.class));
+                "Builder allowIntegralDecimals(boolean)", "Builder size(IntegerSize)", "IntegerFormat build()")),
+                surface(IntegerFormat.Builder.class));
         assertEquals(union(union(shared, fractions), Set.of("Builder min(BigDecimal)",
                 "Builder exclusiveMin(BigDecimal)", "Builder max(BigDecimal)", "Builder exclusiveMax(BigDecimal)",
                 "Builder multipleOf(BigDecimal)", "DecimalFormat build()")), surface(DecimalFormat.Builder.class));

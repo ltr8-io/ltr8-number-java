@@ -648,8 +648,8 @@ public final class DecimalFormat {
         }
 
         /**
-         * As {@link NumberGrammar.Builder#allowRadixPrefixes}: a based integer is read to its value, of scale 0. A write
-         * writes no prefix.
+         * As {@link NumberGrammar.Builder#allowRadixPrefixes}: a based integer is read to its value, of scale 0. No write
+         * of a value writes a prefix.
          */
         public Builder allowRadixPrefixes(boolean allow) {
             radixPrefixes = allow;

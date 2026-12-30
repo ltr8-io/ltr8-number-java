@@ -1136,7 +1136,7 @@ public final class FloatFormat {
 
         /**
          * As {@link NumberGrammar.Builder#allowRadixPrefixes}: a based integer is read and rounded once to the nearest
-         * value of the width, as a decimal's text is. A write writes no prefix. It is not given with
+         * value of the width, as a decimal's text is. No write of a value writes a prefix. It is not given with
          * {@link #allowHexFloats}: what a text that opens with {@code 0x} reads as under both is not settled.
          */
         public Builder allowRadixPrefixes(boolean allow) {

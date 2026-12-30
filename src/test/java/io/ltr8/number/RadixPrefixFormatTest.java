@@ -16,8 +16,9 @@ import org.junit.jupiter.api.Test;
 /**
  * {@code allowRadixPrefixes} of {@link FloatFormat}, {@link DecimalFormat}, {@link ComplexFormat} and
  * {@link RationalFormat}, by the hub's README: a based integer is read by the float and the decimal formats to its
- * value, rounded once to a float's width, and is no part of a {@code complex} or a {@code rational}; no write writes a
- * prefix; and off, as it is until given, the formats read as without it.
+ * value, rounded once to a float's width, and is no part of a {@code complex} or a {@code rational}; no write of a value
+ * writes a prefix, where the write of a text writes the text as given; and off, as it is until given, the formats read as
+ * without it.
  */
 class RadixPrefixFormatTest {
 
@@ -130,8 +131,27 @@ class RadixPrefixFormatTest {
                 .allowRadixPrefixes(true).allowInfinity(true).build().readFloat("0x" + "f".repeat(33)));
     }
 
+    /**
+     * Based integers past 63 bits whose float rounded once differs from the float of their double, in each base. The
+     * bits are worked by hand: 2^64 + 2^40 + 2^4 is past the halfway point of 2^64 and its next float, by 2^4, and its
+     * double, which drops the 2^4, is that point and rounds to the even 2^64. 2^66 + 2^43 + 2^42 - 2^6 is short of the
+     * halfway point above 2^66 + 2^43, and its double is that point, which rounds to the even 2^66 + 2^44.
+     */
     @Test
-    void aWriteWritesNoPrefix() {
+    void aBinary32IsRoundedOnceAndNotThroughADouble() {
+        assertEquals(0x5f800001, Float.floatToRawIntBits(FLOATS.readFloat("0x10000010000000010")), "2^64 + 2^40 + 2^4");
+        assertEquals(0x60800001, Float.floatToRawIntBits(FLOATS.readFloat("0o10000000277777777777700")),
+                "2^66 + 2^43 + 2^42 - 2^6");
+        assertEquals(0x62800001, Float.floatToRawIntBits(FLOATS.readFloat(
+                "0b10000000000000000000000010000000000000000000000000000000000010000000000")), "2^70 + 2^46 + 2^10");
+        assertEquals(0xf1800001, Float.floatToRawIntBits(FLOATS.readFloat("-0x10000010000000010000000000")),
+                "-(2^100 + 2^76 + 2^40)");
+        assertEquals(0x5f800000, Float.floatToRawIntBits((float) DOUBLES.readDouble("0x10000010000000010")),
+                "the float of the double is another");
+    }
+
+    @Test
+    void aWriteOfAValueWritesNoPrefix() {
         StringBuilder sink = new StringBuilder();
         DOUBLES.write(sink, DOUBLES.readDouble("0x10"));
         assertEquals("16", sink.toString());
@@ -141,6 +161,9 @@ class RadixPrefixFormatTest {
         sink.setLength(0);
         FLOATS.write(sink, FLOATS.readFloat("0b11"));
         assertEquals("3", sink.toString());
+        sink.setLength(0);
+        DECIMALS.write(sink, "0x10");
+        assertEquals("0x10", sink.toString(), "a text the format reads is written as given");
     }
 
     @Test

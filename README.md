@@ -560,13 +560,13 @@ Each builder has only the switches that mean something for its family, named as 
 | `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
 | `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
 
-`allowRadixPrefixes` reads a based integer, `0x`, `0o` or `0b` and its digits, to its value: `0x10` is 16 to an
-integer format, 16 of scale 0 to a decimal format, and 16.0 to a float format, which rounds a based integer once to
-its width as it rounds a decimal's text, to an infinity where it reads one and refused `REFUSE_OVERFLOW` where it does
-not. A hexadecimal digit `e` is no exponent: `0x1e5` is 485. The bounds on digits hold no based integer. No write
-writes a prefix. A float format is not built with both `allowRadixPrefixes` and `allowHexFloats`, since what a text
-that opens with `0x` reads as under both is not settled. A rational format and a complex format take the switch and
-read no text they would not read without it: a based integer is no term of a `rational` and no part of a `complex`.
+`allowRadixPrefixes` reads a based integer, `0x`, `0o` or `0b` and its digits, to its value: `0x10` is 16 to an integer
+format, 16 of scale 0 to a decimal format, and 16.0 to a float format, which rounds a based integer once to its width as
+it rounds a decimal's text, to an infinity where it reads one and refused `REFUSE_OVERFLOW` where it does not. A
+hexadecimal digit `e` is no exponent: `0x1e5` is 485. The bounds on digits hold no based integer. No write of a value
+writes a prefix. A float format is not built with both `allowRadixPrefixes` and `allowHexFloats`, since what a text that
+opens with `0x` reads as under both is not settled. A rational format and a complex format take the switch and read no
+text they would not read without it: a based integer is no term of a `rational` and no part of a `complex`.
 
 An integer format reads no decimal, but with `allowIntegralDecimals`, and answers no special value: with
 `allowSpecialValues` the grammar reads `.nan`, `.inf` and `.infinity`, and the read refuses each as `SPECIAL_VALUE` at the
@@ -576,8 +576,8 @@ refused `DECIMAL`, and `.5e1` read as 5 with `allowIntegralDecimals`; `refuseExp
 judged before the decimal is refused as one. A point or an exponent's letter after more digits than
 `maxDecimalIntegerDigits` is the character refused: under 2, `123.5` and `123e5` are each `CHARACTER` at 3, where with
 no bound and no switch they are `DECIMAL`. Under a `maxFractionDigits` of 3, `1.2345` is `CHARACTER` at 5, the first
-digit past it. None changes a write, whose text has no point and no exponent. A decimal format reads no radix prefix and
-no special value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity` both on are the
+digit past it. None changes a write, whose text has no point and no exponent. A decimal format reads no special
+value. A float format allows NaN and the infinities apart: `allowNan` and `allowInfinity` both on are the
 grammar's `allowSpecialValues`. Each refuses what it leaves out as the grammar does with the switch off: with `allowNan`
 alone, `.inf` and `-.infinity` are refused `INFINITY` at 0, and with `allowInfinity` alone `.nan` is refused `NAN` at 0.
 An integer format and a decimal format refuse `.nan` as `NAN` too. With `allowHexFloats`, a text that opens with `0x`
