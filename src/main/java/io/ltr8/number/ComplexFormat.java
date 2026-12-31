@@ -109,8 +109,8 @@ public final class ComplexFormat {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound) {
-            return Formats.THROWING.limit(text, 0, 0, limit, bound, -1);
+        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound, int index) {
+            return Formats.THROWING.limit(text, 0, 0, limit, bound, index);
         }
     };
 
@@ -210,7 +210,7 @@ public final class ComplexFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(text, ComplexFormat.this, limit, bound);
+                return refusal.limit(text, ComplexFormat.this, limit, bound, index);
             }
         };
     }
@@ -260,6 +260,15 @@ public final class ComplexFormat {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
+    /**
+     * The greatest {@link Builder#maxLength} the builder takes, in code points: 1,024, eight times the default. A
+     * {@code MAX_LENGTH} refusal whose {@code bound()} is the format's {@code maxLengthCeiling()} cannot be moved by
+     * raising the option.
+     */
+    public long maxLengthCeiling() {
+        return NumberGrammar.GREATEST_MAX_LENGTH;
+    }
+
     /** The type of each part, {@link Component#DECIMAL} until given: as {@link Builder#component} was given. */
     public Component component() {
         return options.component;
@@ -290,15 +299,18 @@ public final class ComplexFormat {
      * What {@code value} makes of the complex number {@code [from, to)} of {@code text} names. The text and each
      * part are judged as {@link #readComplex(CharSequence)} judges them, and {@code value} is called only where they
      * admit it.
+     * A value function may not answer null: a read through one, {@code readValue} and {@code tryReadValue} alike,
+     * throws a {@link NullPointerException} where it does, so an empty {@code tryReadValue} always means a refusal.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text or a part is refused
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
-     * @throws NullPointerException if {@code value} is null
+     * @throws NullPointerException if {@code value} is null, or answers null
      */
     @SuppressWarnings("unchecked")
     public <T> T readValue(CharSequence text, int from, int to, ComplexValue<T> value) {
-        return (T) read(text, from, to, reads, Objects.requireNonNull(value, "value"));
+        return Objects.requireNonNull((T) read(text, from, to, reads, Objects.requireNonNull(value, "value")),
+                "the value function answered null");
     }
 
     /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -355,16 +367,17 @@ public final class ComplexFormat {
     }
 
     /**
-     * What {@link #readValue(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse or
-     * {@code value} answers null, with no exception made and no refusal called.
+     * What {@link #readValue(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse, with
+     * no exception made and no refusal called.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
-     * @throws NullPointerException if {@code value} is null
+     * @throws NullPointerException if {@code value} is null, or answers null
      */
     @SuppressWarnings("unchecked")
     public <T> Optional<T> tryReadValue(CharSequence text, int from, int to, ComplexValue<T> value) {
         Object read = read(text, from, to, null, Objects.requireNonNull(value, "value"));
-        return read == Formats.FAULT ? Optional.empty() : Optional.ofNullable((T) read);
+        return read == Formats.FAULT ? Optional.empty()
+                : Optional.of(Objects.requireNonNull((T) read, "the value function answered null"));
     }
 
     /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -736,9 +749,10 @@ public final class ComplexFormat {
 
         /**
          * The exception for {@code text}, a part of which has its first digit's power of ten past decimal128's, the
-         * limit {@link Limit#EXPONENT}: {@code bound} is the end it is past.
+         * limit {@link Limit#EXPONENT}: {@code bound} is the end it is past. {@code index} is -1, as the read's is: the
+         * limit names no place.
          */
-        RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound);
+        RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound, int index);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static WriteRefusal throwing() {
@@ -830,7 +844,10 @@ public final class ComplexFormat {
             return this;
         }
 
-        /** As {@link NumberGrammar.Builder#maxLength}, of the whole number, 128 until given. */
+        /**
+         * As {@link NumberGrammar.Builder#maxLength}, of the whole number, 128 until given, and
+         * {@link ComplexFormat#maxLengthCeiling()} at most.
+         */
         public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;

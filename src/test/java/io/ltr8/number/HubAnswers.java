@@ -495,8 +495,8 @@ final class HubAnswers {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, DecimalFormat f, Limit limit, long figure) {
-            return limitOf(f, limit, figure, -1);
+        public RuntimeException limit(CharSequence text, DecimalFormat f, Limit limit, long figure, int index) {
+            return limitOf(f, limit, figure, index);
         }
 
         // FloatFormat
@@ -621,8 +621,8 @@ final class HubAnswers {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, ComplexFormat f, Limit limit, long figure) {
-            return limitOf(f, limit, figure, -1);
+        public RuntimeException limit(CharSequence text, ComplexFormat f, Limit limit, long figure, int index) {
+            return limitOf(f, limit, figure, index);
         }
     }
 

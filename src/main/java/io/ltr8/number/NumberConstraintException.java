@@ -140,8 +140,8 @@ public final class NumberConstraintException extends NumberParserException {
      * {@link Constraint#MIN_LENGTH} and its {@code maxLength} for {@link Constraint#MAX_LENGTH}, in code points or, of
      * an integer written out, in digits; a writer's {@code maxIntegerDigits} for {@link Constraint#MAX_INTEGER_DIGITS};
      * the size's bits for {@link Constraint#SIZE}; and -1 for any other constraint, which has none. A
-     * {@code maxLength} of 1,024, the most it may be set to, is one no option can move further. A {@code long}, as a
-     * format's builder takes a length and as every refusal is handed one.
+     * {@code MAX_LENGTH} refusal whose {@code bound()} is the format's {@code maxLengthCeiling()} cannot be moved by
+     * raising the option. A {@code long}, as a format's builder takes a length and as every refusal is handed one.
      */
     public long bound() {
         return bound;

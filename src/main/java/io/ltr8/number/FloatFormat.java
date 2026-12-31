@@ -389,6 +389,15 @@ public final class FloatFormat {
     }
 
     /**
+     * The greatest {@link Builder#maxLength} the builder takes, in code points: 1,024, eight times the default. A
+     * {@code MAX_LENGTH} refusal whose {@code bound()} is the format's {@code maxLengthCeiling()} cannot be moved by
+     * raising the option.
+     */
+    public long maxLengthCeiling() {
+        return NumberGrammar.GREATEST_MAX_LENGTH;
+    }
+
+    /**
      * The least value admitted, where given, as the builder was given it: a {@code BigDecimal} as it is, and a
      * {@code double} as the shortest decimal that reads back to it, so {@code 0.1} under binary32 is {@code 0.1}. The
      * format judges {@link #roundedMin()}. A {@code BigDecimal} holds no negative zero, so a bound of {@code -0.0} is
@@ -1239,7 +1248,9 @@ public final class FloatFormat {
             return this;
         }
 
-        /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
+        /**
+         * As {@link NumberGrammar.Builder#maxLength}, 128 until given, and {@link FloatFormat#maxLengthCeiling()} at most.
+         */
         public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;

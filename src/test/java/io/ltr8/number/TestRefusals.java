@@ -208,7 +208,7 @@ final class TestRefusals {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound) {
+        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound, int index) {
             handed(text);
             return limit(limit, bound);
         }
@@ -270,7 +270,7 @@ final class TestRefusals {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound) {
+        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound, int index) {
             handed(text);
             return limit(limit, bound);
         }

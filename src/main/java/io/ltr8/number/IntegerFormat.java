@@ -328,6 +328,15 @@ public final class IntegerFormat {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
+    /**
+     * The greatest {@link Builder#maxLength} the builder takes, in code points: 1,024, eight times the default. A
+     * {@code MAX_LENGTH} refusal whose {@code bound()} is the format's {@code maxLengthCeiling()} cannot be moved by
+     * raising the option.
+     */
+    public long maxLengthCeiling() {
+        return NumberGrammar.GREATEST_MAX_LENGTH;
+    }
+
     /** The least value admitted, where given. */
     public Optional<BigInteger> min() {
         return Optional.ofNullable(options.min);
@@ -1432,7 +1441,9 @@ public final class IntegerFormat {
             return this;
         }
 
-        /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
+        /**
+         * As {@link NumberGrammar.Builder#maxLength}, 128 until given, and {@link IntegerFormat#maxLengthCeiling()} at most.
+         */
         public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;

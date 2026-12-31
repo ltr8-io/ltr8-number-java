@@ -185,16 +185,16 @@ Each is easy to break silently; the test that holds it is named.
   an optional group (a fraction, an exponent, a radix prefix), so a refusal's index is the first character no number
   continues with. `NumberScannerEquivalenceTest` holds it to a regex oracle written from the hub's ABNF for each of the
   128 grammars of the seven switches, forms and refusal indexes alike.
-- **A text's length comes before every other refusal, and every read but `scan` has a bound**, 128 code points
-  until a caller gives another, of 1,024 at most, in the JSON grammar too. The refusal is the constraint `MIN_LENGTH`
-  or `MAX_LENGTH` through every read, never a syntax refusal, has no index, and carries the option's figure as
-  `bound()`; a format's refusal is handed it by `length`, with the count. `IntegerFormat.readBigInteger`, through the
-  parser's `parseBigInteger`, holds `maxLength` on the digits of an integral decimal's integer written out, after
-  `DECIMAL` and before the bounds, and `readLong` and the narrower reads hold it to the text alone, as the hub's rule
-  does for an `int64`; the README states where the two part. `LengthBoundTest` holds each, and the figure the README
-  states, and
-  `FormatCheckAndOptionsTest.underIntegralDecimalsTheLongReadsHoldMaxLengthToTheTextAndTheBigIntegerReadToTheDigits`
-  the parting.
+- **A text's length comes before every other refusal, and every read but `scan` has a bound**, 128 code points until a caller
+  gives another, of 1,024 at most, in the JSON grammar too, which each format answers as `maxLengthCeiling()` from the figure
+  its builder's check is held to (`MaxLengthCeilingTest`). The refusal is the constraint `MIN_LENGTH` or `MAX_LENGTH` through
+  every read, never a syntax refusal, has no index, and carries the option's figure as `bound()`; a format's refusal is
+  handed it by `length`, with the count. `IntegerFormat.readBigInteger`, through the parser's `parseBigInteger`, holds
+  `maxLength` on the digits of an integral decimal's integer written out, after `DECIMAL` and before the bounds, and
+  `readLong` and the narrower reads hold it to the text alone, as the hub's rule does for an `int64`; the README states where
+  the two part. `LengthBoundTest` holds each, and the figure the README states, and
+  `FormatCheckAndOptionsTest.underIntegralDecimalsTheLongReadsHoldMaxLengthToTheTextAndTheBigIntegerReadToTheDigits` the
+  parting.
 - **A refusal is of the kind its receiver's remedy names**: a syntax refusal where the text must change, a
   constraint where an option moves it, and a limit where none does (ltr8-io-standards' `docs/limits.md`). The
   sealed `NumberParserException` permits exactly the three. The limits read from the hub's suite are the hub's
@@ -203,8 +203,8 @@ Each is easy to break silently; the test that holds it is named.
   by its kind and figure). `Limit.WIDTH`, given by `readFloat` of a `BINARY64` float format where no `float` holds
   the value exactly, is the port's own and on no hub list. A limit's index is the number's first character for
   `RANGE` and `WIDTH`, and -1 for `EXPONENT`, for which the hub's cases state none, and a read's
-  `ReadRefusal.limit` is handed the index the library's exception names (`ReadRefusalHandedTheTextTest`,
-  `FormatWriteTest`).
+  `ReadRefusal.limit` and a write's `WriteRefusal.limit` are handed the index the library's exception names
+  (`ReadRefusalHandedTheTextTest`, `WriteRefusalHandedTheTextTest`, `FormatWriteTest`).
 - **A decimal's size is its exponent, not its digits written out.** `DecimalFormat.readBigDecimal`, through the
   parser's `parseBigDecimal`, and `NumberForms.toBigDecimal` hold the exponent of a value's leading digit to
   decimal128's, subnormals included, -6,176 to 6,144, judged from the text before a value is made, after the length
@@ -245,6 +245,12 @@ Each is easy to break silently; the test that holds it is named.
   range; a write's is handed text and never the value; and a bound broken is handed in the format's type, the step for
   `MULTIPLE_OF` (`ReadRefusalHandedTheTextTest`, `WriteRefusalHandedTheTextTest`, each for every constraint of every
   format).
+- **A value function may not answer null**: a read through one, `readValue` and `tryReadValue` alike, throws a
+  `NullPointerException`, `the value function answered null`, where it does, so no read answers null and an empty
+  `tryReadValue` is a refusal (`FormatValueTest.aValueFunctionThatAnswersNullMakesEveryReadThrow`).
+- **A constraint's `bound()` is the option's whole figure, and -1 where it has none**: a length, a writer's
+  `maxIntegerDigits` and a size's bits, never a figure of the text; a bound in the value's own type and a switch
+  answer -1, and a format's refusal is handed the same figure (`ConstraintFigureTest`).
 - **A write appends a text that the same format's read of the value's type reads back to the same value, and refuses
   where that read would refuse the text**, with the same kind and figure; a refused write leaves the sink as it was.
   The exceptions, a bound on the text's length or on a run of digits, are the README's and held to exactly their

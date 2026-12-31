@@ -10,7 +10,6 @@ import static io.ltr8.number.RationalComplexFormatTest.formats;
 import static io.ltr8.number.RationalComplexFormatTest.rationalText;
 import static io.ltr8.number.RationalComplexFormatTest.rationals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -192,9 +192,51 @@ class FormatValueTest {
             assertEquals(assertThrows(FormatWriteTest.Refused.class, () -> integers.readComplex(text)).getMessage(),
                     assertThrows(FormatWriteTest.Refused.class, () -> integers.readValue(text, never)).getMessage());
         }
-        assertNull(RationalFormat.builder().build().readValue("1/2", (n, d) -> null), "a null is the read's result");
         assertThrows(NullPointerException.class, () -> RationalFormat.builder().build().readValue("1/2", null));
         assertThrows(NullPointerException.class, () -> ComplexFormat.builder().build().readValue("1+2i", null));
+    }
+
+    /**
+     * A value function that answers null is refused by both reads of both formats, whole and of a range, of parts a
+     * {@code long} holds and of parts it does not; a text refused is still an empty try read, the function not called.
+     */
+    @Test
+    void aValueFunctionThatAnswersNullMakesEveryReadThrow() {
+        RationalValue<Object> nullFraction = (n, d) -> null;
+        ComplexValue<Object> nullComplex = (r, i) -> null;
+        ComplexFormat integers = ComplexFormat.builder().component(Component.INTEGER).build();
+        List<Supplier<Object>> reads = new ArrayList<>();
+        for (String text : List.of("1/2", "30000000000000000000/7")) {
+            reads.add(() -> RationalFormat.STANDARD.readValue(text, nullFraction));
+            reads.add(() -> RationalFormat.STANDARD.readValue("[" + text + "]", 1, text.length() + 1, nullFraction));
+            reads.add(() -> RationalFormat.STANDARD.tryReadValue(text, nullFraction));
+            reads.add(() -> RationalFormat.STANDARD.tryReadValue("[" + text + "]", 1, text.length() + 1,
+                    nullFraction));
+        }
+        for (ComplexFormat format : List.of(ComplexFormat.STANDARD, integers)) {
+            for (String text : List.of("1+2i", "3", "99999999999999999999+1i")) {
+                reads.add(() -> format.readValue(text, nullComplex));
+                reads.add(() -> format.readValue("[" + text + "]", 1, text.length() + 1, nullComplex));
+                reads.add(() -> format.tryReadValue(text, nullComplex));
+                reads.add(() -> format.tryReadValue("[" + text + "]", 1, text.length() + 1, nullComplex));
+            }
+        }
+        for (Supplier<Object> read : reads) {
+            assertEquals("the value function answered null",
+                    assertThrows(NullPointerException.class, read::get).getMessage());
+        }
+        RationalValue<Object> neverFraction = (n, d) -> {
+            throw new AssertionError("called");
+        };
+        ComplexValue<Object> neverComplex = (r, i) -> {
+            throw new AssertionError("called");
+        };
+        assertEquals(Optional.empty(), RationalFormat.STANDARD.tryReadValue("1/0", neverFraction));
+        assertEquals(Optional.empty(), RationalFormat.STANDARD.tryReadValue("x1/2", 0, 4, neverFraction));
+        assertEquals(Optional.empty(), ComplexFormat.STANDARD.tryReadValue("1+2", neverComplex));
+        assertEquals(Optional.empty(), integers.tryReadValue("1.5+2i", neverComplex));
+        assertEquals(Optional.of("1/2"), RationalFormat.STANDARD.tryReadValue("1/2", (n, d) -> n + "/" + d));
+        assertEquals(Optional.of("3+0"), ComplexFormat.STANDARD.tryReadValue("3", (r, i) -> r + "+" + i));
     }
 
     /** The text a write appends, or its refusal; a refused write leaves the sink as it was. */

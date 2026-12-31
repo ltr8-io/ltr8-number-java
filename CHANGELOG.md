@@ -231,6 +231,22 @@ gains, loses and must change.
   before the decimal is refused as `DECIMAL`: a point or an exponent's letter after more digits than
   `maxDecimalIntegerDigits` is the character refused, so that under 2 `123.5` and `123e5` are each `CHARACTER` at 3,
   and under a `maxFractionDigits` of 3 `1.2345` is `CHARACTER` at 5, the first digit past it. None changes a write.
+- **A break**: a value function may not answer null (ltr8-io/ltr8-io-standards#118). A read through
+  one, `readValue` and `tryReadValue` alike, of `RationalFormat` and of `ComplexFormat`, throws a
+  `NullPointerException`, `the value function answered null`, where the function answers null.
+  `readValue` answered the null, and `tryReadValue` an empty `Optional`, so an empty `tryReadValue`
+  now always means a refusal. A caller whose `RationalValue` or `ComplexValue` answered null for a
+  value answers a value of its own for it.
+- Must change: `DecimalFormat.WriteRefusal.limit` and `ComplexFormat.WriteRefusal.limit` are handed
+  the index, as a last parameter, `int index`, as the read's `limit` of each format is
+  (ltr8-io/ltr8-io-standards#118). It is -1: a write reaches the limit by `EXPONENT` alone, which
+  names no place. A caller's own `WriteRefusal` of a decimal or a complex format no longer compiles
+  until it takes the parameter. The library's own write refusal answers as before.
+- Gained: `maxLengthCeiling()`, a `long`, on `IntegerFormat`, `DecimalFormat`, `FloatFormat`,
+  `RationalFormat` and `ComplexFormat`: the greatest `maxLength` the format's builder takes, 1,024,
+  the figure the builder's own check is held to (ltr8-io/ltr8-io-standards#118). A `MAX_LENGTH`
+  refusal whose `bound()` is the format's `maxLengthCeiling()` cannot be moved by raising the
+  option. Nothing else changes.
 
 ## 1.0.0 - 2026-12-17
 

@@ -14,6 +14,9 @@ import java.math.BigInteger;
  * function that overrides the first and builds nothing in it makes such a read allocate nothing, where the format
  * has no bound and no step.
  *
+ * <p>A value function may not answer null: a read through one, {@code readValue} and {@code tryReadValue} alike,
+ * throws a {@link NullPointerException} where it does, so an empty {@code tryReadValue} always means a refusal.
+ *
  * @param <T> the value the read returns
  */
 @FunctionalInterface
@@ -21,7 +24,7 @@ public interface RationalValue<T> {
 
     /**
      * The value of the fraction {@code numerator}/{@code denominator}, {@code denominator} greater than zero. What it
-     * returns, null included, is the read's result.
+     * returns is the read's result, and must not be null.
      */
     T of(BigInteger numerator, BigInteger denominator);
 

@@ -13,12 +13,15 @@ import java.math.BigDecimal;
  * and both parts are within a {@code long}'s range, the read calls {@link #of(long, long)} instead. A function that
  * overrides it and builds nothing in it makes such a read allocate nothing.
  *
+ * <p>A value function may not answer null: a read through one, {@code readValue} and {@code tryReadValue} alike,
+ * throws a {@link NullPointerException} where it does, so an empty {@code tryReadValue} always means a refusal.
+ *
  * @param <T> the value the read returns
  */
 @FunctionalInterface
 public interface ComplexValue<T> {
 
-    /** The value of the complex number {@code real} + {@code imaginary}i. What it returns, null included, is the read's. */
+    /** The value of the complex number {@code real} + {@code imaginary}i. What it returns is the read's, and not null. */
     T of(BigDecimal real, BigDecimal imaginary);
 
     /**

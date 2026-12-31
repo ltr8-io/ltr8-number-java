@@ -23,21 +23,21 @@ import org.junit.jupiter.api.Test;
 class ReadRefusalHandedTheTextTest {
 
     /** What a read's refusal was handed, beside the text and the format. */
-    private record Handed(String kind, Enum<?> which, List<Object> figures) {
+    record Handed(String kind, Enum<?> which, List<Object> figures) {
     }
 
     private static Handed handed(String kind, Enum<?> which, Object... figures) {
         return new Handed(kind, which, List.of(figures));
     }
 
-    private static final class Refused extends RuntimeException {
+    static final class Refused extends RuntimeException {
         Refused() {
             super(null, null, false, false);
         }
     }
 
     /** A refusal of every format that records what it is handed. */
-    private static final class Recording implements
+    static final class Recording implements
             IntegerFormat.ReadRefusal, DecimalFormat.ReadRefusal, FloatFormat.ReadRefusal, RationalFormat.ReadRefusal,
                     ComplexFormat.ReadRefusal {
 
@@ -180,7 +180,7 @@ class ReadRefusalHandedTheTextTest {
      * What {@code read} of {@code text}, {@code [from, to)} of it, hands {@code refusal}, which {@code format} was
      * given: the same sequence, the range, and the format.
      */
-    private static Handed handed(Recording refusal, Object format, CharSequence text, int from, int to,
+    static Handed handed(Recording refusal, Object format, CharSequence text, int from, int to,
             Consumer<CharSequence> read) {
         refusal.text = null;
         refusal.format = null;
@@ -193,7 +193,7 @@ class ReadRefusalHandedTheTextTest {
     }
 
     /** As {@link #handed(Recording, Object, CharSequence, int, int, Consumer)}, of the whole of {@code text}. */
-    private static Handed whole(Recording refusal, Object format, CharSequence text, Consumer<CharSequence> read) {
+    static Handed whole(Recording refusal, Object format, CharSequence text, Consumer<CharSequence> read) {
         return handed(refusal, format, text, 0, text.length(), read);
     }
 
