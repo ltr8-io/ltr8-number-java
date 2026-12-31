@@ -245,9 +245,10 @@ Each is easy to break silently; the test that holds it is named.
   range; a write's is handed text and never the value; and a bound broken is handed in the format's type, the step for
   `MULTIPLE_OF` (`ReadRefusalHandedTheTextTest`, `WriteRefusalHandedTheTextTest`, each for every constraint of every
   format).
-- **A value function may not answer null**: a read through one, `readValue` and `tryReadValue` alike, throws a
-  `NullPointerException`, `the value function answered null`, where it does, so no read answers null and an empty
-  `tryReadValue` is a refusal (`FormatValueTest.aValueFunctionThatAnswersNullMakesEveryReadThrow`).
+- **A value function may not answer null: every read through it, `readValue` and `tryReadValue` alike, throws a
+  `NullPointerException` whose message is `the value function answered null`.** The check is made straight after the
+  function is called, so no read answers null and an empty `tryReadValue` is a refusal
+  (`FormatValueTest.aValueFunctionThatAnswersNullMakesEveryReadThrow`).
 - **A constraint's `bound()` is the option's whole figure, and -1 where it has none**: a length, a writer's
   `maxIntegerDigits` and a size's bits, never a figure of the text; a bound in the value's own type and a switch
   answer -1, and a format's refusal is handed the same figure (`ConstraintFigureTest`).

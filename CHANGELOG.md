@@ -231,12 +231,12 @@ gains, loses and must change.
   before the decimal is refused as `DECIMAL`: a point or an exponent's letter after more digits than
   `maxDecimalIntegerDigits` is the character refused, so that under 2 `123.5` and `123e5` are each `CHARACTER` at 3,
   and under a `maxFractionDigits` of 3 `1.2345` is `CHARACTER` at 5, the first digit past it. None changes a write.
-- **A break**: a value function may not answer null (ltr8-io/ltr8-io-standards#118). A read through
-  one, `readValue` and `tryReadValue` alike, of `RationalFormat` and of `ComplexFormat`, throws a
-  `NullPointerException`, `the value function answered null`, where the function answers null.
-  `readValue` answered the null, and `tryReadValue` an empty `Optional`, so an empty `tryReadValue`
-  now always means a refusal. A caller whose `RationalValue` or `ComplexValue` answered null for a
-  value answers a value of its own for it.
+- **A break**: a value function may not answer null: every read through it, `readValue` and
+  `tryReadValue` alike, throws a `NullPointerException` whose message is
+  `the value function answered null` (ltr8-io/ltr8-io-standards#118). It holds for `RationalFormat`
+  and `ComplexFormat`, whose `readValue` answered the null and `tryReadValue` an empty `Optional`,
+  so an empty `tryReadValue` now always means a refusal. A caller whose `RationalValue` or
+  `ComplexValue` answered null for a value answers a value of its own for it.
 - Must change: `DecimalFormat.WriteRefusal.limit` and `ComplexFormat.WriteRefusal.limit` are handed
   the index, as a last parameter, `int index`, as the read's `limit` of each format is
   (ltr8-io/ltr8-io-standards#118). It is -1: a write reaches the limit by `EXPONENT` alone, which

@@ -560,16 +560,22 @@ final class Formats {
         return text.subSequence(from, to).toString();
     }
 
+    /**
+     * What {@link #NO_FRACTION} and {@link #NO_COMPLEX} answer: no value, and no null, since a read holds every value
+     * function's answer to that.
+     */
+    static final Object ADMITTED = new Object();
+
     /** A fraction's value that builds nothing, for a read of a fraction's text for its verdict alone. */
     static final RationalValue<Object> NO_FRACTION = new RationalValue<>() {
         @Override
         public Object of(BigInteger numerator, BigInteger denominator) {
-            return null;
+            return ADMITTED;
         }
 
         @Override
         public Object of(long numerator, long denominator) {
-            return null;
+            return ADMITTED;
         }
     };
 
@@ -577,12 +583,12 @@ final class Formats {
     static final ComplexValue<Object> NO_COMPLEX = new ComplexValue<>() {
         @Override
         public Object of(BigDecimal real, BigDecimal imaginary) {
-            return null;
+            return ADMITTED;
         }
 
         @Override
         public Object of(long real, long imaginary) {
-            return null;
+            return ADMITTED;
         }
     };
 }

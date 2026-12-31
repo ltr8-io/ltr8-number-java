@@ -296,11 +296,10 @@ public final class ComplexFormat {
     }
 
     /**
-     * What {@code value} makes of the complex number {@code [from, to)} of {@code text} names. The text and each
-     * part are judged as {@link #readComplex(CharSequence)} judges them, and {@code value} is called only where they
-     * admit it.
-     * A value function may not answer null: a read through one, {@code readValue} and {@code tryReadValue} alike,
-     * throws a {@link NullPointerException} where it does, so an empty {@code tryReadValue} always means a refusal.
+     * What {@code value} makes of the complex number {@code [from, to)} of {@code text} names. The text and each part
+     * are judged as {@link #readComplex(CharSequence)} judges them, and {@code value} is called only where they admit
+     * it. A value function may not answer null: every read through it, {@code readValue} and {@code tryReadValue}
+     * alike, throws a {@link NullPointerException} whose message is {@code the value function answered null}.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text or a part is refused
@@ -309,8 +308,7 @@ public final class ComplexFormat {
      */
     @SuppressWarnings("unchecked")
     public <T> T readValue(CharSequence text, int from, int to, ComplexValue<T> value) {
-        return Objects.requireNonNull((T) read(text, from, to, reads, Objects.requireNonNull(value, "value")),
-                "the value function answered null");
+        return (T) read(text, from, to, reads, Objects.requireNonNull(value, "value"));
     }
 
     /** As {@link #readString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -367,8 +365,10 @@ public final class ComplexFormat {
     }
 
     /**
-     * What {@link #readValue(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse, with
-     * no exception made and no refusal called.
+     * What {@link #readValue(CharSequence, int, int, ComplexValue)} answers, and empty where it would refuse, with no
+     * exception made and no refusal called. A value function may not answer null: every read through it,
+     * {@code readValue} and {@code tryReadValue} alike, throws a {@link NullPointerException} whose message is
+     * {@code the value function answered null}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
      * @throws NullPointerException if {@code value} is null, or answers null
@@ -376,8 +376,7 @@ public final class ComplexFormat {
     @SuppressWarnings("unchecked")
     public <T> Optional<T> tryReadValue(CharSequence text, int from, int to, ComplexValue<T> value) {
         Object read = read(text, from, to, null, Objects.requireNonNull(value, "value"));
-        return read == Formats.FAULT ? Optional.empty()
-                : Optional.of(Objects.requireNonNull((T) read, "the value function answered null"));
+        return read == Formats.FAULT ? Optional.empty() : Optional.of((T) read);
     }
 
     /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -435,7 +434,8 @@ public final class ComplexFormat {
                 return Formats.FAULT;
             }
             if (real <= 0 && imaginary <= 0) {
-                return value.of(realNegative ? real : -real, imaginaryNegative ? imaginary : -imaginary);
+                return Objects.requireNonNull(value.of(realNegative ? real : -real,
+                        imaginaryNegative ? imaginary : -imaginary), "the value function answered null");
             }
         }
         BigDecimal real = hasReal ? part(text, from, to, s, realTo, realNegative, refusal) : BigDecimal.ZERO;
@@ -444,7 +444,8 @@ public final class ComplexFormat {
         }
         BigDecimal imaginary = realAlone ? BigDecimal.ZERO
                 : part(text, from, to, imaginaryFrom, to - 1, imaginaryNegative, refusal);
-        return imaginary == PAST ? Formats.FAULT : value.of(real, imaginary);
+        return imaginary == PAST ? Formats.FAULT
+                : Objects.requireNonNull(value.of(real, imaginary), "the value function answered null");
     }
 
     /** What {@link #integer} answers, where it is given no refusal, for a part it would refuse. */

@@ -903,9 +903,9 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
 - `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
   would refuse: an `Optional` of an object, an `OptionalLong` of a `long`, an `OptionalInt` of an `int`, a `short` and
   a `byte`, and an `OptionalDouble` of a `double` and a `float`, which a `double` holds exactly, since the JDK has no
-  optional of the three. `tryReadValue` is the try read of `readValue`. A value function may not answer null: a read
-  through one, `readValue` and `tryReadValue` alike, throws a `NullPointerException` where it does, so an empty
-  `tryReadValue` always means a refusal. Nothing answers null.
+  optional of the three. `tryReadValue` is the try read of `readValue`. A value function may not answer null: every
+  read through it, `readValue` and `tryReadValue` alike, throws a `NullPointerException` whose message is
+  `the value function answered null`. So an empty `tryReadValue` always means a refusal, and nothing answers null.
 - So one rule names every read: `read` and the name of a type the library answers, `readString` for text, and
   `readValue` for a caller's value function, each with `tryRead` beside it.
 - A check and a try read make no exception and call no refusal for a text refused, and scan a text once. They read
