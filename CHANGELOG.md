@@ -5,39 +5,10 @@ port; its patch is this port's own.
 
 ## 1.1.0 - YYYY-MM-DD
 
-- `allowRadixPrefixes` on `FloatFormat`, `DecimalFormat`, `RationalFormat` and `ComplexFormat`, off
-  until given, as `IntegerFormat` has it. A float and a decimal format read a based integer, `0x`,
-  `0o` or `0b` and its digits, to its value: `0x10` is 16, a decimal of scale 0, and a float rounded
-  once to its width, an infinity where the format reads one and `REFUSE_OVERFLOW` where it does not.
-  `0x1e5` is 485, and no bound on digits holds a based integer. No write of a value writes a prefix.
-  A float format refuses at `build()` the switch given with `allowHexFloats`. A rational and a
-  complex format read no text by it that they would not read without it: a based integer is no term
-  of a `rational` and no part of a `complex`. With it unset, every answer is the one before.
-- Two switches of the grammar, each off until given (ltr8-io/ltr8-number#71). `allowLeadingZeros`
-  reads a decimal integer part, a rational's numerator and denominator, and a complex number's
-  magnitudes with zeros before their first digit, in decimal: `042` is 42, `-007.50` is -7.50 with
-  a scale of 2, and `1/02` is 1/2. A denominator is still no zero, and a radix prefix is `0x`,
-  `0o` or `0b` alone at the number's start, so `00x1F` is refused at the `x`. `refuseExponent`
-  refuses a decimal's exponent, so that a scan of `1e5` ends at the `e` and every other read
-  refuses it there; a hex float's `p` exponent is read as before. A text either refuses is a
-  `NumberSyntaxException`, `CHARACTER` or `END`, at the index the grammar stops at. With both
-  unset, every answer is the one 1.0.0 gives.
-- Three bounds on digits of the grammar, each unset until given, 1 to 1,024
-  (ltr8-io/ltr8-number#72). `maxIntegerDigits` holds a number's digits before its point,
-  `maxDecimalIntegerDigits` those of a decimal, a number with a point or an exponent, in its place,
-  and `maxFractionDigits` those after the point. Every digit as written is counted, and no
-  separator, sign, prefix or exponent's digit. A text past a bound is a `NumberSyntaxException`,
-  `CHARACTER`, at the first character past it, in `scan` too, which does not end before it. They
-  hold `number` and every typed read, and no rational, complex number, hex float, based integer or
-  special value. With every bound unset, every answer is the one 1.0.0 gives.
-- `DecimalWriter`, made by `DecimalWriter.builder()`, writes a `BigDecimal` as plain text, rounded
-  to `maxFractionDigits` places by a `DecimalRounding`, `HALF_EVEN` or `HALF_AWAY_FROM_ZERO`, with
-  at least `minFractionDigits`, and refuses a value of more than `maxIntegerDigits` before its point
-  once rounded (ltr8-io/ltr8-number#72). RFC 9651's Decimal is written with 3, 1 and 12.
-- `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, the writer's
+- **A break**: `NumberConstraintException.Constraint` has a new value, `MAX_INTEGER_DIGITS`, `DecimalWriter`'s
   refusal, whose `bound()` is its figure. A caller's `switch` over `Constraint` with no `default`
   no longer compiles until it names the value; no read gives it.
-- A special value the grammar does not read is refused for what it is, with two new reasons of
+- **A break**: a special value the grammar does not read is refused for what it is, with two new reasons of
   `NumberSyntaxException.Reason`, `NAN` and `INFINITY`, after 1.0.0's (ltr8-io/ltr8-number#82).
   Where `allowSpecialValues` is off, a text that the grammar with it on would read whole as `.nan`
   is refused `NAN`, and one it would read as `.inf` or `.infinity`, signed or not, `INFINITY`, at
@@ -60,10 +31,6 @@ port; its patch is this port's own.
   and every other text are refused as before, and `scan`, `IntegerFormat`, `DecimalFormat` and
   `FloatFormat` answer as before: a float format reads `.inf` by its `number` under
   `allowHexFloats` too, and refuses it `INFINITY` at 0 without `allowInfinity`.
-- A complex number may be a real part alone, `42` or `-3.14`, which 1.0.0 refused `END` at its end
-  (ltr8-io/ltr8-number#83). `parseComplex`, `tryParseComplex` and `isComplex` read it under the
-  switches `parse` reads an integer or a decimal under, and no based integer, hex float, special
-  value or rational. Its imaginary part is zero, of scale 0. No other refusal moves.
 - **A break**: `ComplexForm.imaginaryMagnitude()` is an `Optional<String>`, where 1.0.0 had a
   `String`, empty for a real alone, as `realMagnitude()` is for an imaginary part alone
   (ltr8-io/ltr8-number#83). A caller's source that takes it as a `String` no longer compiles. The
@@ -75,34 +42,43 @@ port; its patch is this port's own.
   `.inf` back, where `+.inf` needed `allowPlusSign` too. NaN is still `.nan` and the negative
   infinity `-.inf`. A caller who compares the helper's text with `+.inf` compares with `.inf`. A
   read of `+.inf` is unchanged.
+- Gained: `allowRadixPrefixes` on `FloatFormat`, `DecimalFormat`, `RationalFormat` and `ComplexFormat`, off
+  until given, as `IntegerFormat` has it. A float and a decimal format read a based integer, `0x`,
+  `0o` or `0b` and its digits, to its value: `0x10` is 16, a decimal of scale 0, and a float rounded
+  once to its width, an infinity where the format reads one and `REFUSE_OVERFLOW` where it does not.
+  `0x1e5` is 485, and no bound on digits holds a based integer. No write of a value writes a prefix.
+  A float format refuses at `build()` the switch given with `allowHexFloats`. A rational and a
+  complex format read no text by it that they would not read without it: a based integer is no term
+  of a `rational` and no part of a `complex`. With it unset, every answer is the one before.
+- Gained: two switches of the grammar, each off until given (ltr8-io/ltr8-number#71). `allowLeadingZeros`
+  reads a decimal integer part, a rational's numerator and denominator, and a complex number's
+  magnitudes with zeros before their first digit, in decimal: `042` is 42, `-007.50` is -7.50 with
+  a scale of 2, and `1/02` is 1/2. A denominator is still no zero, and a radix prefix is `0x`,
+  `0o` or `0b` alone at the number's start, so `00x1F` is refused at the `x`. `refuseExponent`
+  refuses a decimal's exponent, so that a scan of `1e5` ends at the `e` and every other read
+  refuses it there; a hex float's `p` exponent is read as before. A text either refuses is a
+  `NumberSyntaxException`, `CHARACTER` or `END`, at the index the grammar stops at. With both
+  unset, every answer is the one 1.0.0 gives.
+- Gained: three bounds on digits of the grammar, each unset until given, 1 to 1,024
+  (ltr8-io/ltr8-number#72). `maxIntegerDigits` holds a number's digits before its point,
+  `maxDecimalIntegerDigits` those of a decimal, a number with a point or an exponent, in its place,
+  and `maxFractionDigits` those after the point. Every digit as written is counted, and no
+  separator, sign, prefix or exponent's digit. A text past a bound is a `NumberSyntaxException`,
+  `CHARACTER`, at the first character past it, in `scan` too, which does not end before it. They
+  hold `number` and every typed read, and no rational, complex number, hex float, based integer or
+  special value. With every bound unset, every answer is the one 1.0.0 gives.
+- Gained: `DecimalWriter`, made by `DecimalWriter.builder()`, writes a `BigDecimal` as plain text, rounded
+  to `maxFractionDigits` places by a `DecimalRounding`, `HALF_EVEN` or `HALF_AWAY_FROM_ZERO`, with
+  at least `minFractionDigits`, and refuses a value of more than `maxIntegerDigits` before its point
+  once rounded (ltr8-io/ltr8-number#72). RFC 9651's Decimal is written with 3, 1 and 12.
+- Gained: a complex number may be a real part alone, `42` or `-3.14`, which 1.0.0 refused `END` at its end
+  (ltr8-io/ltr8-number#83). `parseComplex`, `tryParseComplex` and `isComplex` read it under the
+  switches `parse` reads an integer or a decimal under, and no based integer, hex float, special
+  value or rational. Its imaginary part is zero, of scale 0. No other refusal moves.
 
 The lines below are the formats that take the parser's place (ltr8-io/ltr8-io-standards#99), against 1.0.0: what a
 caller of 1.0.0 gains, loses and must change.
 
-- Gained: five formats, `IntegerFormat`, `DecimalFormat`, `FloatFormat`, `RationalFormat` and `ComplexFormat`, each
-  immutable, made by its own `builder()`, with `STANDARD`, the format of no option set, and accessors of every option
-  it was built of. A read is `read` and the type's name, of a whole text or a range `from, to`, and a write is
-  `write(StringBuilder, value)`: `IntegerFormat` a `byte`, a `short`, an `int`, a `long` and a `BigInteger`;
-  `DecimalFormat` a `BigDecimal`, its scale as written; `FloatFormat` a `float`, a `double` and the exact
-  `BigDecimal` of a value of its width, `FloatFormat.Width.BINARY64` until given or `BINARY32`; `RationalFormat` a
-  `Rational`; and `ComplexFormat` a `Complex`, whose parts are `ComplexFormat.Component.DECIMAL` until given or
-  `INTEGER`. A write appends a text the same format's read reads back to the same value, and refuses where that read
-  would refuse the text, with the same kind and figure.
-- Gained: on every format, `readString` and `write(StringBuilder, String)`, which judge a text by every option and
-  answer or append it as given; `isValid`; a `tryRead` read of each type, which answers an `Optional`, an
-  `OptionalInt`, an `OptionalLong` or an `OptionalDouble`; and `isWritable` of each type written, by parts and of a
-  `CharSequence`. None of these makes an exception or calls a refusal.
-- Gained: each format's own `ReadRefusal` and `WriteRefusal`, nested in it and given to its builder, which answer the
-  exception a refused read or write throws. A read's refusal is handed the caller's sequence, the range and the
-  format; a write's is handed text and never the value. A bound broken is handed in the format's type, the step for
-  `MULTIPLE_OF`. A format given none throws the library's exceptions.
-- Gained: `RationalValue` and `ComplexValue`, given to `readValue` and `tryReadValue` of `RationalFormat` and
-  `ComplexFormat`, which make a caller's own type of the parts read; `write` by parts writes one back.
-- Gained: `NumberTextException`, an `IllegalArgumentException` of `NumberTextException.Reason.WIDTH`, which a float
-  format's write throws by default for a value no value of its width holds. It is no `NumberParserException`.
-- Gained: the constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, after `MAX_INTEGER_DIGITS`, and the limit
-  `NumberLimitException.Limit.WIDTH`, after `RANGE`, each given by a float format alone. No ordinal of 1.0.0 moves. A
-  caller's `switch` over `Constraint` or `Limit` with no `default` no longer compiles until it names them.
 - Lost: `NumberParser`, `NumberParser.Builder` and `NumberRefusal`, with its `SyntaxFunction`, `ConstraintFunction`
   and `LimitFunction`, are no longer public, and a caller of them no longer compiles. Each read has a format's in its
   place: `parseLong` and `parseBigInteger` are `IntegerFormat`'s `readLong` and `readBigInteger`; `parseBigDecimal`
@@ -121,15 +97,6 @@ caller of 1.0.0 gains, loses and must change.
   not follow the order in which the setters were called.
 - Must change: `NumberConstraintException.bound()` answers a `long`, where it answered an `int`. A caller that stores
   it in an `int` no longer compiles until it casts.
-- Gained: a format refuses a special value it does not read for what it is, `NAN` or `INFINITY` at the number's start,
-  on a read and on a write, and `isWritable` is false: a refused write of NaN is handed `.nan`, and of an infinity
-  `.inf` or `-.inf`, at 0. A float format with `allowNan` alone refuses `.inf` as `INFINITY`, and with `allowInfinity`
-  alone `.nan` as `NAN`. `FloatFormat.readBigDecimal` refuses a NaN or an infinity the format reads, and a finite text
-  read as an infinity of the width, `1e999` under `allowInfinity` where `refuseOverflow` is off, as the syntax
-  `SPECIAL_VALUE` at the number's start.
-- Gained: `ComplexFormat` reads a real part alone as a `Complex` of a zero imaginary part, of scale 0, and writes a
-  zero imaginary part as `+0`, so `42+0i` reads back as the value `42` reads as. A real part alone within three code
-  points of `maxLength` is therefore not written, by the length bound's exception to the write rule.
 - Must change: a NaN under a bound is refused as a NaN, and is compared with no bound (ltr8-io/ltr8-number#85). Where
   a `FloatFormat` has any of `min`, `exclusiveMin`, `max` or `exclusiveMax`, a read of `.nan` its options admit is
   refused as the syntax `NAN` at the number's start, where 1.0.0's `parseDouble` and `parseBinary32` refused it as a
@@ -140,25 +107,6 @@ caller of 1.0.0 gains, loses and must change.
   bounds, and the bounds on digits do not move it. An infinity is compared as before, a NaN with no bound is read
   under `allowNan`, a signed or misspelled NaN is refused as the grammar refuses it, and `refuseSubnormal` and
   `refuseNegativeZero` are no bounds.
-- Gained: the size of an integer (ltr8-io/ltr8-number#84). `IntegerFormat.Builder.size` takes an `IntegerSize`, a record
-  of `bits` and `signed`, made by its canonical constructor, `new IntegerSize(bits, signed)`, or by
-  `IntegerSize.signed(bits)` or `IntegerSize.unsigned(bits)`, unset until given, and `IntegerFormat.size()` answers it
-  as given. A signed size of N bits holds -2^(N-1) to 2^(N-1) - 1 and an unsigned one 0 to 2^N - 1, and the size judges
-  the value read, so `0xff` is 255. A value outside it is refused as the constraint `SIZE` by every read, try read,
-  check and write of every type, after the length, the form, the bounds on digits and `DECIMAL`, and before the type's
-  range, the bounds and the step. `build()` refuses a size of fewer than 1 or more than 3,401 bits, a bound outside the
-  size, and bounds and a step that leave no value, or no multiple of the step, inside it; the step itself is held to no
-  size. With no size, every answer is as before.
-- Gained: `NumberConstraintException.Constraint.SIZE`, after `REFUSE_NEGATIVE_ZERO`, whose `bound()` is the bits, and
-  `NumberConstraintException.signed()`, the size's signedness, false for every other constraint. No ordinal moves. A
-  caller's `switch` over `Constraint` with no `default` no longer compiles until it names `SIZE`.
-- Gained: `IntegerFormat.readUnsignedLong` and `readUnsignedInt`, each of a whole text and of a range, with
-  `tryReadUnsignedLong` and `tryReadUnsignedInt`, which read 0 to 2^64 - 1 and 0 to 2^32 - 1 and answer the value's
-  bits in a `long` and an `int`; and `writeUnsigned(StringBuilder, long)` and `writeUnsigned(StringBuilder, int)`, with
-  `isWritableUnsigned` of each, which write such bits as the unsigned value. A value past the unsigned range is the
-  limit `RANGE`: of the figure 0 below it, and above it -1 for a `long`, the bits of 2^64 - 1, and 4294967295 for an
-  `int`. A size never reinterprets the bits of a signed read or write: it judges the signed value, so under an
-  unsigned size of 64 bits `write(sink, -1L)` is refused `SIZE` and never writes `18446744073709551615`.
 - Must change: `IntegerFormat.ReadRefusal` and `IntegerFormat.WriteRefusal` each have a new method, `size`, with no
   default, handed the text, the format and the `IntegerSize`. A caller's own refusal no longer compiles until it
   implements it.
@@ -216,6 +164,69 @@ caller of 1.0.0 gains, loses and must change.
   (ltr8-io/ltr8-number#94). It is judged on the decimal given, before it is rounded, so `0e8193` and `-1.0e-8192` are
   refused, though each would round to a zero; the formats' first form on `main` built them. A `double` bound is within
   it always.
+- **A break**: a value function may not answer null: every read through it, `readValue` and
+  `tryReadValue` alike, throws a `NullPointerException` whose message is
+  `the value function answered null` (ltr8-io/ltr8-io-standards#118). It holds for `RationalFormat`
+  and `ComplexFormat`, whose `readValue` answered the null and `tryReadValue` an empty `Optional`,
+  so an empty `tryReadValue` now always means a refusal. A caller whose `RationalValue` or
+  `ComplexValue` answered null for a value answers a value of its own for it.
+- Must change: `DecimalFormat.WriteRefusal.limit` and `ComplexFormat.WriteRefusal.limit` are handed
+  the index, as a last parameter, `int index`, as the read's `limit` of each format is
+  (ltr8-io/ltr8-io-standards#118). It is -1: a write reaches the limit by `EXPONENT` alone, which
+  names no place. A caller's own `WriteRefusal` of a decimal or a complex format no longer compiles
+  until it takes the parameter. The library's own write refusal answers as before.
+- **A break**: the constraints `REFUSE_SUBNORMAL` and `REFUSE_NEGATIVE_ZERO`, after `MAX_INTEGER_DIGITS`, and the limit
+  `NumberLimitException.Limit.WIDTH`, after `RANGE`, each given by a float format alone. No ordinal of 1.0.0 moves. A
+  caller's `switch` over `Constraint` or `Limit` with no `default` no longer compiles until it names them.
+- **A break**: `NumberConstraintException.Constraint.SIZE`, after `REFUSE_NEGATIVE_ZERO`, whose `bound()` is the bits, and
+  `NumberConstraintException.signed()`, the size's signedness, false for every other constraint. No ordinal moves. A
+  caller's `switch` over `Constraint` with no `default` no longer compiles until it names `SIZE`.
+- Gained: five formats, `IntegerFormat`, `DecimalFormat`, `FloatFormat`, `RationalFormat` and `ComplexFormat`, each
+  immutable, made by its own `builder()`, with `STANDARD`, the format of no option set, and accessors of every option
+  it was built of. A read is `read` and the type's name, of a whole text or a range `from, to`, and a write is
+  `write(StringBuilder, value)`: `IntegerFormat` a `byte`, a `short`, an `int`, a `long` and a `BigInteger`;
+  `DecimalFormat` a `BigDecimal`, its scale as written; `FloatFormat` a `float`, a `double` and the exact
+  `BigDecimal` of a value of its width, `FloatFormat.Width.BINARY64` until given or `BINARY32`; `RationalFormat` a
+  `Rational`; and `ComplexFormat` a `Complex`, whose parts are `ComplexFormat.Component.DECIMAL` until given or
+  `INTEGER`. A write appends a text the same format's read reads back to the same value, and refuses where that read
+  would refuse the text, with the same kind and figure.
+- Gained: on every format, `readString` and `write(StringBuilder, String)`, which judge a text by every option and
+  answer or append it as given; `isValid`; a `tryRead` read of each type, which answers an `Optional`, an
+  `OptionalInt`, an `OptionalLong` or an `OptionalDouble`; and `isWritable` of each type written, by parts and of a
+  `CharSequence`. None of these makes an exception or calls a refusal.
+- Gained: each format's own `ReadRefusal` and `WriteRefusal`, nested in it and given to its builder, which answer the
+  exception a refused read or write throws. A read's refusal is handed the caller's sequence, the range and the
+  format; a write's is handed text and never the value. A bound broken is handed in the format's type, the step for
+  `MULTIPLE_OF`. A format given none throws the library's exceptions.
+- Gained: `RationalValue` and `ComplexValue`, given to `readValue` and `tryReadValue` of `RationalFormat` and
+  `ComplexFormat`, which make a caller's own type of the parts read; `write` by parts writes one back.
+- Gained: `NumberTextException`, an `IllegalArgumentException` of `NumberTextException.Reason.WIDTH`, which a float
+  format's write throws by default for a value no value of its width holds. It is no `NumberParserException`.
+- Gained: a format refuses a special value it does not read for what it is, `NAN` or `INFINITY` at the number's start,
+  on a read and on a write, and `isWritable` is false: a refused write of NaN is handed `.nan`, and of an infinity
+  `.inf` or `-.inf`, at 0. A float format with `allowNan` alone refuses `.inf` as `INFINITY`, and with `allowInfinity`
+  alone `.nan` as `NAN`. `FloatFormat.readBigDecimal` refuses a NaN or an infinity the format reads, and a finite text
+  read as an infinity of the width, `1e999` under `allowInfinity` where `refuseOverflow` is off, as the syntax
+  `SPECIAL_VALUE` at the number's start.
+- Gained: `ComplexFormat` reads a real part alone as a `Complex` of a zero imaginary part, of scale 0, and writes a
+  zero imaginary part as `+0`, so `42+0i` reads back as the value `42` reads as. A real part alone within three code
+  points of `maxLength` is therefore not written, by the length bound's exception to the write rule.
+- Gained: the size of an integer (ltr8-io/ltr8-number#84). `IntegerFormat.Builder.size` takes an `IntegerSize`, a record
+  of `bits` and `signed`, made by its canonical constructor, `new IntegerSize(bits, signed)`, or by
+  `IntegerSize.signed(bits)` or `IntegerSize.unsigned(bits)`, unset until given, and `IntegerFormat.size()` answers it
+  as given. A signed size of N bits holds -2^(N-1) to 2^(N-1) - 1 and an unsigned one 0 to 2^N - 1, and the size judges
+  the value read, so `0xff` is 255. A value outside it is refused as the constraint `SIZE` by every read, try read,
+  check and write of every type, after the length, the form, the bounds on digits and `DECIMAL`, and before the type's
+  range, the bounds and the step. `build()` refuses a size of fewer than 1 or more than 3,401 bits, a bound outside the
+  size, and bounds and a step that leave no value, or no multiple of the step, inside it; the step itself is held to no
+  size. With no size, every answer is as before.
+- Gained: `IntegerFormat.readUnsignedLong` and `readUnsignedInt`, each of a whole text and of a range, with
+  `tryReadUnsignedLong` and `tryReadUnsignedInt`, which read 0 to 2^64 - 1 and 0 to 2^32 - 1 and answer the value's
+  bits in a `long` and an `int`; and `writeUnsigned(StringBuilder, long)` and `writeUnsigned(StringBuilder, int)`, with
+  `isWritableUnsigned` of each, which write such bits as the unsigned value. A value past the unsigned range is the
+  limit `RANGE`: of the figure 0 below it, and above it -1 for a `long`, the bits of 2^64 - 1, and 4294967295 for an
+  `int`. A size never reinterprets the bits of a signed read or write: it judges the signed value, so under an
+  unsigned size of 64 bits `write(sink, -1L)` is refused `SIZE` and never writes `18446744073709551615`.
 - Gained: `NumberConstraintException.count()`, the code points of the text a length refused, `MIN_LENGTH` or
   `MAX_LENGTH`, beside its `bound()`: of the text read, or of the text a write would have written, whether or not it
   was made. It is -1, none, of every other constraint, and of a `MAX_LENGTH` of a text within the bound whose integer,
@@ -231,17 +242,6 @@ caller of 1.0.0 gains, loses and must change.
   before the decimal is refused as `DECIMAL`: a point or an exponent's letter after more digits than
   `maxDecimalIntegerDigits` is the character refused, so that under 2 `123.5` and `123e5` are each `CHARACTER` at 3,
   and under a `maxFractionDigits` of 3 `1.2345` is `CHARACTER` at 5, the first digit past it. None changes a write.
-- **A break**: a value function may not answer null: every read through it, `readValue` and
-  `tryReadValue` alike, throws a `NullPointerException` whose message is
-  `the value function answered null` (ltr8-io/ltr8-io-standards#118). It holds for `RationalFormat`
-  and `ComplexFormat`, whose `readValue` answered the null and `tryReadValue` an empty `Optional`,
-  so an empty `tryReadValue` now always means a refusal. A caller whose `RationalValue` or
-  `ComplexValue` answered null for a value answers a value of its own for it.
-- Must change: `DecimalFormat.WriteRefusal.limit` and `ComplexFormat.WriteRefusal.limit` are handed
-  the index, as a last parameter, `int index`, as the read's `limit` of each format is
-  (ltr8-io/ltr8-io-standards#118). It is -1: a write reaches the limit by `EXPONENT` alone, which
-  names no place. A caller's own `WriteRefusal` of a decimal or a complex format no longer compiles
-  until it takes the parameter. The library's own write refusal answers as before.
 - Gained: `maxLengthCeiling()`, a `long`, on `IntegerFormat`, `DecimalFormat`, `FloatFormat`,
   `RationalFormat` and `ComplexFormat`: the greatest `maxLength` the format's builder takes, 1,024,
   the figure the builder's own check is held to (ltr8-io/ltr8-io-standards#118). A `MAX_LENGTH`
