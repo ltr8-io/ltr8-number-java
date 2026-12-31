@@ -102,8 +102,8 @@ public final class DecimalFormat {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound) {
-            return Formats.THROWING.limit(text, 0, 0, limit, bound, -1);
+        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound, int index) {
+            return Formats.THROWING.limit(text, 0, 0, limit, bound, index);
         }
     };
 
@@ -185,7 +185,7 @@ public final class DecimalFormat {
 
             @Override
             public RuntimeException limit(CharSequence text, int from, int to, Limit limit, long bound, int index) {
-                return refusal.limit(text, DecimalFormat.this, limit, bound);
+                return refusal.limit(text, DecimalFormat.this, limit, bound, index);
             }
         };
     }
@@ -259,6 +259,15 @@ public final class DecimalFormat {
     /** The greatest length of a text in force, in code points: as {@link Builder#maxLength} was given, else 128. */
     public long maxLength() {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
+    }
+
+    /**
+     * The greatest {@link Builder#maxLength} the builder takes, in code points: 1,024, eight times the default. A
+     * {@code MAX_LENGTH} refusal whose {@code bound()} is the format's {@code maxLengthCeiling()} cannot be moved by
+     * raising the option.
+     */
+    public long maxLengthCeiling() {
+        return NumberGrammar.GREATEST_MAX_LENGTH;
     }
 
     /** The least value admitted, where given. */
@@ -566,9 +575,10 @@ public final class DecimalFormat {
 
         /**
          * The exception for {@code text}, whose value's first digit has a power of ten past decimal128's, the limit
-         * {@link Limit#EXPONENT}: {@code bound} is the end it is past.
+         * {@link Limit#EXPONENT}: {@code bound} is the end it is past. {@code index} is -1, as the read's is: the limit
+         * names no place.
          */
-        RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound);
+        RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound, int index);
 
         /** The refusal that answers the library's exceptions, each with its figures and nothing of the text. */
         static WriteRefusal throwing() {
@@ -692,7 +702,9 @@ public final class DecimalFormat {
             return this;
         }
 
-        /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
+        /**
+         * As {@link NumberGrammar.Builder#maxLength}, 128 until given, and {@link DecimalFormat#maxLengthCeiling()} at most.
+         */
         public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;

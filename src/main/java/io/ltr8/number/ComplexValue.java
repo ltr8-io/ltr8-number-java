@@ -18,12 +18,18 @@ import java.math.BigDecimal;
 @FunctionalInterface
 public interface ComplexValue<T> {
 
-    /** The value of the complex number {@code real} + {@code imaginary}i. What it returns, null included, is the read's. */
+    /**
+     * The value of the complex number {@code real} + {@code imaginary}i. What it returns is the read's. A value
+     * function may not answer null: every read through it, {@code readValue} and {@code tryReadValue} alike, throws a
+     * {@link NullPointerException} whose message is {@code the value function answered null}.
+     */
     T of(BigDecimal real, BigDecimal imaginary);
 
     /**
      * As {@link #of(BigDecimal, BigDecimal)}, of two integer parts a {@code long} holds, where the component is
-     * {@code INTEGER}; by default that method, of each as a {@link BigDecimal} of scale 0.
+     * {@code INTEGER}; by default that method, of each as a {@link BigDecimal} of scale 0. A value function may not
+     * answer null: every read through it, {@code readValue} and {@code tryReadValue} alike, throws a
+     * {@link NullPointerException} whose message is {@code the value function answered null}.
      */
     default T of(long real, long imaginary) {
         return of(BigDecimal.valueOf(real), BigDecimal.valueOf(imaginary));

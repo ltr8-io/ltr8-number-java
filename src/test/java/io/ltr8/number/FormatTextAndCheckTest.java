@@ -343,7 +343,6 @@ class FormatTextAndCheckTest {
         }
         assertEquals(0, counting.calls);
         assertTrue(integers.isValid("100") && !integers.isValid("101") && !integers.isValid("0x1"));
-        assertEquals(Optional.empty(), rationals.tryReadValue("1/2", (n, d) -> null), "a null is empty");
         assertEquals(Optional.of("3+4i"), complexes.tryReadString("3+4i"));
         assertEquals(OptionalInt.empty(), integers.tryReadByte("-129"));
         assertEquals(OptionalInt.of(-128), IntegerFormat.builder().build().tryReadByte("-128"));

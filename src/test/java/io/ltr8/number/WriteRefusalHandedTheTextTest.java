@@ -27,21 +27,21 @@ import org.junit.jupiter.api.function.Executable;
 class WriteRefusalHandedTheTextTest {
 
     /** What a refusal was handed: the kind, the reason or constraint or limit, the figures, and the text or null. */
-    private record Handed(String kind, Enum<?> which, List<Object> figures, String text) {
+    record Handed(String kind, Enum<?> which, List<Object> figures, String text) {
     }
 
     private static Handed handed(String kind, String text, Enum<?> which, Object... figures) {
         return new Handed(kind, which, List.of(figures), text);
     }
 
-    private static final class Refused extends RuntimeException {
+    static final class Refused extends RuntimeException {
         Refused() {
             super(null, null, false, false);
         }
     }
 
     /** A refusal of every format that records what each of its methods is handed. */
-    private static final class Recording implements
+    static final class Recording implements
             IntegerFormat.WriteRefusal, DecimalFormat.WriteRefusal, FloatFormat.WriteRefusal,
                     RationalFormat.WriteRefusal, ComplexFormat.WriteRefusal {
 
@@ -95,8 +95,8 @@ class WriteRefusalHandedTheTextTest {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound) {
-            return record(text, format, "limit", limit, bound);
+        public RuntimeException limit(CharSequence text, DecimalFormat format, Limit limit, long bound, int index) {
+            return record(text, format, "limit", limit, bound, (long) index);
         }
 
         @Override
@@ -150,13 +150,13 @@ class WriteRefusalHandedTheTextTest {
         }
 
         @Override
-        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound) {
-            return record(text, format, "limit", limit, bound);
+        public RuntimeException limit(CharSequence text, ComplexFormat format, Limit limit, long bound, int index) {
+            return record(text, format, "limit", limit, bound, (long) index);
         }
     }
 
     /** What {@code refusal} was handed by {@code write} of {@code format}, which it refuses, the sink as it was. */
-    private static Handed handed(Recording refusal, Object format, StringBuilder sink, Executable write) {
+    static Handed handed(Recording refusal, Object format, StringBuilder sink, Executable write) {
         String before = sink.toString();
         refusal.handed.clear();
         refusal.format = null;
@@ -265,8 +265,14 @@ class WriteRefusalHandedTheTextTest {
         DecimalFormat format = DecimalFormat.builder().max(BigDecimal.ONE).writeRefusal(refusal).build();
         assertEquals(handed("bound", "1.50", Constraint.MAX, BigDecimal.ONE),
                 handed(refusal, format, sink, () -> format.write(sink, new BigDecimal("1.50"))));
-        assertEquals(handed("limit", "1e+7000", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT),
+        assertEquals(handed("limit", "1e+7000", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT, -1L),
                 handed(refusal, format, sink, () -> format.write(sink, new BigDecimal("1e7000"))));
+        assertEquals(handed("limit", "1e7000", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT, -1L),
+                handed(refusal, format, sink, () -> format.write(sink, "1e7000")), "a text's limit names no place");
+        assertEquals(handed("limit", "1e-7000", Limit.EXPONENT, (long) NumberParser.LEAST_EXPONENT, -1L),
+                handed(refusal, format, sink, () -> format.write(sink, new BigDecimal("1e-7000"))));
+        assertEquals(-1, assertThrows(NumberLimitException.class,
+                () -> DecimalFormat.STANDARD.write(sink, new BigDecimal("1e7000"))).index());
         DecimalFormat plain = DecimalFormat.builder().refuseExponent(true).max(BigDecimal.ONE).writeRefusal(refusal)
                 .build();
         assertEquals(handed("bound", "1000", Constraint.MAX, BigDecimal.ONE),
@@ -342,8 +348,12 @@ class WriteRefusalHandedTheTextTest {
         assertEquals(handed("syntax", "0.5+1i", Reason.DECIMAL, 1L),
                 handed(refusal, integers, sink, () -> integers.write(sink, new BigDecimal("0.5"), BigDecimal.ONE)));
         ComplexFormat wide = ComplexFormat.builder().writeRefusal(refusal).build();
-        assertEquals(handed("limit", "1e+7000+1i", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT),
+        assertEquals(handed("limit", "1e+7000+1i", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT, -1L),
                 handed(refusal, wide, sink, () -> wide.write(sink, new BigDecimal("1e7000"), BigDecimal.ONE)));
+        assertEquals(handed("limit", "1e7000+1i", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT, -1L),
+                handed(refusal, wide, sink, () -> wide.write(sink, "1e7000+1i")), "a text's limit names no place");
+        assertEquals(-1, assertThrows(NumberLimitException.class,
+                () -> ComplexFormat.STANDARD.write(sink, new BigDecimal("1e7000"), BigDecimal.ONE)).index());
         String given = "12-5i";
         assertEquals(handed("length", null, Constraint.MAX_LENGTH, 5L, 4L),
                 handed(refusal, shortest, sink, () -> shortest.write(sink, given)));
@@ -358,7 +368,7 @@ class WriteRefusalHandedTheTextTest {
                 handed(refusal, integers, sink, () -> integers.write(sink, "1.5")));
         assertEquals(handed("syntax", "1.5+0i", Reason.DECIMAL, 1L),
                 handed(refusal, integers, sink, () -> integers.write(sink, new BigDecimal("1.5"), BigDecimal.ZERO)));
-        assertEquals(handed("limit", "1e+7000+0i", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT),
+        assertEquals(handed("limit", "1e+7000+0i", Limit.EXPONENT, (long) NumberParser.GREATEST_EXPONENT, -1L),
                 handed(refusal, wide, sink, () -> wide.write(sink, new Complex(new BigDecimal("1e7000"), BigDecimal.ZERO))),
                 "a real alone's zero is spelled beside it");
     }
@@ -408,7 +418,7 @@ class WriteRefusalHandedTheTextTest {
                 DecimalFormat.WriteRefusal.class, List.of(
                         "bound(CharSequence, DecimalFormat, Constraint, BigDecimal)",
                         "length(DecimalFormat, Constraint, long, long)",
-                        "limit(CharSequence, DecimalFormat, Limit, long)",
+                        "limit(CharSequence, DecimalFormat, Limit, long, int)",
                         "syntax(CharSequence, DecimalFormat, Reason, int)"),
                 FloatFormat.ReadRefusal.class, List.of(
                         "bound(" + text + "FloatFormat, Constraint, double)",
@@ -436,7 +446,7 @@ class WriteRefusalHandedTheTextTest {
                         "syntax(" + text + "ComplexFormat, Reason, int)"),
                 ComplexFormat.WriteRefusal.class, List.of(
                         "length(ComplexFormat, Constraint, long, long)",
-                        "limit(CharSequence, ComplexFormat, Limit, long)",
+                        "limit(CharSequence, ComplexFormat, Limit, long, int)",
                         "syntax(CharSequence, ComplexFormat, Reason, int)"));
         expected.forEach((type, methods) -> assertEquals(methods, methods(type), type::getName));
     }

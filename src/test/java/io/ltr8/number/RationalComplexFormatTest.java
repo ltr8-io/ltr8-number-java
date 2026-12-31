@@ -433,17 +433,17 @@ class RationalComplexFormatTest {
         assertEquals(new Complex(new BigDecimal("12"), BigDecimal.ZERO), COMPLEX.readComplex("[[[12]", 3, 5));
         assertEquals("12", COMPLEX.readString("[[[12]", 3, 5));
         long[] parts = new long[2];
-        INTEGERS.readValue("-9", new ComplexValue<Void>() {
+        INTEGERS.readValue("-9", new ComplexValue<long[]>() {
             @Override
-            public Void of(BigDecimal real, BigDecimal imaginary) {
+            public long[] of(BigDecimal real, BigDecimal imaginary) {
                 throw new AssertionError("a long's parts are given as longs");
             }
 
             @Override
-            public Void of(long real, long imaginary) {
+            public long[] of(long real, long imaginary) {
                 parts[0] = real;
                 parts[1] = imaginary;
-                return null;
+                return parts;
             }
         });
         assertEquals(-9, parts[0]);

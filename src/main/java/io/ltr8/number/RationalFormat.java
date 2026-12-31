@@ -246,6 +246,15 @@ public final class RationalFormat {
         return Formats.inForce(options.maxLength, NumberGrammar.DEFAULT_MAX_LENGTH);
     }
 
+    /**
+     * The greatest {@link Builder#maxLength} the builder takes, in code points: 1,024, eight times the default. A
+     * {@code MAX_LENGTH} refusal whose {@code bound()} is the format's {@code maxLengthCeiling()} cannot be moved by
+     * raising the option.
+     */
+    public long maxLengthCeiling() {
+        return NumberGrammar.GREATEST_MAX_LENGTH;
+    }
+
     /** The least value admitted, where given. */
     public Optional<Rational> min() {
         return Optional.ofNullable(options.min);
@@ -293,14 +302,16 @@ public final class RationalFormat {
     }
 
     /**
-     * What {@code value} makes of the fraction {@code [from, to)} of {@code text} names, its numerator and
-     * denominator as written. The text, the bounds and the step are judged as {@link #readRational(CharSequence)}
-     * judges them, and {@code value} is called only where they admit it.
+     * What {@code value} makes of the fraction {@code [from, to)} of {@code text} names, its numerator and denominator
+     * as written. The text, the bounds and the step are judged as {@link #readRational(CharSequence)} judges them, and
+     * {@code value} is called only where they admit it. A value function may not answer null: every read through it,
+     * {@code readValue} and {@code tryReadValue} alike, throws a {@link NullPointerException} whose message is
+     * {@code the value function answered null}.
      *
      * @throws RuntimeException what the format's {@link ReadRefusal} answers, by default a
      *         {@link NumberParserException}, where the text is refused or its value is outside the bounds or the step
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
-     * @throws NullPointerException if {@code value} is null
+     * @throws NullPointerException if {@code value} is null, or answers null
      */
     @SuppressWarnings("unchecked")
     public <T> T readValue(CharSequence text, int from, int to, RationalValue<T> value) {
@@ -363,16 +374,18 @@ public final class RationalFormat {
     }
 
     /**
-     * What {@link #readValue(CharSequence, int, int, RationalValue)} answers, and empty where it would refuse or
-     * {@code value} answers null, with no exception made and no refusal called.
+     * What {@link #readValue(CharSequence, int, int, RationalValue)} answers, and empty where it would refuse, with no
+     * exception made and no refusal called. A value function may not answer null: every read through it,
+     * {@code readValue} and {@code tryReadValue} alike, throws a {@link NullPointerException} whose message is
+     * {@code the value function answered null}.
      *
      * @throws IndexOutOfBoundsException if the range is not within {@code text}
-     * @throws NullPointerException if {@code value} is null
+     * @throws NullPointerException if {@code value} is null, or answers null
      */
     @SuppressWarnings("unchecked")
     public <T> Optional<T> tryReadValue(CharSequence text, int from, int to, RationalValue<T> value) {
         Object read = read(text, from, to, null, Objects.requireNonNull(value, "value"));
-        return read == Formats.FAULT ? Optional.empty() : Optional.ofNullable((T) read);
+        return read == Formats.FAULT ? Optional.empty() : Optional.of((T) read);
     }
 
     /** As {@link #tryReadString(CharSequence, int, int)}, of the whole of {@code text}. */
@@ -431,7 +444,8 @@ public final class RationalFormat {
             return longs ? new Rational(BigInteger.valueOf(negative ? n : -n), BigInteger.valueOf(-d))
                     : new Rational(numerator, denominator);
         }
-        return longs ? value.of(negative ? n : -n, -d) : value.of(numerator, denominator);
+        return longs ? Objects.requireNonNull(value.of(negative ? n : -n, -d), "the value function answered null")
+                : Objects.requireNonNull(value.of(numerator, denominator), "the value function answered null");
     }
 
     /**
@@ -820,7 +834,10 @@ public final class RationalFormat {
             return this;
         }
 
-        /** As {@link NumberGrammar.Builder#maxLength}, 128 until given. */
+        /**
+         * As {@link NumberGrammar.Builder#maxLength}, 128 until given, and {@link RationalFormat#maxLengthCeiling()} at
+         * most.
+         */
         public Builder maxLength(long codePoints) {
             maxLength = codePoints;
             return this;

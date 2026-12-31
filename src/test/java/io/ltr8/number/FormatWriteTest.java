@@ -1109,8 +1109,8 @@ class FormatWriteTest {
     }
 
     /**
-     * A format reads each option its builder takes, by the option's name with no parameter, and reads nothing else:
-     * the refusals are not read.
+     * A format reads each option its builder takes, by the option's name with no parameter, and reads nothing else
+     * but the ceiling of its {@code maxLength}: the refusals are not read.
      */
     static void readsEachOption(Class<?> format) {
         Set<String> options = Arrays.stream(format.getDeclaredClasses()).filter(c -> c.getSimpleName().equals("Builder"))
@@ -1123,6 +1123,7 @@ class FormatWriteTest {
         // A float format reads each bound as it was given and as it is rounded to the width.
         readers.removeIf(n -> n.startsWith("rounded") && options.contains(Character.toLowerCase(n.charAt(7))
                 + n.substring(8)));
+        assertTrue(readers.remove("maxLengthCeiling"), format.getSimpleName());
         assertEquals(options, readers, format.getSimpleName());
     }
 

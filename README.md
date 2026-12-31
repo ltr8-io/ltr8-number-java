@@ -364,8 +364,9 @@ BigInteger modulus = wide.readBigInteger("1".repeat(617));                     /
 ```
 
 A `maxLength` is 1 to 1,024, eight times the default, and there is no way to ask for none: a longer text
-is for a parser of the caller's own, and `scan` finds where it ends. So a `MAX_LENGTH` refusal whose `bound()` is
-1,024 is one no option can move further.
+is for a parser of the caller's own, and `scan` finds where it ends. Each format answers that ceiling,
+`maxLengthCeiling()`, a `long`, which its builder's check is held to. A `MAX_LENGTH` refusal whose `bound()` is the
+format's `maxLengthCeiling()` cannot be moved by raising the option.
 
 **To ask for a least length**, `minLength` refuses a shorter text as `MIN_LENGTH`, whose `bound()` is the
 `minLength`. It is counted, judged and refused as `maxLength` is, and before it, and none is refused for being short
@@ -414,7 +415,8 @@ whose `bound()` is the end of its range the value is past.
 
 Where the grammar gives no exact position, the index is the start of the part at fault: the value is past the range
 as a whole, and no one character of it is. The hub's cases state the index of `RANGE`, the number's first character,
-and none for the exponent, which is -1. A read's `ReadRefusal.limit` is handed the same index as the exception names.
+and none for the exponent, which is -1. A read's `ReadRefusal.limit` and a write's `WriteRefusal.limit` are handed
+the same index as the exception names.
 
 A minor version may add a limit; a caller that matches every limit keeps a default arm.
 
@@ -700,7 +702,7 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 | `bound` | a value past `min`, `exclusiveMin`, `max` or `exclusiveMax`, or no multiple of `multipleOf`, on a read or a write | report the bound broken, in the format's type for it, the step for `MULTIPLE_OF` |
 | `constraint` | of a float format alone, `REFUSE_OVERFLOW`, a finite text that rounds to an infinity where `allowInfinity` is off or `refuseOverflow` on, and `refuseSubnormal` and `refuseNegativeZero`, which have no figure | report what refused: `REFUSE_OVERFLOW` comes without `refuseOverflow` set, wherever the format reads no infinity |
 | `size` | of an integer format alone, a value outside its `size`, on a read or a write | report the size, its bits and its signedness, an `IntegerSize` |
-| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long`, and on a read the index, an `int` |
+| `limit` | a value past what the read's type holds, which no option moves: `RANGE`, `EXPONENT` or, on a read, `WIDTH` | report the limit and the end of its range, a `long`, and the index, an `int` |
 | `unwritable` | of a float format's writes alone, a value no value of its width holds exactly, so that no text of the format spells it | report the `NumberTextException.Reason`, `WIDTH`; the width is the format's `width()` |
 
 | Format | `ReadRefusal` | `WriteRefusal` | The bound's type |
@@ -714,8 +716,8 @@ format's reads or writes reach, so the formats' refusals differ in their methods
 A float's bound is handed as the format judges by it, rounded once to its width, a `BINARY32` widened, as `roundedMin()`
 answers it; the bound as it was given is the format's `min()`. A read's `limit` is handed the index the library's
 exception names: `from`, the number's first character, for a `RANGE` and a `WIDTH`, which are of the whole number, and
--1 for an `EXPONENT`, which has none ([The limits](#the-limits)). A write's `limit` is handed none: it is reached by an
-`EXPONENT` alone.
+-1 for an `EXPONENT`, which has none ([The limits](#the-limits)). A write's `limit`, a decimal's and a complex
+number's, is handed it too, last, as the read's is: -1, since a write reaches it by an `EXPONENT` alone.
 
 A read's refusal is handed the text the read was given, the very sequence and not a copy, with the range `[from, to)`,
 so that a caller may know its call by it; every index counts from the start of the text and not from `from`. A write's
@@ -901,8 +903,9 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
 - `tryRead` and a type's name, whole and of a range, answer what the read of that type answers, and empty where it
   would refuse: an `Optional` of an object, an `OptionalLong` of a `long`, an `OptionalInt` of an `int`, a `short` and
   a `byte`, and an `OptionalDouble` of a `double` and a `float`, which a `double` holds exactly, since the JDK has no
-  optional of the three. `tryReadValue` is the try read of `readValue`, and answers a null from the value as empty.
-  Nothing answers null.
+  optional of the three. `tryReadValue` is the try read of `readValue`. A value function may not answer null: every
+  read through it, `readValue` and `tryReadValue` alike, throws a `NullPointerException` whose message is
+  `the value function answered null`. So an empty `tryReadValue` always means a refusal, and nothing answers null.
 - So one rule names every read: `read` and the name of a type the library answers, `readString` for text, and
   `readValue` for a caller's value function, each with `tryRead` beside it.
 - A check and a try read make no exception and call no refusal for a text refused, and scan a text once. They read

@@ -21,13 +21,17 @@ public interface RationalValue<T> {
 
     /**
      * The value of the fraction {@code numerator}/{@code denominator}, {@code denominator} greater than zero. What it
-     * returns, null included, is the read's result.
+     * returns is the read's result. A value function may not answer null: every read through it, {@code readValue} and
+     * {@code tryReadValue} alike, throws a {@link NullPointerException} whose message is
+     * {@code the value function answered null}.
      */
     T of(BigInteger numerator, BigInteger denominator);
 
     /**
      * As {@link #of(BigInteger, BigInteger)}, of a numerator and a denominator a {@code long} holds; by default that
-     * method, of each as a {@link BigInteger}.
+     * method, of each as a {@link BigInteger}. A value function may not answer null: every read through it,
+     * {@code readValue} and {@code tryReadValue} alike, throws a {@link NullPointerException} whose message is
+     * {@code the value function answered null}.
      */
     default T of(long numerator, long denominator) {
         return of(BigInteger.valueOf(numerator), BigInteger.valueOf(denominator));
