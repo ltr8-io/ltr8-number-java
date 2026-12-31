@@ -6,9 +6,9 @@ package io.ltr8.number;
  * {@link DecimalFormat}, {@link FloatFormat} or {@link ComplexFormat} given no refusal of its own: a caller stores the
  * value another way, or reads it with another read. It is a different type from {@link NumberConstraintException} so
  * that a refusal an option can lift is told apart from one none can. {@link #limit()} names the limit, {@link #bound()}
- * the end of its range the value is past, and {@link #index()} where the number begins, for {@link Limit#RANGE}; the
- * message is for reading, and may change. It states the limit and its figure and holds nothing of the text or its
- * value, so that a refusal is safe to log.
+ * the end of its range the value is past, and {@link #index()} where the number begins, for {@link Limit#RANGE} and
+ * {@link Limit#WIDTH}; the message is for reading, and may change. It states the limit and its figure and holds
+ * nothing of the text or its value, so that a refusal is safe to log.
  */
 public final class NumberLimitException extends NumberParserException {
 

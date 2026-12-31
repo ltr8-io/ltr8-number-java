@@ -62,7 +62,8 @@ public final class DecimalWriter {
      * any digit is written, so {@code 1E+6144} is refused under a {@code maxIntegerDigits} of 12 without its 6,145
      * digits written out. With no {@code maxIntegerDigits}, nothing bounds the text of a value of a vast positive
      * exponent, which is written out digit by digit; nor, with no {@code maxFractionDigits}, that of a vast negative
-     * one.
+     * one. Such a text is as long as the value's scale asks: a value of a scale near {@code Integer.MIN_VALUE} or
+     * {@code Integer.MAX_VALUE} asks for two billion characters, and the write throws an {@code OutOfMemoryError}.
      *
      * @throws NumberConstraintException naming {@link Constraint#MAX_INTEGER_DIGITS}, whose {@code bound()} is the
      *         writer's {@code maxIntegerDigits}, where the value once rounded has more digits than that before its
@@ -168,7 +169,9 @@ public final class DecimalWriter {
 
     /**
      * The options of a {@link DecimalWriter}, each unset until given but the rounding, which is
-     * {@link DecimalRounding#HALF_EVEN}. An option given twice is the second.
+     * {@link DecimalRounding#HALF_EVEN}. An option given twice is the second. A writer with no
+     * {@code maxIntegerDigits} or no {@code maxFractionDigits} writes a text as long as a value's scale asks, and a
+     * value of a scale near {@code Integer.MIN_VALUE} or {@code Integer.MAX_VALUE} exhausts memory.
      */
     public static final class Builder {
 

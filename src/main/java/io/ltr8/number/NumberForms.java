@@ -19,7 +19,11 @@ public final class NumberForms {
     private NumberForms() {
     }
 
-    /** {@code form} must be an {@link NumberForm.IntegerForm} or {@link NumberForm.BasedIntegerForm}. */
+    /**
+     * {@code form} must be an {@link NumberForm.IntegerForm} or {@link NumberForm.BasedIntegerForm}. A form built by
+     * hand is not checked, and one whose digits no grammar reads may throw the JDK's own exception, a
+     * {@code NumberFormatException} or a {@code NullPointerException}.
+     */
     public static BigInteger toBigInteger(NumberForm form) {
         java.util.Optional<NumberForm.Sign> sign;
         String digits;
@@ -46,7 +50,10 @@ public final class NumberForms {
     /**
      * The exact value of {@code f}, its scale as written, but that a zero's is from 0 to 6,176. A form does not hold
      * the bound of the grammar that read it, so its digits are held to the most a grammar's text has, and its exponent
-     * to the range a {@link DecimalFormat} read holds it to.
+     * to the range a {@link DecimalFormat} read holds it to. A form built by hand is not checked, and one whose strings
+     * no grammar reads may throw the JDK's own exception, a {@code NumberFormatException}, a
+     * {@code NullPointerException} or an {@code IndexOutOfBoundsException}, or answer a value for a form no text
+     * has.
      *
      * @throws NumberLimitException where the value is not zero and the power of ten of its leading digit is outside
      *         decimal128's, -6,176 to 6,144: {@code 1e6145}, {@code 1e-6177}. Its {@link NumberLimitException#limit()}
@@ -97,8 +104,7 @@ public final class NumberForms {
      * <p>So every {@code Number} that is, or narrows to, the positive infinity is written {@code .inf}, and every one
      * that is or narrows to the negative infinity {@code -.inf}. The special values are written as {@link FloatFormat}
      * writes them, and each is read back by a grammar with
-     * {@code allowSpecialValues} and no other switch; 1.0.0 wrote the positive infinity {@code +.inf}, which needs
-     * {@code allowPlusSign} too (ltr8-io/ltr8-number#95).
+     * {@code allowSpecialValues} and no other switch.
      *
      * <p>A {@code Float} is formatted via {@link Float#toString()} directly rather than widened to
      * {@code double} first -- widening introduces noise digits {@code Double#toString} would then print

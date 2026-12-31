@@ -76,8 +76,8 @@ port; its patch is this port's own.
   infinity `-.inf`. A caller who compares the helper's text with `+.inf` compares with `.inf`. A
   read of `+.inf` is unchanged.
 
-The lines below are the experiment branch for ltr8-io/ltr8-io-standards#99, against 1.0.0: what a caller of 1.0.0
-gains, loses and must change.
+The lines below are the formats that take the parser's place (ltr8-io/ltr8-io-standards#99), against 1.0.0: what a
+caller of 1.0.0 gains, loses and must change.
 
 - Gained: five formats, `IntegerFormat`, `DecimalFormat`, `FloatFormat`, `RationalFormat` and `ComplexFormat`, each
   immutable, made by its own `builder()`, with `STANDARD`, the format of no option set, and accessors of every option
