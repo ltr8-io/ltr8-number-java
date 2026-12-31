@@ -18,6 +18,10 @@ import java.util.Objects;
  *
  * <p>This is deliberately a minimal value type, not a full arithmetic library (no {@code plus}/
  * {@code times}/reduction methods).
+ *
+ * <p>Neither part is checked for null: a null denominator throws a {@code NullPointerException}, and a null numerator
+ * builds a value whose {@code equals}, {@code hashCode} and {@code compareTo} throw one, as a format's write and
+ * check of it do.
  */
 public record Rational(BigInteger numerator, BigInteger denominator) implements Comparable<Rational> {
 

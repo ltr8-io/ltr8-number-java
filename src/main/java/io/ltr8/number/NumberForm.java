@@ -14,6 +14,11 @@ import java.util.Optional;
  * and so making different representations of the same value equal ({@code 255}/{@code 0xFF},
  * {@code .5}/{@code 0.5}, {@code 1_000}/{@code 1000}) -- is a separate, later step
  * ({@link NumberForms}), consuming this type rather than replacing it.
+ *
+ * <p>A form a caller builds by hand, of any of these records, is not checked against the grammar: one whose strings
+ * no grammar reads is held as given, and {@link NumberForms} may throw the JDK's own exception for it, a
+ * {@code NumberFormatException}, a {@code NullPointerException} or an {@code IndexOutOfBoundsException}, or answer a
+ * value for a form no text has.
  */
 public sealed interface NumberForm
         permits NumberForm.SpecialValueForm, NumberForm.IntegerForm, NumberForm.BasedIntegerForm, NumberForm.FloatForm {

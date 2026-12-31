@@ -61,7 +61,7 @@ public final class ComplexFormat {
          */
         INTEGER,
 
-        /** A decimal of any magnitude the grammar reads, its scale as written. TSON's {@code NUMBER}. */
+        /** A decimal of any magnitude the grammar reads, its scale as written. */
         DECIMAL
     }
 
@@ -115,8 +115,8 @@ public final class ComplexFormat {
     };
 
     /**
-     * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
-     * place its name is given.
+     * The format of no option set and the library's refusals: by the family's rule, the standard's reading under the
+     * library's default bounds. The one place its name is given.
      */
     public static final ComplexFormat STANDARD = builder().build();
 

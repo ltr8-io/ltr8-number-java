@@ -109,8 +109,8 @@ public final class RationalFormat {
     };
 
     /**
-     * The format of no option set and the library's refusals: by the family's rule, the standard's reading. The one
-     * place its name is given.
+     * The format of no option set and the library's refusals: by the family's rule, the standard's reading under the
+     * library's default bounds. The one place its name is given.
      */
     public static final RationalFormat STANDARD = builder().build();
 

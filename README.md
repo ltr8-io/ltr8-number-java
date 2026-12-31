@@ -556,11 +556,11 @@ decimals.write(sink, decimals.readBigDecimal("19.90"));          // 19.90, the s
 
 Each builder has only the switches that mean something for its family, named as the grammar's and the parser's are:
 
-| Builder | Switches and bounds |
+| Builder | Switches, bounds and refusals |
 |---|---|
-| `IntegerFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowSpecialValues`, `allowLeadingZeros`, `refuseExponent`, `allowIntegralDecimals`, the three bounds on digits, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger` |
-| `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal` |
-| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width |
+| `IntegerFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowSpecialValues`, `allowLeadingZeros`, `refuseExponent`, `allowIntegralDecimals`, the three bounds on digits, `minLength`, `maxLength`; `size`, an `IntegerSize`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `long` or a `BigInteger`; `readRefusal` and `writeRefusal` |
+| `DecimalFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `maxIntegerDigits`, `maxDecimalIntegerDigits`, `maxFractionDigits`, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `BigDecimal`; `readRefusal` and `writeRefusal` |
+| `FloatFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `allowNan`, `allowInfinity`, `allowHexFloats`, `refuseOverflow`, `refuseSubnormal`, `refuseNegativeZero`, the three bounds on digits, `minLength`, `maxLength`; `width`, `BINARY64` until given or `BINARY32`; `min`, `exclusiveMin`, `max` and `exclusiveMax`, each a `BigDecimal` or a `double`, rounded to the width; `readRefusal` and `writeRefusal` |
 
 `allowRadixPrefixes` reads a based integer, `0x`, `0o` or `0b` and its digits, to its value: `0x10` is 16 to an integer
 format, 16 of scale 0 to a decimal format, and 16.0 to a float format, which rounds a based integer once to its width as
@@ -605,16 +605,14 @@ range's start), as a format that reads no NaN refuses it, by every read, check a
 after the length and before the bounds, the bounds on digits holding no special value; a write of NaN is handed `.nan`
 and refused `NAN` at 0, and no `bound` refusal is ever handed a NaN. An infinity is compared, and breaks the bound on
 its side. With no bound set, a NaN is read under `allowNan`, and `refuseSubnormal` and `refuseNegativeZero` are no
-bounds. Version 1.0.0 refused a NaN under a bound for the first bound set, `MIN`, `EXCLUSIVE_MIN`, `MAX`,
-`EXCLUSIVE_MAX` or `MULTIPLE_OF`; the owner ruled that a fault, and the hub's suite now states `NAN`
-(ltr8-io/ltr8-number#85). `build()` refuses a finite bound that rounds to an infinity of the width, and bounds that,
-once rounded, leave no value of the width between them, as an `exclusiveMin` and an `exclusiveMax` on adjacent `float`s,
-and a `double` bound that is NaN or an infinity, which no decimal holds: `allowNan` and `allowInfinity` admit or refuse
-the special values. Each with an `IllegalArgumentException` that names the option, as every builder of the library
-refuses its options, at `build()` and not at the setter. `min()` and the other bounds answer a `double` bound as a
-`BigDecimal`, which holds no negative zero, so a bound of `-0.0` is answered `0.0`; `roundedMin()` and the others answer
-`-0.0`, and the two judge alike, since `-0.0 == 0.0`. `allowNan()` and `allowInfinity()` answer the options as given, a
-bound set or not. `width()` answers the width.
+bounds. The rule is the hub's, of ltr8-io/ltr8-number#85. `build()` refuses a finite bound that rounds to an infinity
+of the width, and bounds that, once rounded, leave no value of the width between them, as an `exclusiveMin` and an
+`exclusiveMax` on adjacent `float`s, and a `double` bound that is NaN or an infinity, which no decimal holds: `allowNan`
+and `allowInfinity` admit or refuse the special values. Each with an `IllegalArgumentException` that names the option,
+as every builder of the library refuses its options, at `build()` and not at the setter. `min()` and the other bounds
+answer a `double` bound as a `BigDecimal`, which holds no negative zero, so a bound of `-0.0` is answered `0.0`;
+`roundedMin()` and the others answer `-0.0`, and the two judge alike, since `-0.0 == 0.0`. `allowNan()` and
+`allowInfinity()` answer the options as given, a bound set or not. `width()` answers the width.
 
 `readDouble` answers the value read, a `BINARY32` widened, which a `double` holds exactly, and `readFloat` answers it
 as a `float`: under `BINARY64`, only a value a `float` holds exactly, `0.5` but not `0.1`, and any other is refused as
@@ -673,19 +671,17 @@ at 0, one that allows no infinity refuses an infinity as `INFINITY` at 0, and th
 value. Nothing is rounded. A refused write appends nothing.
 
 From the read's side the rule is that a value a format's read answers is a value its write writes, and the text
-written reads back to it. A bound on the text's length is the one exception the family's rule makes: the bound judges
-the text, and a write chooses one spelling, which may be shorter than `minLength` or longer than `maxLength` though
-the text read was within them. So `007` under `allowLeadingZeros` and a `minLength` of 3 reads as 7, whose text `7` is
-refused as `MIN_LENGTH`, and `0x` and 120 hex digits, within the default 128, names an integer of 145 decimal digits,
-refused as `MAX_LENGTH`. This library has one more, which is not the family's rule and is open: a bound on a run of
-digits judges the spelling the same way, so `1e19` reads under a float's `maxIntegerDigits` of 6 and its text
-`10000000000000000000` is refused as the syntax `CHARACTER`. A finite text past the width's range, `1e999`, is no
-longer one: a format that allows no infinity refuses it as `REFUSE_OVERFLOW`, by the read and by the write of the
-text, and a format that allows one reads the infinity and writes it, `.inf`. A real alone read as a complex number,
-`42`, is written `42+0i`, three code points more, so one within three of `maxLength` is the length bound's exception
-too. `readString` with `write(String)` always goes both ways. `WriteRuleHoldsTest` reads every text of the hub's suite
-and texts of its own under 29 formats, writes each value read and reads the text back, and holds these two to exactly
-their cases.
+written reads back to it. The exception the family's rule makes is a bound that judges the spelling, a length or a run
+of digits: the bound judges the text, and a write chooses one spelling, which may break a bound the text read kept. So
+`007` under `allowLeadingZeros` and a `minLength` of 3 reads as 7, whose text `7` is refused as `MIN_LENGTH`; `0x` and
+120 hex digits, within the default 128, names an integer of 145 decimal digits, refused as `MAX_LENGTH`; and `1e19`
+reads under a float's `maxIntegerDigits` of 6 and its text `10000000000000000000` is refused as the syntax
+`CHARACTER`. A finite text past the width's range, `1e999`, is no exception: a format that allows no infinity refuses
+it as `REFUSE_OVERFLOW`, by the read and by the write of the text, and a format that allows one reads the infinity and
+writes it, `.inf`. A real alone read as a complex number, `42`, is written `42+0i`, three code points more, so one
+within three of `maxLength` is the length bound's exception too. `readString` with `write(String)` always goes both
+ways. `WriteRuleHoldsTest` reads every text of the hub's suite and texts of its own under 29 formats, writes each value
+read and reads the text back, and holds these two to exactly their cases.
 
 Each format has a `ReadRefusal` and a `WriteRefusal` of its own, nested in it, `IntegerFormat.ReadRefusal` and the
 rest, and its builder takes one of each. They answer the exception a refused read or write throws, so that the caller
@@ -819,10 +815,10 @@ Complex z = gaussian.readComplex("3-4i");                        // 3 and -4, ea
 gaussian.write(sink, z);                                         // 3-4i
 ```
 
-| Builder | Switches and bounds |
+| Builder | Switches, bounds and refusals |
 |---|---|
-| `RationalFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, which reach the denominator too, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `Rational` |
-| `ComplexFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `minLength`, `maxLength`, each given once for both parts; `component`, `INTEGER` or `DECIMAL` |
+| `RationalFormat` | `allowPlusSign`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, which reach the denominator too, `minLength`, `maxLength`; `min`, `exclusiveMin`, `max`, `exclusiveMax` and `multipleOf`, each a `Rational`; `readRefusal` and `writeRefusal` |
+| `ComplexFormat` | `allowPlusSign`, `allowLeadingPoint`, `allowSeparators`, `allowRadixPrefixes`, `allowLeadingZeros`, `refuseExponent`, `minLength`, `maxLength`, each given once for both parts; `component`, `INTEGER` or `DECIMAL`; `readRefusal` and `writeRefusal` |
 
 A rational is read as written, and not reduced: `2/4` has the numerator 2 and the denominator 4, and
 `Rational.equals` has it equal to `1/2`. It is written as it is held, its numerator, a `/` and its denominator, so
@@ -892,6 +888,7 @@ Optional<Rational> r = steps.tryReadRational("1/5");              // empty: no m
   `Rational` or a `Complex`. They answer the text as it was given, and not the text a write of its value would give;
   a whole `String` is answered itself. A float format judges a text as the read of its width does. An integer
   format tries a `long` first, as its check does, so that a text a `long` holds builds no `BigInteger`.
+  `tryReadString(text)` and `tryReadString(text, from, to)` are their try reads, an `Optional<String>`.
 - `write(sink, String)` judges the text as `readString` does and appends it as it is. It is the one write that may
   write a spelling the format's switches admit beyond the standard's, `+0x1F` under `allowRadixPrefixes`; every other
   write writes the standard's spelling. It holds to the write rule all the same, since `readString` reads the text
@@ -930,11 +927,12 @@ answers the value in force, the default included: `allowPlusSign()` and the othe
 absence means no restriction answers an empty `Optional` where none was given: `maxIntegerDigits()` and the other
 bounds on digits, each an `OptionalLong`, and `min()` and the other bounds, an `Optional` of the bound's type. A
 float's bound is answered as it was given, a `BigDecimal`, and `roundedMin()` and the others answer it rounded once to
-the width, an `OptionalDouble`, which is what the format judges. A builder's lengths and bounds on digits take a
-`long`. A format holds a copy of the options, so a builder changed after `build()` changes no format. Each
-format has `STANDARD`, the format of no option set and the library's refusals, which by the family's rule reads the
-standard's text: `IntegerFormat.STANDARD.readInt("42")`. A range of a text is `[from, to)` in every format, as in
-the family's other ports; `NumberGrammar` keeps `begin` and `end`, as released.
+the width, an `OptionalDouble`, which is what the format judges. A format's builder takes its lengths and bounds on
+digits as a `long`, and `NumberGrammar.Builder` and `DecimalWriter.Builder` take theirs as an `int`. A format holds a
+copy of the options, so a builder changed after `build()` changes no format. Each format has `STANDARD`, the format of
+no option set and the library's refusals, which by the family's rule reads the standard's text under the library's
+default bounds, 128 code points among them: `IntegerFormat.STANDARD.readInt("42")`. A range of a text is `[from, to)` in
+every format, as in the family's other ports, and `[begin, end)` in `NumberGrammar`.
 
 `DecimalWriter`, below, rounds a decimal to a number of places, and is apart from the formats.
 
@@ -947,7 +945,7 @@ the family's other ports; `NumberGrammar` keeps `begin` and `end`, as released.
   1,024 digits, its leading zeros among them, since a form does not hold the bound of the grammar that read it, and no
   grammar's text has more. `floatToken` writes a `float` or `double` back in the grammar with every switch on, the
   special values as `.nan`, `.inf` and `-.inf`, as `FloatFormat` writes them, each read back with `allowSpecialValues`
-  alone; 1.0.0 wrote `+.inf`. It takes any `Number`, and narrows one of another type to a `double` first, losing what
+  alone. It takes any `Number`, and narrows one of another type to a `double` first, losing what
   that does not hold, so every `Number` that is or narrows to the positive infinity is written `.inf`. The bound is on
   a text that is read, so it may write a `BigInteger` or a `BigDecimal` as a text longer than a read admits.
 - `DecimalWriter`, made by `DecimalWriter.builder()`, writes a `BigDecimal` as plain text: an optional `-`, the
@@ -961,8 +959,10 @@ the family's other ports; `NumberGrammar` keeps `begin` and `end`, as released.
   from the value's precision and scale before a digit is written, so `1E+6144` is refused under 12 without its digits
   written out. A write takes time and memory in proportion to the value's own digits and the text written, whatever
   its scale: `1E-1000000000` rounds to zero from its precision alone. With no `maxIntegerDigits` nothing bounds the
-  text of a vast positive exponent, nor with no `maxFractionDigits` that of a vast negative one. An option out of its
-  range is an `IllegalArgumentException` from `build()`. RFC 9651's Decimal (section 4.1.5) is
+  text of a vast positive exponent, nor with no `maxFractionDigits` that of a vast negative one: the text is as long
+  as the scale asks, so a value of a scale near `Integer.MIN_VALUE` or `Integer.MAX_VALUE` asks for two billion
+  characters, and the write fails with an `OutOfMemoryError`. An option out of its range is an
+  `IllegalArgumentException` from `build()`. RFC 9651's Decimal (section 4.1.5) is
   `maxFractionDigits(3).minFractionDigits(1).maxIntegerDigits(12)`: `1E+3` is `1000.0`, `2.0005` is `2.0` and
   `9.9995` is `10.0`. It takes no `double`: a caller with one converts it through its shortest text,
   `BigDecimal.valueOf`, since `new BigDecimal(double)` gives its binary value and rounds another number, `0.0025`
@@ -972,17 +972,20 @@ the family's other ports; `NumberGrammar` keeps `begin` and `end`, as released.
 
 ## What a parse allocates
 
-The formats read through a parser of the library's own, which is not public: its reads, `parseLong`, `parseDouble`,
-`parseBinary32`, `parseHexFloat`, `parseHexFloat32`, `parseBigInteger` and `parseBigDecimal`, are what an integer, a
-float and a decimal format's reads call, and the figures below are theirs, named by them. What the formats allocate
-beyond them is at the end of the section.
+The formats read through a parser of the library's own, which is not public. The two tables below are of its reads,
+measured on the parser itself and named by them: `parseLong` is what an integer format's `readLong` and its narrower
+reads call, `parseBigInteger` its `readBigInteger`, `parseBigDecimal` a decimal format's `readBigDecimal` and a complex
+format's parts, `parseDouble` and `parseHexFloat` a float format's reads under `BINARY64`, and `parseBinary32` and
+`parseHexFloat32` its reads under `BINARY32`. A format judges its own bounds, so it builds its parser with none, and no
+figure here is of a bound. What the formats allocate beyond the parser is at the end of the section.
 
 Bytes allocated per call, under `NumberGrammar.JSON`, for `1234567890123`, `-122.4194155` and a 30-digit integer, and
 refused for `12x`. **Beyond the value** is what a successful call allocates and drops: its bytes less those of the
 value built directly. A `long` and a `double` are no object, so every byte of those reads is beyond. A thrown refusal
 is the exception, its message and its stack trace, most of it the stack trace, which grows with the caller's stack:
-these were measured with the stack made up to 100 frames below the call. A parser built with refusals that return a
-value they hold is measured for each read, and the refusal, bound once, adds nothing to a call.
+these were measured with the stack made up to 100 frames below the call. **Refusal, not throwing** is of the parser
+given a refusal that answers a value it holds and makes no exception, as the refusals beneath a format's checks and
+try reads make none.
 
 The text is scanned in place, so a whole text, a range `[begin, end)` and a `StringBuilder` cost the same to scan;
 each is measured.
@@ -997,13 +1000,6 @@ each is measured.
 | the same, a range | `BigInteger` (288) | 72: the range as a `String`, which `new BigInteger` takes | | 0 |
 | `parseBigDecimal`, an integer a `long` holds | `BigDecimal` (40) | 0 | | 0 |
 | `parseBigDecimal`, `-122.4194155`, whole or ranged | `BigDecimal` (40) | 40: the characters copied for the JDK's constructor, as `new BigDecimal(String)` copies them | | 0 |
-| `parseLong` under bounds or a `multipleOf`, whole or ranged | `long` | 0 | 2,816, refused by a constraint | 0 |
-| `parseDouble` under bounds, the value not at a bound's `double` | `double` | 64, as without them | | |
-| `parseDouble` at a bound's `double`, or under a `multipleOf` | `double` | 184 and 456 in all: the 64, and the text's exact value to settle the verdict | | |
-| `parseBigInteger` under bounds, a value a `long` holds | `BigInteger` (64) | 0 | | |
-| `parseBigInteger` under bounds, `123456789012345678901234567890` | `BigInteger` (288) | 40: the value as a `BigDecimal`, to compare | | |
-| `parseBigDecimal`, `-122.4194155`, under bounds | `BigDecimal` (40) | 40, as without them | | |
-| `parseBigDecimal`, `-122.4194155`, under a `multipleOf` of `1e-7` | `BigDecimal` (40) | 312: the 40, and the unscaled value and its remainder | | |
 | `NumberGrammar.isValid`, whole or ranged | `boolean` | 0 | | 0 |
 | `NumberGrammar.scan` | `int` | 0 | | 0 |
 | `NumberGrammar.tryParse` | `Optional<NumberForm>` | 176: the form, its strings and the `Optional` | | 0 |
@@ -1014,22 +1010,17 @@ each is measured.
 | the same, a range | `float` | 360: the range as a `String`, and the 304 | | 0 |
 | `parseHexFloat32`, `-0x1.91eb851eb851fp1` | `float` | 24: `Float.parseFloat`'s own | | 0 |
 | `parseBinary32`, `0x7fff_ffff` | `float` | 0 | | |
-| `parseBinary32`, `parseHexFloat` and `parseHexFloat32` under bounds, the value not at a bound's float | | as without them | | |
-| A validating parser, `parseLong` whole, ranged or a `StringBuilder`, its refusal cleared and then keeping the reason and index, the constraint or the limit | `long` | 0 | | 0, of the form, a decimal, the range, a bound or the length |
 
 A refusal returning a value it holds costs what the read allocated before it refused. That
 is nothing for a text whose length the grammar refuses, a text that is no number of the grammar, a
 special value, a decimal where integral decimals are not allowed, a decimal whose exponent
-`parseBigDecimal` does not take, and, in `parseLong`, an integer past a `long` or refused by a bound. A
+`parseBigDecimal` does not take, and, in `parseLong`, an integer past a `long`. A
 refusal that follows a conversion costs it:
 
 | Refused | Bytes |
 |---|---|
 | `parseLong` of `1.5`, `DECIMAL`, and of `1e19`, `RANGE`, with `allowIntegralDecimals` | 144: the text's exact value |
 | `parseDouble` of `1e400`, `REFUSE_OVERFLOW`, with `refuseOverflow` | 0: `Double.parseDouble`'s own |
-| `parseDouble` of `2.5`, by a `max` of `1` | 56: `Double.parseDouble`'s own |
-| `parseDouble` of `2.5`, by a `multipleOf` of `3` | 496: the 56, and the text's exact value |
-| `parseBigDecimal` of `2.5`, by a `max` of `1` | 64: `new BigDecimal(String)`'s own |
 | `parseBigInteger` of `1e99999999999`, `MAX_LENGTH`, with `allowIntegralDecimals` | 144: the text's exact value |
 
 A `double` read costs what `Double.parseDouble` costs, because it is that call, and a ranged one a `String` of the
@@ -1039,7 +1030,8 @@ without either; at 64 to 120 bytes a read, it is not written.
 Measured on JDK 25.0.2 (Oracle HotSpot, 64-bit, arm64), with compressed oops and class pointers and without compact
 object headers, the layout every JDK from 21 to 26 has by default and `parseAllocation` sets on 27 and later,
 **in the interpreter** (`-Xint`). The interpreter allocates exactly what the bytecode does, the same
-on every run; compiled code only allocates less. So each figure is the most a call allocates.
+on every run; compiled code only allocates less. So each figure is the most a call allocates. Every figure of the two
+tables is one `./gradlew parseAllocation` printed on JDK 25.0.2 for commit `7f0b259`.
 
 A hex float's figures are the JDK's own read, and so the JDK's: on Java 21, `Double.parseDouble` allocates 584 bytes
 for `-0x1.91eb851eb851fp1`, where Java 25's allocates 24, and each hex float read allocates that much more. The other
@@ -1070,12 +1062,15 @@ format refuses as unwritable, which is handed none, and of two `long` parts past
 allocate nothing; a write of an integer of a primitive type allocates its digits' `String`, and of two `long` parts its
 fraction's. A refused write of a `double` or a `float` past a bound makes its text first, as a read judges its length
 first, and allocates that and its `String`, and nothing beyond. What a write of a `double`, a `float` or a `BigDecimal`
-allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 280 for the `float` nearest it
-on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second.
+allocates is printed and not held: in the interpreter, 296 bytes for `-122.4194155` and 320 for the `float` nearest it
+on JDK 21.0.12 and 27.0.1.1, and 448 for `19.90` on the first and 144 on the second, as `parseAllocation` printed them
+for commit `7f0b259`.
 
 ## Speed
 
-The figures are of the formats' parser, named by its reads, as in the section above. A read scans its text against the
+The figures are of the formats' parser, named by its reads, as in the section above, and of no format's read. They were
+measured before the formats read through it, and not since: the first table at commit `2489d57`, which 1.0.0 holds, the
+scans by grammar at commit `83bc516`, and the bounds on digits at commit `601144c`. A read scans its text against the
 grammar first and converts it second, so it costs the scan more than the JDK's own call, which judges less:
 `Long.parseLong` takes `+1` and `007`, and `Double.parseDouble` takes `1.`, `NaN` and a trailing `d`. Nanoseconds a
 call, median of 15 timed runs, each reading 4,096 texts 300 times (interquartile range in brackets), each read in a JVM
@@ -1143,9 +1138,9 @@ hub, which a pull request to one port cannot do. The hub's
 
 ## Origin
 
-ltr8-number is written within [the TSON implementations](https://tson.io) for Java and TypeScript, which confirm it
-first, and this port imports it from the Java one. It is written to know nothing of TSON (Typed Schema Object Notation)
-and to be useful without it.
+ltr8-number was first written within [the TSON implementations](https://tson.io) for Java and TypeScript, and this
+port began as an import from the Java one. It knows nothing of TSON (Typed Schema Object Notation), and is useful
+without it.
 
 ## Licence
 

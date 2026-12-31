@@ -39,9 +39,10 @@ public final class NumberSyntaxException extends NumberParserException {
         END,
 
         /**
-         * A decimal, written with a point or an exponent, read as an integer: refused unless the parser allows an
-         * integral decimal, and then where its value is not an integer ({@code 1.5}, {@code 1e-1}). The index is the
-         * point, or the exponent's {@code e} where there is no point.
+         * A decimal, written with a point or an exponent, read as an integer: refused unless the read allows an
+         * integral decimal, as {@link IntegerFormat.Builder#allowIntegralDecimals} does, and then where its value is
+         * not an integer ({@code 1.5}, {@code 1e-1}). The index is the point, or the exponent's {@code e} where there
+         * is no point.
          */
         DECIMAL,
 
