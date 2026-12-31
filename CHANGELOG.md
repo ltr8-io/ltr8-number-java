@@ -3,7 +3,7 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 - `allowRadixPrefixes` on `FloatFormat`, `DecimalFormat`, `RationalFormat` and `ComplexFormat`, off
   until given, as `IntegerFormat` has it. A float and a decimal format read a based integer, `0x`,
